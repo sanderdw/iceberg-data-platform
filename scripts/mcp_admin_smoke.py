@@ -89,16 +89,19 @@ def main():
         ok(admin, "update_user_access", {"user": demo_user["id"],
                                           "memberships": [*original_memberships, {"team": team, "role": "admin"}]})
         promoted = True
+        # Each portal accepts only its own MCP client's tokens, so the user portal needs a sign-in of its own.
         self_service_url = users_url + "/mcp"
-        self_service = ok(admin, "create_database", {"team": team, "name": self_service_name},
+        member = sign_in(issuer, "iceberg-user-mcp", redirect, "demo-admin", os.environ["DEMO_ADMIN_PASSWORD"])
+        secrets.add(member)
+        self_service = ok(member, "create_database", {"team": team, "name": self_service_name},
                           url=self_service_url)["id"]
-        assert ok(admin, "rename_database", {"database": self_service, "name": "mcp_self_service_renamed"},
+        assert ok(member, "rename_database", {"database": self_service, "name": "mcp_self_service_renamed"},
                   url=self_service_url)["id"] == self_service
         self_service_name = "mcp_self_service_renamed"
-        _, (refused,) = run(admin, [("delete_database", {"database": self_service,
+        _, (refused,) = run(member, [("delete_database", {"database": self_service,
                                                             "confirm_name": "wrong-name"})], url=self_service_url)
         assert refused.is_error, text(refused)
-        assert ok(admin, "delete_database", {"database": self_service, "confirm_name": self_service_name},
+        assert ok(member, "delete_database", {"database": self_service, "confirm_name": self_service_name},
                   url=self_service_url)["deleted"]
         self_service = None
         say("PASS: team admin creates, renames and permanently deletes a database through user MCP")
@@ -135,9 +138,12 @@ def main():
 
         databases = ok(admin, "list_databases", {}, )
         assert any(d["id"] == database for d in databases["databases"])
-        _, (own,) = run(admin, [("list_databases", {})], url=users_url + "/mcp")
-        assert not own.is_error, text(own)
-        say("PASS: the same sign-in also serves the user portal's MCP endpoint")
+        # A token for the administration server is refused by the user portal's, and the reverse.
+        for token, url in ((admin, users_url), (member, admin_url)):
+            response = httpx.post(url + "/mcp", headers={"Authorization": f"Bearer {token}"},
+                                  json={"jsonrpc": "2.0", "id": 1, "method": "tools/list"}, timeout=15)
+            assert response.status_code == 401, (url, response.status_code)
+        say("PASS: each MCP server accepts only tokens of its own client")
     finally:
         if user:
             ok(admin, "delete_user", {"user": user})
