@@ -10,6 +10,7 @@ The core platform stays small: catalog, storage, identity, portals and notebooks
 | [Replication (OLake)](replication.md) (beta) | Keep operational PostgreSQL databases in step with your team's databases: [OLake](https://github.com/datazip-inc/olake-go) reads inserts, updates and deletes from the write-ahead log (change data capture) every few minutes and writes them as positional deletes that every engine reads. Source checks, a page, an API and an MCP server. Each run is an isolated container (a Kubernetes Job on Kubernetes) that writes as the team's service account. Tables show **Produced by olake** |
 | [Maintenance](maintenance.md) (beta) | Keeps your tables in shape: expires old snapshots, compacts small files and applies their deletes, removes dangling delete files, merges manifests and removes orphan files, by a policy per database, on a schedule or on demand. Table health page, API and MCP server. Each run is an isolated container (a Kubernetes Job on Kubernetes) that acts as the team's service account |
 | [Evaluations](evaluations.md) | Question sets with known answers for Conversational BI: scored runs on demand or on a schedule, comparisons between runs and LLMs, and a live check of real conversations for teams that opt in. Results are Iceberg tables with a semantic model in the team's own database. Needs Conversational BI |
+| [Machine Learning](machine-learning.md) | From a question to a trained, evaluated model and its predictions, for analysts new to machine learning. An agent interviews you, profiles one of your team's tables, proposes a plan and, after your approval, trains a baseline, a linear model and XGBoost in an isolated run (a Kubernetes Job on Kubernetes). It explains the findings, the choice and the results, citing the extension's own figures. Predictions, metrics and models are Iceberg tables with a semantic model. Also an API and MCP server |
 | [OpenMetadata](openmetadata.md) | Publishes the data shares that team administrators list to [OpenMetadata](https://open-metadata.org/): tables, views, columns and descriptions, semantic model metrics with their dimensions, glossary terms and field labels, lineage, and a data product per share with whom to ask for access. Metadata only, never data |
 
 The tables Ingestion and Replication write are ordinary Iceberg tables, so a dbt project declares them as sources.
@@ -22,11 +23,11 @@ The installer adds extensions. In a terminal it asks for each one. To install wi
 
 ```bash
 curl -fsSL https://github.com/sanderdw/iceberg-data-platform/releases/latest/download/install.sh | \
-  ICEBERG_EXTENSIONS=conversationalbi,dbt,ingestion,replication,maintenance,evaluations sh
+  ICEBERG_EXTENSIONS=conversationalbi,dbt,ingestion,replication,maintenance,evaluations,ml sh
 ```
 
 ```powershell
-$env:ICEBERG_EXTENSIONS = 'conversationalbi,dbt,ingestion,replication,maintenance,evaluations'
+$env:ICEBERG_EXTENSIONS = 'conversationalbi,dbt,ingestion,replication,maintenance,evaluations,ml'
 irm https://github.com/sanderdw/iceberg-data-platform/releases/latest/download/install.ps1 | iex
 ```
 

@@ -12,6 +12,7 @@ Both portals serve a [Model Context Protocol](https://modelcontextprotocol.io) e
 | Replication (OLake, beta) | `http://localhost:3014/mcp` | `ext-replication-mcp` | Keeping operational databases in step. See [Replication (OLake)](replication.md#mcp-tools) |
 | Maintenance (beta) | `http://localhost:3013/mcp` | `ext-maintenance-mcp` | Table health, maintenance policies and runs. See [Maintenance](maintenance.md#connect-an-ai-agent) |
 | Evaluations | `http://localhost:3012/mcp` | `ext-evaluations-mcp` | Checking Conversational BI's answers against known answers. See [Evaluations](evaluations.md#connect-an-ai-agent) |
+| Machine Learning | `http://localhost:3015/mcp` | `ext-ml-mcp` | Profiling a table, training and explaining a model, scoring a table. See [Machine Learning](machine-learning.md#connect-an-ai-agent) |
 
 The extension servers exist only when that [extension](extensions.md) is installed. On Kubernetes the addresses are `https://users.<domain>/mcp`, `https://admin.<domain>/mcp` and `https://<host>.<domain>/mcp` for each extension; see [addresses and sign-in](install-kubernetes.md#addresses-and-sign-in). Use them in the commands below instead of the `localhost` ones.
 

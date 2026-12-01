@@ -1,8 +1,8 @@
 """The service: a background sync and two read-only endpoints for health checks and monitoring.
 
 It has no user interface and no write API; `/` sends the portal's link on to OpenMetadata.
-/api/status shows counts, times and the last error
-code, never names, tokens or OpenMetadata responses.
+/api/health is always 200 and names the sync state and the last error code;
+/api/status adds counts and times. Neither shows names, tokens or OpenMetadata responses.
 """
 
 import asyncio
@@ -56,7 +56,12 @@ def create_app(settings=None, bridge=None, om=None, start=True):
 
     @app.get("/api/health")
     def health():
-        return {"status": "ok"}
+        # Always 200, so a failing sync never restarts the container; `sync` and `lastErrorCode` say why
+        # nothing is published, such as incompatible_contract after a platform upgrade.
+        if not syncer:
+            return {"status": "ok", "sync": "not_configured", "lastErrorCode": None, "version": VERSION}
+        return {"status": "ok", "sync": syncer.status["state"], "lastErrorCode": syncer.status["lastErrorCode"],
+                "version": VERSION}
 
     @app.get("/api/status")
     def status():

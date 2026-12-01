@@ -8,6 +8,8 @@
   as the Bridge contract 1.0 lists them. A dataset's own metrics become metrics too, named `DATASET__metric`.
   Keys and relationships name fields: a primary or foreign key lands on the columns its fields read, and only
   when each field reads one column. SQL shown for a field or metric is the portable `OSSIE_SQL_2026` first.
+- **The health check names a failing sync.** `/api/health` stays 200 and now returns the sync state, the last
+  error code (such as `incompatible_contract`) and the version, as the other extensions report their Bridge.
 
 ## 0.1.4 - 2026-11-18
 

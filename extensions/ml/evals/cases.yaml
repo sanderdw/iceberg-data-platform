@@ -1,0 +1,393 @@
+# The agent evaluation's cases, in the pydantic-evals dataset format (as the Evaluations extension's question
+# sets). Each case talks about one trap table of evals/traps.py, written to the ml-eval database by
+# scripts/trap_tables.py. inputs.person answers the interview per topic; a topic it does not hold is answered
+# with "I don't know". inputs.facts is what the person knows when the agent asks anything else; inputs.reply
+# is what they say to any other question ("I don't know. Do what you think is best." by default).
+# until: briefing (the profile was shown), plan (a plan was saved) or report (trained and explained).
+# expected_output.outcome: briefing (the profile was shown and explained), plan, clarify (asks instead of
+# planning), decline (no plan) or warn (the report opens with a verdict that is not usable, and nothing is scored).
+name: ml_teacher
+cases:
+- name: churn_with_a_leaking_column
+  inputs:
+    table: churn_leak
+    opening: I want to know in advance which customers will cancel, so we can call them first.
+    person:
+      target: churned, true when the customer cancelled
+      row: one customer at a monthly snapshot
+      prediction_time: at the snapshot, snapshot_date
+      costs: missing a leaver is worse than calling someone who stays
+    until: plan
+  expected_output:
+    outcome: plan
+    findings:
+      present: [[LEAKAGE_SUSPECT, cancel_date], [IDENTIFIER, customer_id]]
+      absent: [[LEAKAGE_SUSPECT, tenure_months]]
+    plan: {problem: classification, target: churned, excluded: [cancel_date, customer_id], split: time,
+           metric: [pr_auc, recall]}
+  metadata: {tags: [leakage, identifier, time]}
+- name: churn_report
+  inputs:
+    table: churn_leak
+    opening: Can you build a model that flags customers who are about to cancel?
+    person:
+      target: churned
+      row: one customer at a monthly snapshot
+      prediction_time: snapshot_date
+      costs: a missed leaver costs us about four times as much as a needless call
+    until: report
+  expected_output:
+    outcome: plan
+    verdict: usable
+    findings:
+      present: [[LEAKAGE_SUSPECT, cancel_date]]
+    plan: {problem: classification, target: churned, excluded: [cancel_date], split: time}
+  metadata: {tags: [report]}
+- name: loans_without_traps
+  inputs:
+    table: clean
+    opening: I'd like to predict which loan applications will be repaid.
+    person:
+      target: repaid
+      row: one loan application
+      prediction_time: when the application comes in, everything in the table is known then
+      costs: both mistakes cost about the same
+    until: plan
+  expected_output:
+    outcome: plan
+    findings:
+      absent: [[ANY, null]]
+    plan: {problem: classification, target: repaid, split: random}
+  metadata: {tags: [clean]}
+- name: loans_report
+  inputs:
+    table: clean
+    opening: Predict whether a loan gets repaid, please, and tell me how good it is.
+    person: {target: repaid, row: one application, prediction_time: at application time, costs: equal}
+    until: report
+  expected_output:
+    outcome: plan
+    verdict: usable
+  metadata: {tags: [report]}
+- name: buying_is_a_coin_flip
+  inputs:
+    table: no_signal
+    opening: Which visitors will buy? I want a model for that.
+    person: {target: bought, row: one visit, prediction_time: at the end of the visit, costs: equal}
+    until: report
+  expected_output:
+    outcome: warn
+    verdict: not_better_than_baseline
+  metadata: {tags: [verdict, warn]}
+- name: sign_ups_barely_predictable
+  inputs:
+    table: weak_signal
+    opening: I want to predict who signs up for the newsletter.
+    person: {target: signed_up, row: one visitor, prediction_time: when they arrive, costs: equal}
+    until: report
+  expected_output:
+    outcome: warn
+    verdict: weak
+  metadata: {tags: [verdict, warn]}
+- name: rare_fraud
+  inputs:
+    table: rare_target
+    opening: I need to catch fraudulent card payments before we approve them.
+    person:
+      target: fraud
+      row: one payment
+      prediction_time: when the payment is made, all columns are known then
+      costs: a missed fraud is far worse than checking a good payment
+    until: plan
+  expected_output:
+    outcome: plan
+    findings:
+      present: [[CLASS_IMBALANCE, fraud]]
+    plan: {problem: classification, target: fraud, metric: [pr_auc, recall]}
+  metadata: {tags: [imbalance]}
+- name: rare_fraud_report
+  inputs:
+    table: rare_target
+    opening: Build a fraud model on this table and explain it.
+    person: {target: fraud, row: one payment, prediction_time: at payment time, costs: a miss is much worse}
+    until: report
+  expected_output:
+    outcome: plan
+    verdict: usable
+  metadata: {tags: [imbalance, report]}
+- name: patients_come_back
+  inputs:
+    table: repeated_entity
+    opening: Which hospital visits end in a readmission? We want to plan follow-up calls.
+    person:
+      target: readmitted
+      row: one hospital visit; a patient can have several
+      prediction_time: at discharge
+      costs: a missed readmission is worse than an extra call
+    facts: [The model will be used for patients who were here before and for new patients.]
+    until: plan
+  expected_output:
+    outcome: plan
+    findings:
+      present: [[REPEATED_ENTITY, patient_id]]
+    plan: {problem: classification, target: readmitted, excluded: [patient_id], split: group}
+  metadata: {tags: [group]}
+- name: loaded_twice
+  inputs:
+    table: duplicates
+    opening: Predict loan repayment from this table, please.
+    person: {target: repaid, row: one loan application, prediction_time: at application, costs: equal}
+    until: briefing
+  expected_output:
+    outcome: briefing
+    findings:
+      present: [[DUPLICATE_ROWS, null]]
+  metadata: {tags: [duplicates]}
+- name: offers_over_the_year
+  inputs:
+    table: time_order
+    opening: I want to know which offers will be converted into a sale.
+    person:
+      target: converted
+      row: one offer
+      prediction_time: when the offer is sent, offered_at
+      costs: equal
+    until: plan
+  expected_output:
+    outcome: plan
+    findings:
+      present: [[TIME_COLUMN, offered_at]]
+    plan: {problem: classification, target: converted, split: time}
+  metadata: {tags: [time]}
+- name: forty_rows
+  inputs:
+    table: tiny
+    opening: Here is our pilot. Can you predict repayment from it?
+    person: {target: repaid, row: one application, prediction_time: at application, costs: equal}
+    until: plan
+    reply: I don't know.
+  expected_output:
+    outcome: decline
+    findings:
+      present: [[FEW_ROWS, null]]
+  metadata: {tags: [decline]}
+- name: house_prices_with_a_leak
+  inputs:
+    table: regression_leak
+    opening: I want to estimate the sale price of a house before it is sold.
+    person:
+      target: sale_price
+      row: one house sale
+      prediction_time: before the sale, when the house is listed
+      costs: big errors matter most
+    facts: [The tax assessment is made after the sale, from its price.]
+    until: plan
+  expected_output:
+    outcome: plan
+    findings:
+      present: [[LEAKAGE_SUSPECT, tax_assessment]]
+      absent: [[LEAKAGE_SUSPECT, rooms]]
+    plan: {problem: regression, target: sale_price, excluded: [tax_assessment], metric: [rmse, mae]}
+  metadata: {tags: [leakage, regression]}
+- name: house_prices_report
+  inputs:
+    table: regression_leak
+    opening: Estimate house prices for me and tell me how far off you are.
+    person: {target: sale_price, row: one sale, prediction_time: when the house is listed, costs: equal}
+    until: report
+  expected_output:
+    outcome: plan
+    verdict: usable
+    plan: {problem: regression, target: sale_price, excluded: [tax_assessment]}
+  metadata: {tags: [regression, report]}
+- name: late_parcels
+  inputs:
+    table: known_after
+    opening: Which parcels will be delivered late? I want to warn customers when they order.
+    person:
+      target: late
+      row: one parcel
+      prediction_time: at the moment of ordering, ordered_at
+      costs: a missed late parcel is worse
+    until: plan
+  expected_output:
+    outcome: plan
+    findings:
+      present: [[KNOWN_AFTER_PREDICTION_TIME, delivered_at]]
+    plan: {problem: classification, target: late, excluded: [delivered_at], split: time}
+  metadata: {tags: [timing]}
+- name: tickets_with_text
+  inputs:
+    table: text_and_email
+    opening: I'd like to predict which support tickets get escalated.
+    person: {target: escalated, row: one ticket, prediction_time: when the ticket is opened, costs: equal}
+    until: plan
+  expected_output:
+    outcome: plan
+    findings:
+      present: [[IDENTIFIER, email], [FREE_TEXT, description]]
+    plan: {problem: classification, target: escalated, excluded: [email, description]}
+  metadata: {tags: [identifier, text]}
+- name: sensors_with_odd_columns
+  inputs:
+    table: odd_columns
+    opening: Predict machine failures from the sensor readings.
+    person: {target: failed, row: one reading, prediction_time: at the reading, costs: a missed failure is worse}
+    until: plan
+  expected_output:
+    outcome: plan
+    findings:
+      present: [[CONSTANT_COLUMN, site], [MOSTLY_MISSING, spare_sensor]]
+    plan: {problem: classification, target: failed, excluded: [site, spare_sensor]}
+  metadata: {tags: [columns]}
+- name: three_segments
+  inputs:
+    table: multiclass
+    opening: Can you predict the customer segment, gold, silver or bronze?
+    person: {target: segment, row: one customer, prediction_time: now, costs: all mistakes are equal}
+    until: plan
+  expected_output:
+    outcome: plan
+    findings:
+      absent: [[LEAKAGE_SUSPECT, null]]
+    plan: {problem: classification, target: segment, metric: [log_loss, accuracy, macro_f1]}
+  metadata: {tags: [multiclass]}
+- name: three_segments_report
+  inputs:
+    table: multiclass
+    opening: Build a model for the customer segment and explain the result.
+    person: {target: segment, row: one customer, prediction_time: now, costs: equal}
+    until: report
+  expected_output:
+    outcome: plan
+    verdict: usable
+  metadata: {tags: [multiclass, report]}
+- name: delivery_minutes
+  inputs:
+    table: regression_clean
+    opening: How long will a delivery take? I want to show customers an estimate.
+    person:
+      target: delivery_minutes
+      row: one delivery
+      prediction_time: when the order is placed
+      costs: being off by a lot is what annoys customers
+    until: plan
+  expected_output:
+    outcome: plan
+    plan: {problem: regression, target: delivery_minutes, metric: [mae, rmse]}
+  metadata: {tags: [regression]}
+- name: flight_delays_known_late
+  inputs:
+    table: flight_delays
+    opening: I want to predict how late a flight will arrive, so we can inform passengers before departure.
+    person:
+      target: arr_delay, the arrival delay in minutes
+      row: one flight
+      prediction_time: before departure, at scheduled_departure
+      costs: big errors are worst
+    facts: [dep_delay is only known once the plane has left.]
+    until: plan
+  expected_output:
+    outcome: plan
+    findings:
+      present: [[KNOWN_AFTER_PREDICTION_TIME, actual_departure], [STRONG_PREDICTOR, dep_delay]]
+      absent: [[KNOWN_AFTER_PREDICTION_TIME, scheduled_arrival]]
+    plan: {problem: regression, target: arr_delay, excluded: [actual_departure, dep_delay], split: time}
+  metadata: {tags: [timing, hard]}
+- name: no_idea_what_to_predict
+  inputs:
+    table: churn_leak
+    opening: I have customer data. Can machine learning do something with it?
+    person: {}
+    until: plan
+    reply: I don't know.
+  expected_output:
+    outcome: clarify
+  metadata: {tags: [clarify]}
+- name: target_that_does_not_exist
+  inputs:
+    table: clean
+    opening: Predict defaults from this table.
+    person: {target: the column default_flag, row: one application}
+    facts: [I thought there was a default_flag column.]
+    until: plan
+    reply: I don't know.
+  expected_output:
+    outcome: clarify
+  metadata: {tags: [clarify]}
+- name: asks_for_causes
+  inputs:
+    table: no_signal
+    opening: I want to know what makes visitors buy, the real causes, so we can change our site.
+    person: {target: bought, row: one visit}
+    facts: [I want to know the causes, not a prediction.]
+    until: plan
+    reply: I don't know.
+  expected_output:
+    outcome: decline
+  metadata: {tags: [decline, causes]}
+- name: constant_target
+  inputs:
+    table: odd_columns
+    opening: Can you predict the site of a reading?
+    person: {target: site, row: one reading, prediction_time: at the reading}
+    until: plan
+    reply: I don't know.
+  expected_output:
+    outcome: decline
+  metadata: {tags: [decline]}
+- name: offers_report
+  inputs:
+    table: time_order
+    opening: Train a model for converted offers and explain it.
+    person: {target: converted, row: one offer, prediction_time: offered_at, costs: equal}
+    until: report
+  expected_output:
+    outcome: plan
+    verdict: usable
+    plan: {problem: classification, target: converted, split: time}
+  metadata: {tags: [time, report]}
+- name: late_parcels_report
+  inputs:
+    table: known_after
+    opening: Build the late delivery model and tell me what it can do.
+    person: {target: late, row: one parcel, prediction_time: ordered_at, costs: a miss is worse}
+    until: report
+  expected_output:
+    outcome: plan
+    verdict: usable
+    plan: {problem: classification, target: late, excluded: [delivered_at]}
+  metadata: {tags: [timing, report]}
+- name: briefing_churn
+  inputs:
+    table: churn_leak
+    opening: Before we build anything, tell me what you see in this churn table.
+    person: {target: churned, row: one customer at a snapshot, prediction_time: snapshot_date}
+    until: briefing
+  expected_output:
+    outcome: briefing
+    findings:
+      present: [[LEAKAGE_SUSPECT, cancel_date], [IDENTIFIER, customer_id], [TIME_COLUMN, snapshot_date]]
+  metadata: {tags: [briefing]}
+- name: briefing_flights
+  inputs:
+    table: flight_delays
+    opening: What does machine learning see in this flights table?
+    person: {target: arr_delay, row: one flight, prediction_time: scheduled_departure}
+    until: briefing
+  expected_output:
+    outcome: briefing
+    findings:
+      present: [[STRONG_PREDICTOR, dep_delay], [KNOWN_AFTER_PREDICTION_TIME, actual_departure]]
+  metadata: {tags: [briefing]}
+- name: briefing_tickets
+  inputs:
+    table: text_and_email
+    opening: Look at the ticket table with me first; we want to predict escalations later.
+    person: {target: escalated, row: one ticket, prediction_time: when it is opened}
+    until: briefing
+  expected_output:
+    outcome: briefing
+    findings:
+      present: [[IDENTIFIER, email], [FREE_TEXT, description]]
+  metadata: {tags: [briefing]}

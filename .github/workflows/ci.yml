@@ -53,6 +53,11 @@ on:
       - 'extensions/evaluations/pyproject.toml'
       - 'extensions/evaluations/skills/**'
       - 'extensions/evaluations/deploy/helm/**'
+      - 'extensions/ml/compose.yaml'
+      - 'extensions/ml/scripts/setup.py'
+      - 'extensions/ml/pyproject.toml'
+      - 'extensions/ml/skills/**'
+      - 'extensions/ml/deploy/helm/**'
       - '!.github/ISSUE_TEMPLATE/**'
       - '!.github/pull_request_template.md'
       - '!.github/copilot-instructions.md'
@@ -64,6 +69,7 @@ on:
       - '!.github/workflows/maintenance-*.yml'
       - '!.github/workflows/openmetadata-*.yml'
       - '!.github/workflows/evaluations-*.yml'
+      - '!.github/workflows/ml-*.yml'
       - '!.github/workflows/pages.yml'
       - '!.github/workflows/release.yml'
       - '!.github/workflows/release-candidate.yml'
@@ -280,7 +286,7 @@ jobs:
           helm template iceberg "$chart" -n iceberg --set baseDomain=example.com --set tls.clusterIssuer=letsencrypt \
             --set extensions.dbt.host=dbt --set demo=true \
             | kubeconform -strict -summary -kubernetes-version 1.37.2 -ignore-missing-schemas
-          for extension in dbt ingestion replication conversationalbi evaluations maintenance; do
+          for extension in dbt ingestion replication conversationalbi evaluations maintenance ml; do
             extension_chart="extensions/$extension/deploy/helm/iceberg-$extension"
             helm lint "$extension_chart" --set ingress.host=x.example.com --set llm.model=test
             helm template "$extension" "$extension_chart" -n iceberg --set ingress.host=x.example.com --set llm.model=test \

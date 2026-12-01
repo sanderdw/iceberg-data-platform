@@ -9,6 +9,8 @@
     # Conversational BI's setup writes llm.env from these variables (names only: no value reaches a
     # command line) or, in a terminal, from its questions.
     $CbiVariables = @('LLM_MODEL', 'BI_ALLOW_TEST_MODEL', 'GOOGLE_API_KEY', 'ANTHROPIC_API_KEY', 'OPENAI_API_KEY', 'OPENAI_BASE_URL', 'AWS_BEARER_TOKEN_BEDROCK', 'AWS_REGION', 'OPENROUTER_API_KEY')
+    # Machine Learning's setup takes the same variables, and in a terminal offers Conversational BI's LLM.
+    $MlVariables = @('LLM_MODEL', 'ML_ALLOW_TEST_MODEL', 'GOOGLE_API_KEY', 'ANTHROPIC_API_KEY', 'OPENAI_API_KEY', 'OPENAI_BASE_URL', 'AWS_BEARER_TOKEN_BEDROCK', 'AWS_REGION', 'OPENROUTER_API_KEY')
     $Interactive = [Environment]::UserInteractive -and -not [Console]::IsInputRedirected -and
         -not ([Environment]::GetCommandLineArgs() | Where-Object { $_ -match '^-NonI' })
 
@@ -40,6 +42,9 @@
     function Invoke-EvaluationsCompose {
         Invoke-Docker compose --env-file "$InstallDir/evaluations/.env" -f "$InstallDir/evaluations/compose.yaml" @args
     }
+    function Invoke-MlCompose {
+        Invoke-Docker compose --env-file "$InstallDir/ml/.env" -f "$InstallDir/ml/compose.yaml" @args
+    }
     function Get-FileValue($Path, $Key) {
         (Get-Content $Path | Where-Object { $_.StartsWith("$Key=") } | Select-Object -Last 1) -replace '^[^=]*=', ''
     }
@@ -53,7 +58,9 @@
         throw 'The target is a source checkout. Set ICEBERG_INSTALL_DIR to a separate directory.'
     }
     # Conversational BI is optional: asked for, already installed, or accepted at the prompt.
-    $Cbi = (@($env:ICEBERG_EXTENSIONS -split ',' | ForEach-Object { $_.Trim() }) -contains 'conversationalbi') -or [bool]$env:LLM_MODEL
+    # An LLM in the environment means Conversational BI, unless ICEBERG_EXTENSIONS names the extensions itself.
+    $Cbi = (@($env:ICEBERG_EXTENSIONS -split ',' | ForEach-Object { $_.Trim() }) -contains 'conversationalbi') -or
+        ([bool]$env:LLM_MODEL -and $null -eq $env:ICEBERG_EXTENSIONS)
     $CbiRegistered = (Test-Path "$InstallDir/conversationalbi/.env.bridge") -and (Test-Path "$InstallDir/.env") -and
         [bool](Select-String -Path "$InstallDir/.env" -Pattern '^PLATFORM_EXTENSIONS=(.*,)?conversationalbi=' -Quiet)
     if ($CbiRegistered) { $Cbi = $true }
@@ -109,6 +116,15 @@
     if ($Evaluations -and -not $Cbi) {
         throw 'Evaluations checks Conversational BI: add conversationalbi to ICEBERG_EXTENSIONS as well.'
     }
+    # And Machine Learning, which trains and explains models with an agent; it needs an LLM like Conversational BI.
+    $Ml = @($env:ICEBERG_EXTENSIONS -split ',' | ForEach-Object { $_.Trim() }) -contains 'ml'
+    $MlRegistered = (Test-Path "$InstallDir/ml/.env.bridge") -and (Test-Path "$InstallDir/.env") -and
+        [bool](Select-String -Path "$InstallDir/.env" -Pattern '^PLATFORM_EXTENSIONS=(.*,)?ml=' -Quiet)
+    if ($MlRegistered) { $Ml = $true }
+    if (-not $Ml -and -not $env:ICEBERG_EXTENSIONS -and $Interactive) {
+        $Answer = Read-Host "Add Machine Learning, where an agent interviews you, trains and explains a model on your tables`nand writes its predictions? It uses an LLM, and its launcher uses the Docker socket. [y/N]"
+        $Ml = $Answer -match '^[Yy]'
+    }
     # pgAdmin only shows the Polaris metadata database, to learn from.
     $PgAdmin = @($env:ICEBERG_EXTENSIONS -split ',' | ForEach-Object { $_.Trim() }) -contains 'pgadmin'
     if ((Test-Path "$InstallDir/.env") -and (Select-String -Path "$InstallDir/.env" -Pattern '^COMPOSE_PROFILES=(.*,)?pgadmin(,|$)' -Quiet)) { $PgAdmin = $true }
@@ -149,7 +165,7 @@
                 'dbt/iceberg_dbt.py', 'ingestion/compose.yaml', 'ingestion/scripts/setup.py',
                 'replication/compose.yaml', 'replication/scripts/setup.py',
                 'maintenance/compose.yaml', 'maintenance/scripts/setup.py',
-                'evaluations/compose.yaml', 'evaluations/scripts/setup.py')) {
+                'evaluations/compose.yaml', 'evaluations/scripts/setup.py', 'ml/compose.yaml', 'ml/scripts/setup.py')) {
             if (!(Test-Path "$BundleDir/$File" -PathType Leaf)) { throw "Installation bundle is missing $File" }
         }
 
@@ -157,7 +173,7 @@
         $InstallDir = (Resolve-Path $InstallDir).Path
         foreach ($File in @('compose.yaml', 'compose.users.yaml', 'compose.lan.yaml', 'compose.users.lan.yaml', 'conversationalbi/compose.yaml',
                 'dbt/compose.yaml', 'ingestion/compose.yaml', 'replication/compose.yaml', 'maintenance/compose.yaml',
-                'evaluations/compose.yaml')) {
+                'evaluations/compose.yaml', 'ml/compose.yaml')) {
             if (Test-Path "$InstallDir/$File") { Copy-Item "$InstallDir/$File" "$InstallDir/$File.bak" -Force }
         }
         Get-ChildItem -Force $BundleDir | Copy-Item -Destination $InstallDir -Recurse -Force
@@ -233,6 +249,18 @@
             Invoke-Docker run --rm --mount "type=bind,src=$InstallDir,dst=/install" --entrypoint python $SetupImage `
                 /install/evaluations/scripts/setup.py | Out-Null
         }
+        if ($Ml) {
+            if (-not $MlRegistered) {
+                Invoke-Docker run --rm --mount "type=bind,src=$InstallDir,dst=/install" --entrypoint python $SetupImage `
+                    /install/scripts/setup.py --extension ml --origin http://localhost:3015 `
+                    --handshake /install/ml/.env.bridge | Out-Null
+            }
+            Write-Host "Preparing Machine Learning in $InstallDir/ml..."
+            $MlArgs = @('run', '--rm', '--mount', "type=bind,src=$InstallDir,dst=/install", '--entrypoint', 'python')
+            foreach ($Name in $MlVariables) { $MlArgs += @('-e', $Name) }
+            if ($Interactive) { $MlArgs += @('-i', '-t') }
+            Invoke-Docker @MlArgs $SetupImage /install/ml/scripts/setup.py
+        }
 
         Write-Host 'Pulling images (the notebook image may take a few minutes)...'
         Invoke-AdminCompose pull
@@ -244,6 +272,7 @@
         if ($Replication) { Invoke-ReplicationCompose --profile images pull }
         if ($Maintenance) { Invoke-MaintenanceCompose --profile images pull }
         if ($Evaluations) { Invoke-EvaluationsCompose pull }
+        if ($Ml) { Invoke-MlCompose --profile images pull }
         Write-Host 'Starting administration and data services...'
         Invoke-AdminCompose up -d --no-build --wait --wait-timeout 300
         Write-Host 'Starting the user portal...'
@@ -271,6 +300,10 @@
         if ($Evaluations) {
             Write-Host 'Starting Evaluations...'
             Invoke-EvaluationsCompose up -d --no-build --wait --wait-timeout 300
+        }
+        if ($Ml) {
+            Write-Host 'Starting Machine Learning...'
+            Invoke-MlCompose up -d --no-build --wait --wait-timeout 300
         }
         $ShownDir = $InstallDir
         foreach ($Separator in @('/', '\')) {
@@ -362,6 +395,20 @@
             Write-Host '   Skill    agent-evaluations: ask your agent, for example "Check how well the agent answers our flight questions"'
             $Stop = "docker compose -f evaluations/compose.yaml down; $Stop"
             $Start = "$Start; docker compose -f evaluations/compose.yaml up -d --wait"
+            $Step++
+        }
+        if ($Ml) {
+            $MlOrigin = (Get-FileValue "$InstallDir/ml/.env.bridge" EXTENSION_ORIGIN).TrimEnd('/')
+            $MlModel = Get-FileValue "$InstallDir/ml/llm.env" LLM_MODEL
+            if (-not $MlModel) { $MlModel = 'not set: add LLM_MODEL and its key to ml/llm.env' }
+            Write-Host "`n$Step. Train and explain models with Machine Learning"
+            Write-Host "   $MlOrigin"
+            Write-Host '   A team administrator enables it once per environment: Settings, in the header'
+            Write-Host "   Model    $MlModel"
+            Write-Host "   Agent    claude mcp add --transport http --client-id ext-ml-mcp --callback-port 3010 iceberg-ml $MlOrigin/mcp"
+            Write-Host '   Skill    machine-learning: ask your agent, for example "Can we predict which customers will cancel?"'
+            $Stop = "docker compose -f ml/compose.yaml down; $Stop"
+            $Start = "$Start; docker compose -f ml/compose.yaml up -d --wait"
         }
         Write-Host "`nInstalled in $ShownDir"
         Write-Host "   Stop     Set-Location $LocationDir; $($Stop)docker compose -f compose.users.yaml down; docker compose down"

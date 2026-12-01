@@ -1,0 +1,205 @@
+name: Machine Learning extension CI
+# The Machine Learning extension (extensions/ml) is tested and released on its own. It runs when the extension, the
+# Bridge contract it depends on, or the Bridge implementation changes. The agent evaluation with an LLM is not part
+# of CI: it runs before a release (scripts/agent_eval.py). Its findings layer runs here, in the unit tests, and the
+# chat runs here with the scripted teacher instead of an LLM.
+on:
+  push:
+    branches: [main]
+    paths: &paths
+      - 'extensions/ml/**'
+      - '!extensions/ml/*.md'
+      - '!extensions/ml/LICENSE'
+      - '!extensions/ml/NOTICE'
+      - 'contracts/bridge/**'
+      - 'server/bridge.py'
+      - 'scripts/bridge_compat.py'
+      - 'server/polaris.py'
+      - '.github/workflows/ml-ci.yml'
+  pull_request:
+    paths: *paths
+  workflow_dispatch:
+  workflow_call:
+permissions:
+  contents: read
+concurrency:
+  group: ml-ci-${{ github.ref }}
+  cancel-in-progress: true
+defaults:
+  run:
+    working-directory: extensions/ml
+jobs:
+  source:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: '0.13.10'
+          enable-cache: true
+          cache-dependency-glob: extensions/ml/uv.lock
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '26'
+      - run: uv sync --locked --all-groups
+      # The trap tables' findings and verdicts, the code checks on narration and the API contract; no LLM.
+      - run: uv run pytest
+      - run: uv run ruff check .
+      - run: uv run python -m scripts.release
+      - name: Chat UI
+        working-directory: extensions/ml/web
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          npx tsc --noEmit
+          npx vitest run
+      - name: Audit Python dependencies
+        run: |
+          uv export --locked --all-groups --no-hashes --no-emit-project --format requirements-txt -o "$RUNNER_TEMP/requirements.txt" > /dev/null
+          uvx pip-audit==2.10.1 -r "$RUNNER_TEMP/requirements.txt" --no-deps --disable-pip
+
+  runner-image:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: docker build -f runner/Dockerfile -t runner-check .
+      - name: The runner loads without network, read-only, as the runner user
+        run: |
+          docker run --rm --network none --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges \
+            --user 10001:10001 --entrypoint python runner-check -c "import sklearn, xgboost, pyiceberg, duckdb; \
+          import runner.entrypoint, runner.train, runner.score, runner.profile; print('xgboost', xgboost.__version__)"
+
+  integration:
+    # The platform from this commit and the Machine Learning extension, end to end through MCP and in a browser.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: .
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: '0.13.10'
+          enable-cache: true
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '26'
+      - run: uv sync --locked --all-groups
+      - run: uv run python -m scripts.setup --demo --extension ml --origin http://localhost:3015 --handshake extensions/ml/.env.bridge
+      - run: docker compose up -d --build --wait
+      - run: docker compose run --build --rm keycloak-bootstrap --demo
+      - run: docker compose -f compose.users.yaml up -d --build --wait users
+      - name: Make demo-admin an administrator of demo-team (test fixture)
+        run: |
+          uv run --all-groups python - <<'PY'
+          import os
+          from dotenv import load_dotenv
+          load_dotenv(".env")
+          from server.polaris import PolarisProvider
+          from server.storage import RustFSStorage
+          provider = PolarisProvider(os.environ, RustFSStorage(os.environ))
+          team = next(t for t in provider.list_teams() if t["name"] == "demo-team")["id"]
+          admin = next(u for u in provider.list_users() if u["name"] == "demo-admin")
+          provider.update_memberships(admin["id"], {**{m["team"]: m["role"] for m in admin["memberships"]}, team: "admin"})
+          PY
+      - name: Start the Machine Learning extension, with the scripted teacher instead of an LLM
+        working-directory: extensions/ml
+        env:
+          LLM_MODEL: test:teacher
+          ML_ALLOW_TEST_MODEL: '1'
+        run: |
+          uv sync --locked --all-groups
+          uv run python -m scripts.setup
+          docker compose --profile images build
+          docker compose up -d --build --wait
+      - name: End-to-end through MCP
+        working-directory: extensions/ml
+        run: uv run python -m scripts.e2e_smoke
+      - name: The chat in a browser
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+          (cd extensions/ml && uv run python -m scripts.trap_tables)
+          ML_PASSWORD="$(grep '^DEMO_WRITER_PASSWORD=' .env | cut -d= -f2-)" ML_TARGET=churned \
+            ML_MESSAGE="I want to predict churn from ml_traps.churn_leak in ml-eval." node extensions/ml/scripts/ml-browser.mjs
+      - name: Logs on failure
+        if: failure()
+        working-directory: extensions/ml
+        run: docker compose logs --tail 200
+      - name: Clean up
+        if: always()
+        run: |
+          (cd extensions/ml && docker compose down --remove-orphans --volumes) || true
+          docker compose -f compose.users.yaml down --remove-orphans --volumes || true
+          docker compose down --remove-orphans --volumes || true
+
+  compat:
+    # The same end-to-end check against the newest platform release that ships the Bridge: the extension must work
+    # with released platforms, not only with the commit it was changed with.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: .
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Find the newest platform release, if its Bridge contract is in this extension's range
+        id: core
+        # Skips the steps below, and says why in the summary, when the release is outside the range.
+        run: python3 scripts/bridge_compat.py ml
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        if: steps.core.outputs.tag
+        with:
+          version: '0.13.10'
+      - name: Start that platform release
+        if: steps.core.outputs.tag
+        env:
+          TAG: ${{ steps.core.outputs.tag }}
+        run: |
+          git worktree add ../core-release "$TAG"
+          cd ../core-release
+          uv sync --locked --all-groups
+          uv run python -m scripts.setup --demo --extension ml --origin http://localhost:3015 --handshake "$GITHUB_WORKSPACE/extensions/ml/.env.bridge"
+          docker compose up -d --build --wait
+          docker compose run --build --rm keycloak-bootstrap --demo
+          docker compose -f compose.users.yaml up -d --build --wait users
+          uv run --all-groups python - <<'PY'
+          import os
+          from dotenv import load_dotenv
+          load_dotenv(".env")
+          from server.polaris import PolarisProvider
+          from server.storage import RustFSStorage
+          provider = PolarisProvider(os.environ, RustFSStorage(os.environ))
+          team = next(t for t in provider.list_teams() if t["name"] == "demo-team")["id"]
+          admin = next(u for u in provider.list_users() if u["name"] == "demo-admin")
+          provider.update_memberships(admin["id"], {**{m["team"]: m["role"] for m in admin["memberships"]}, team: "admin"})
+          PY
+      - name: This commit's Machine Learning extension against it
+        if: steps.core.outputs.tag
+        working-directory: extensions/ml
+        env:
+          LLM_MODEL: test:teacher
+          ML_ALLOW_TEST_MODEL: '1'
+        run: |
+          uv sync --locked --all-groups
+          uv run python -m scripts.setup
+          docker compose --profile images build
+          docker compose up -d --build --wait
+          PLATFORM_ENV=../../../core-release/.env uv run python -m scripts.e2e_smoke
+      - name: Clean up
+        if: always() && steps.core.outputs.tag
+        run: |
+          (cd extensions/ml && docker compose down --remove-orphans --volumes) || true
+          (cd ../core-release && docker compose -f compose.users.yaml down --remove-orphans --volumes) || true
+          (cd ../core-release && docker compose down --remove-orphans --volumes) || true

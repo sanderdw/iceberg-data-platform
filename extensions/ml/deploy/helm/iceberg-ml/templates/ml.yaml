@@ -1,0 +1,294 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: ml-launcher
+  labels:
+    {{- include "ml.labels" . | nindent 4 }}
+automountServiceAccountToken: false
+---
+# The chat UI, API and MCP (3015) and the agent's AG-UI port for the runtime (3020).
+apiVersion: v1
+kind: Service
+metadata:
+  name: ml-gateway
+  labels:
+    {{- include "ml.labels" . | nindent 4 }}
+spec:
+  selector:
+    {{- include "ml.selector" "gateway" | nindent 4 }}
+  ports:
+    - {name: http, port: 3015}
+    - {name: agent, port: 3020}
+---
+# Runs reach the launcher here for their input and output, with their own one-run ticket.
+apiVersion: v1
+kind: Service
+metadata:
+  name: ml-launcher
+  labels:
+    {{- include "ml.labels" . | nindent 4 }}
+spec:
+  selector:
+    {{- include "ml.selector" "gateway" | nindent 4 }}
+  ports:
+    - {name: launcher, port: 3019}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: ml-runtime
+  labels:
+    {{- include "ml.labels" . | nindent 4 }}
+spec:
+  selector:
+    {{- include "ml.selector" "runtime" | nindent 4 }}
+  ports:
+    - {name: http, port: 4000}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ml
+  labels:
+    {{- include "ml.labels" . | nindent 4 }}
+spec:
+  replicas: 1
+  # One gateway with SQLite state, and one launcher that owns its runs.
+  strategy: {type: Recreate}
+  selector:
+    matchLabels:
+      {{- include "ml.selector" "gateway" | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "ml.labels" . | nindent 8 }}
+        app.kubernetes.io/component: gateway
+      annotations:
+        checksum/llm: {{ toJson .Values.llm | sha256sum | trunc 16 }}
+    spec:
+      serviceAccountName: ml-launcher
+      # Only the launcher container gets the API token, through its own projected volume.
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      {{- include "ml.pullSecrets" . | nindent 6 }}
+      securityContext:
+        fsGroup: 10001
+        fsGroupChangePolicy: OnRootMismatch
+      containers:
+        - name: gateway
+          image: {{ include "ml.image" (dict "root" . "name" "gateway") }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          envFrom:
+            {{- if or .Values.llm.existingSecret .Values.llm.model }}
+            - secretRef: {name: {{ .Values.llm.existingSecret | default "iceberg-ml-llm" }}}
+            {{- end }}
+            - secretRef: {name: {{ .Values.bridgeSecret }}}
+          env:
+            {{- include "ml.otelEnv" . | nindent 12 }}
+            - {name: LAUNCHER_URL, value: "http://localhost:3019"}
+            - name: LAUNCHER_TOKEN
+              valueFrom: {secretKeyRef: {name: iceberg-ml, key: LAUNCHER_TOKEN}}
+            - {name: RUNTIME_URL, value: "http://ml-runtime:4000"}
+            - name: RUNTIME_KEY
+              valueFrom: {secretKeyRef: {name: iceberg-ml, key: RUNTIME_KEY}}
+            - {name: ML_MAX_CONCURRENT_RUNS, value: {{ .Values.runs.maxConcurrent | int64 | quote }}}
+            - {name: ML_MAX_RUNS_PER_TEAM, value: {{ .Values.runs.maxPerTeam | int64 | quote }}}
+            - {name: ML_RUN_TIMEOUT_SECONDS, value: {{ .Values.runs.timeoutSeconds | int64 | quote }}}
+            - {name: ML_RUN_RETENTION, value: {{ .Values.runs.retention | int64 | quote }}}
+            - {name: ML_MAX_ROWS, value: {{ .Values.runs.maxRows | int64 | quote }}}
+            - {name: ML_PROFILE_ROWS, value: {{ .Values.runs.profileRows | int64 | quote }}}
+            - {name: ML_MAX_COLUMNS, value: {{ .Values.runs.maxColumns | int64 | quote }}}
+            - {name: ML_SEARCH_MINUTES, value: {{ .Values.runs.searchMinutes | int64 | quote }}}
+            - {name: ML_MAX_TRIALS, value: {{ .Values.runs.maxTrials | int64 | quote }}}
+            - {name: ML_MAX_MODEL_MB, value: {{ .Values.runs.maxModelMb | int64 | quote }}}
+            - {name: ML_LLM_EXAMPLES, value: {{ .Values.llmExamples | int64 | quote }}}
+            - {name: HOME, value: /tmp}
+          ports:
+            - {name: http, containerPort: 3015}
+            - {name: agent, containerPort: 3020}
+          readinessProbe:
+            httpGet: {path: /api/health, port: http}
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: {path: /api/health, port: http}
+            periodSeconds: 20
+            failureThreshold: 6
+            initialDelaySeconds: 20
+          resources:
+            requests: {cpu: 50m, memory: 256Mi}
+            limits: {memory: {{ .Values.memory }}}
+          {{- include "ml.restricted" . | nindent 10 }}
+          volumeMounts:
+            - {name: tmp, mountPath: /tmp}
+            - {name: state, mountPath: /data}
+            - {name: artifacts, mountPath: /data/artifacts, readOnly: true}
+        - name: launcher
+          image: {{ include "ml.image" (dict "root" . "name" "gateway") }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: [/app/.venv/bin/uvicorn, "launcher.app:create_app", --factory, --host, 0.0.0.0, --port, "3019", --no-access-log]
+          env:
+            - name: LAUNCHER_TOKEN
+              valueFrom: {secretKeyRef: {name: iceberg-ml, key: LAUNCHER_TOKEN}}
+            - {name: LAUNCHER_BACKEND, value: kubernetes}
+            - name: RUNS_NAMESPACE
+              value: {{ include "ml.runsNamespace" . | quote }}
+            - {name: RUN_URL, value: "http://ml-launcher:3019"}
+            - name: RUNNER_IMAGE
+              value: {{ include "ml.image" (dict "root" . "name" "runner") | quote }}
+            - name: RUNNER_PULL_POLICY
+              value: {{ .Values.image.pullPolicy | quote }}
+            - name: RUNNER_PULL_SECRETS
+              value: {{ $names := list }}{{ range .Values.imagePullSecrets }}{{ $names = append $names .name }}{{ end }}{{ join "," $names | quote }}
+            - {name: ARTIFACTS_DIR, value: /artifacts}
+            - {name: BRIDGE_EXTENSION_ID, value: ml}
+            - {name: RUN_MEMORY, value: {{ .Values.runs.memory | quote }}}
+            - {name: RUN_CPUS, value: {{ .Values.runs.cpus | quote }}}
+            - {name: RUN_WORK_SIZE, value: {{ .Values.runs.workSize | quote }}}
+          ports:
+            - {name: launcher, containerPort: 3019}
+          readinessProbe:
+            httpGet: {path: /health, port: launcher}
+            periodSeconds: 10
+          resources:
+            requests: {cpu: 20m, memory: 128Mi}
+            limits: {memory: 1Gi}
+          {{- include "ml.restricted" . | nindent 10 }}
+          volumeMounts:
+            - {name: tmp-launcher, mountPath: /tmp}
+            - {name: artifacts, mountPath: /artifacts}
+            - {name: api, mountPath: /var/run/secrets/kubernetes.io/serviceaccount, readOnly: true}
+      volumes:
+        - {name: tmp, emptyDir: {}}
+        - {name: tmp-launcher, emptyDir: {}}
+        - name: state
+          persistentVolumeClaim: {claimName: ml-state}
+        - name: artifacts
+          persistentVolumeClaim: {claimName: ml-artifacts}
+        - name: api
+          projected:
+            sources:
+              - serviceAccountToken: {path: token, expirationSeconds: 3600}
+              - configMap:
+                  name: kube-root-ca.crt
+                  items: [{key: ca.crt, path: ca.crt}]
+              - downwardAPI:
+                  items: [{path: namespace, fieldRef: {fieldPath: metadata.namespace}}]
+---
+# The CopilotKit runtime between the chat UI and the agent: no platform access, no internet, no
+# credentials beyond the key that identifies it to the agent listener.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ml-runtime
+  labels:
+    {{- include "ml.labels" . | nindent 4 }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      {{- include "ml.selector" "runtime" | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "ml.labels" . | nindent 8 }}
+        app.kubernetes.io/component: runtime
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      {{- include "ml.pullSecrets" . | nindent 6 }}
+      containers:
+        - name: runtime
+          image: {{ include "ml.image" (dict "root" . "name" "runtime") }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          env:
+            - name: RUNTIME_KEY
+              valueFrom: {secretKeyRef: {name: iceberg-ml, key: RUNTIME_KEY}}
+            - {name: AGENT_URL, value: "http://ml-gateway:3020/"}
+          ports:
+            - {name: http, containerPort: 4000}
+          readinessProbe:
+            httpGet: {path: /health, port: http}
+            periodSeconds: 10
+          resources:
+            requests: {cpu: 20m, memory: 128Mi}
+            limits: {memory: 512Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            runAsUser: 1000
+            runAsGroup: 1000
+            capabilities:
+              drop: [ALL]
+            seccompProfile:
+              type: RuntimeDefault
+          volumeMounts:
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - {name: tmp, emptyDir: {}}
+{{- if .Values.networkPolicy.enabled }}
+---
+# The internal chat network, as policies: the runtime talks to the gateway's agent port only.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: ml-runtime
+  labels:
+    {{- include "ml.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "ml.selector" "runtime" | nindent 6 }}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              {{- include "ml.selector" "gateway" | nindent 14 }}
+      ports:
+        - {port: 4000, protocol: TCP}
+  egress:
+    - to:
+        - namespaceSelector: {}
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - {port: 53, protocol: UDP}
+        - {port: 53, protocol: TCP}
+    - to:
+        - podSelector:
+            matchLabels:
+              {{- include "ml.selector" "gateway" | nindent 14 }}
+      ports:
+        - {port: 3020, protocol: TCP}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: ml-gateway
+  labels:
+    {{- include "ml.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "ml.selector" "gateway" | nindent 6 }}
+  policyTypes: [Ingress]
+  ingress:
+    # The chat UI, API and MCP, through the ingress controller.
+    - ports:
+        - {port: 3015, protocol: TCP}
+    - from:
+        - podSelector:
+            matchLabels:
+              {{- include "ml.selector" "runtime" | nindent 14 }}
+      ports:
+        - {port: 3020, protocol: TCP}
+    # Runs fetch their job and return their output with a one-run ticket.
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ include "ml.runsNamespace" . }}
+      ports:
+        - {port: 3019, protocol: TCP}
+{{- end }}

@@ -32,7 +32,7 @@ The installer scripts and archives are available in the [release assets](https:/
 
 ## Add extensions
 
-The installer can also add [Conversational BI](conversational-bi.md), [dbt pipelines](dbt.md), [Ingestion (dlt)](ingestion.md), [Replication (OLake)](replication.md) (beta), [Maintenance](maintenance.md) (beta) and, with Conversational BI, [Evaluations](evaluations.md); in a terminal it asks for each one. See [extensions](extensions.md#install).
+The installer can also add [Conversational BI](conversational-bi.md), [dbt pipelines](dbt.md), [Ingestion (dlt)](ingestion.md), [Replication (OLake)](replication.md) (beta), [Maintenance](maintenance.md) (beta), [Machine Learning](machine-learning.md) and, with Conversational BI, [Evaluations](evaluations.md); in a terminal it asks for each one. See [extensions](extensions.md#install).
 
 ## Install a specific version
 
@@ -84,6 +84,7 @@ docker compose -f ingestion/compose.yaml up -d --wait          # with Ingestion 
 docker compose -f replication/compose.yaml up -d --wait        # with Replication (OLake)
 docker compose -f maintenance/compose.yaml up -d --wait        # with Maintenance
 docker compose -f evaluations/compose.yaml up -d --wait        # with Evaluations
+docker compose -f ml/compose.yaml up -d --wait                 # with Machine Learning
 ```
 
 ## Stop and preserve data
@@ -91,6 +92,7 @@ docker compose -f evaluations/compose.yaml up -d --wait        # with Evaluation
 Stop the workspaces first so the user portal can close its notebooks:
 
 ```bash
+docker compose -f ml/compose.yaml down                 # with Machine Learning
 docker compose -f evaluations/compose.yaml down        # with Evaluations
 docker compose -f maintenance/compose.yaml down        # with Maintenance
 docker compose -f conversationalbi/compose.yaml down   # with Conversational BI

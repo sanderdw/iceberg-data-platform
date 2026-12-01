@@ -84,6 +84,29 @@ A semantic model says what the tables in a namespace mean: datasets, fields, rel
 
 The docs cover Claude Code, Codex and GitHub Copilot in VS Code and the CLI. Any other MCP client works if it supports streamable HTTP and OAuth with the public client ID `iceberg-mcp`. See [AI agents](ai-agents.md) and [connect an MCP client](admin-guide.md#connect-an-mcp-client).
 
+### My agent says "Dynamic Client Registration rejected (HTTP 403)".
+
+The platform has no dynamic client registration for MCP clients, so Keycloak refuses an agent that tries to register itself (`insufficient_scope`, "Allowed Client Scopes"). Give the agent the server's client ID from the [AI agents](ai-agents.md) table instead, such as `iceberg-mcp`, without a secret. Keycloak accepts any `http://127.0.0.1` or `http://localhost` callback port. For OpenCode, in `opencode.json`, then run `opencode mcp auth iceberg-user`:
+
+```json
+{
+  "$schema": "https://opencode.ai/config.json",
+  "mcp": {
+    "servers": {
+      "iceberg-user": {
+        "type": "remote",
+        "url": "http://localhost:3002/mcp",
+        "oauth": {
+          "client_id": "iceberg-mcp",
+          "scope": "openid profile offline_access",
+          "redirect_uri": "http://127.0.0.1:19876/callback"
+        }
+      }
+    }
+  }
+}
+```
+
 ### Does my data go to an LLM?
 
 The core platform sends nothing to an LLM (or anything else). A coding agent you connect sees what its tools return. Conversational BI sends the conversation, the compiled SQL and at most 20 rows of each result (`BI_LLM_ROWS`) to the LLM provider you configure. To keep data on your own hardware, point `OPENAI_BASE_URL` at a local OpenAI-compatible server. See [what goes to the LLM](conversational-bi.md#what-goes-to-the-llm).

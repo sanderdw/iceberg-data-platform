@@ -201,7 +201,7 @@ chart=oci://ghcr.io/sanderdw/charts
 # 1. Register the extensions you want, with their hosts.
 helm upgrade iceberg $chart/iceberg-data-platform --version 0.9.12 -n iceberg --reset-then-reuse-values \
   --set extensions.dbt.host=dbt --set extensions.ingestion.host=ingest --set extensions.replication.host=replicate \
-  --set extensions.maintenance.host=maintain \
+  --set extensions.maintenance.host=maintain --set extensions.ml.host=ml \
   --set extensions.conversationalbi.host=cbi --set extensions.evaluations.host=eval --wait
 # 2. Install their charts, with the same ingress settings as the platform.
 common="-n iceberg --set ingress.className=traefik --set tls.clusterIssuer=letsencrypt-prod --wait"
@@ -219,6 +219,10 @@ helm install conversationalbi $chart/iceberg-conversationalbi --version 0.1.6 $c
   --set llm.existingSecret=conversationalbi-llm
 # Evaluations, after Conversational BI; an LLM judge is optional (judge.existingSecret).
 helm install evaluations $chart/iceberg-evaluations --version 0.1.1 $common
+# Machine Learning: its chat's LLM from a Secret too (llm.existingSecret), or none for the API and MCP only.
+kubectl -n iceberg create secret generic ml-llm \
+  --from-literal=LLM_MODEL=anthropic:claude-sonnet-5-5 --from-literal=ANTHROPIC_API_KEY="$ANTHROPIC_API_KEY"
+helm install ml $chart/iceberg-ml --version 0.1.0 $common --set llm.existingSecret=ml-llm
 ```
 
 - **dbt and Ingestion** run every build or load as a Kubernetes Job in a namespace of their own
@@ -230,6 +234,9 @@ helm install evaluations $chart/iceberg-evaluations --version 0.1.1 $common
 - **Maintenance** (beta) runs every health check, dry run and maintenance run as a Job in
   `iceberg-maintenance-runs`, with the same isolation as on Docker. Its runs have no internet: they
   reach only the catalog, storage and the launcher.
+- **Machine Learning** runs every profile, training and scoring run as a Job in `iceberg-ml-runs`,
+  with the same isolation as on Docker. Its runs have no internet: they reach only the catalog, storage
+  and the gateway.
 - **Conversational BI** needs an LLM: `LLM_MODEL` is a Pydantic AI model string, next to its
   provider's variables, as in [change the model](conversational-bi.md#change-the-model). To change the
   model, replace the Secret and restart the gateway: `kubectl -n iceberg rollout restart deploy/cbi-gateway`.

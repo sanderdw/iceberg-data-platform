@@ -19,6 +19,7 @@ The addresses of a [Compose installation](../install.md). Credentials are in `.e
 | Replication (OLake, beta) | http://localhost:3014 | Optional [extension](../replication.md); Keycloak account, MCP through the `ext-replication-mcp` client |
 | Maintenance (beta) | http://localhost:3013 | Optional [extension](../maintenance.md); Keycloak account, MCP through the `ext-maintenance-mcp` client |
 | Evaluations | http://localhost:3012 | Optional [extension](../evaluations.md); Keycloak account, MCP through the `ext-evaluations-mcp` client |
+| Machine Learning | http://localhost:3015 | Optional [extension](../machine-learning.md); Keycloak account, MCP through the `ext-ml-mcp` client |
 | OpenMetadata | http://localhost:3011 | Optional [extension](../openmetadata.md); opens your OpenMetadata server, sync status at `/api/status` |
 
 All ports bind to `127.0.0.1`, and PostgreSQL is internal only. For access beyond localhost, see [deploying beyond localhost](../security.md#deploying-beyond-localhost) or the [quick-share skill](../agent-skills.md).

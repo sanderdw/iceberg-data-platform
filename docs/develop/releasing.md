@@ -15,7 +15,7 @@ A branch publishes on demand, either through **Actions → Release → Run workf
 
 The workflow runs the full CI suite and builds AMD64 and ARM64 images. Only then does it publish the exact prerelease and update the `SLUG-preview` installers. A failed run leaves the previous preview in place.
 
-A preview also builds the Conversational BI, dbt, Ingestion (dlt), Replication (OLake), Maintenance and Evaluations images from the same commit, tagged `:SLUG-RUN_ID-ATTEMPT`, so its installer can add all six extensions without their own releases. The platform installer doesn't add OpenMetadata, so a core preview doesn't build its image; an [OpenMetadata preview](#release-an-extension) publishes its own installer.
+A preview also builds the Conversational BI, dbt, Ingestion (dlt), Replication (OLake), Maintenance, Evaluations and Machine Learning images from the same commit, tagged `:SLUG-RUN_ID-ATTEMPT`, so its installer can add all seven extensions without their own releases. The platform installer doesn't add OpenMetadata, so a core preview doesn't build its image; an [OpenMetadata preview](#release-an-extension) publishes its own installer.
 
 `SLUG` is the branch name in lowercase, with characters other than letters, digits, `.`, `_` and `-` replaced by `-`, up to 60 characters. Branch names that start with `v` plus a digit are rejected. The workflow keeps the five newest builds per branch. Delete the `SLUG-preview` release after merging.
 
@@ -43,6 +43,7 @@ uv run python -m scripts.release --build --install --release-tag BRANCH-123-1 --
    - Replication (OLake): `replication-v<version>`, with `compose.yaml`, `scripts/setup.py` and `skills/` in `extensions/replication`.
    - Maintenance: `maintenance-v<version>`, with `compose.yaml`, `scripts/setup.py` and `skills/` in `extensions/maintenance`.
    - Evaluations: `evaluations-v<version>`, with `compose.yaml`, `scripts/setup.py` and `skills/` in `extensions/evaluations`. It needs a platform with Bridge contract 1.0 and Conversational BI with the evaluation API: release that Conversational BI first.
+   - Machine Learning: `ml-v<version>`, with `compose.yaml`, `scripts/setup.py` and `skills/` in `extensions/ml`.
 
    A branch preview skips this check, because it builds the extension images itself. OpenMetadata isn't in the installation bundle; it has its own installer, so this check doesn't cover it. Release it before the core when its version changed, so the core's release notes can point to it.
 4. Tag the core commit on `main`:
@@ -121,6 +122,8 @@ The **Maintenance extension release** workflow runs its CI, including the Go tes
 
 The Evaluations extension works the same way, with one image: update the version in `pyproject.toml`, `uv.lock`, `evaluations/config.py`, the image tag in `compose.yaml`, the API contract (`uv run python -m scripts.api_contract`) and `deploy/helm/iceberg-evaluations/Chart.yaml`, date its `CHANGELOG.md` section, then tag `evaluations-vX.Y.Z`. The **Evaluations release** workflow builds and publishes `ghcr.io/sanderdw/iceberg-evaluations` and the chart `oci://ghcr.io/sanderdw/charts/iceberg-evaluations`; on the first publication, set both to **Public** and rerun the failed job.
 
+The Machine Learning extension works the same way, with three images: update the version in `pyproject.toml`, `uv.lock`, `ml/config.py`, `web/package.json`, the image tags in `compose.yaml`, the API contract (`uv run python -m scripts.api_contract`) and `deploy/helm/iceberg-ml/Chart.yaml`, run the agent evaluation with `--release` and put its pass rates per layer in its `CHANGELOG.md` section, date that section, then tag `ml-vX.Y.Z`. The **Machine Learning extension release** workflow builds and publishes `ghcr.io/sanderdw/iceberg-ml`, `iceberg-ml-runtime` and `iceberg-ml-runner` and the chart `oci://ghcr.io/sanderdw/charts/iceberg-ml`; on the first publication, set them to **Public** and rerun the failed job.
+
 The OpenMetadata extension works the same way, with one image and no API contract:
 
 1. In `extensions/openmetadata`, update the version in `pyproject.toml`, `uv.lock` (`uv lock`), `VERSION` in `openmetadata_sync/config.py` and the image tag in `compose.yaml`. Date its `CHANGELOG.md` section, and update the version in the install commands of `docs/openmetadata.md` and the extension's README. `uv run python -m scripts.release` rejects a mismatch.
@@ -135,4 +138,4 @@ The **OpenMetadata extension release** workflow runs its CI, including the end-t
 
 ## Package visibility
 
-On the first publication, open each package in [GitHub Packages](https://github.com/users/sanderdw/packages?repo_name=iceberg-data-platform) and set it to **Public**, including `iceberg-conversationalbi`, `iceberg-conversationalbi-runtime`, `iceberg-dbt`, `iceberg-dbt-runner`, `iceberg-ingestion`, `iceberg-ingestion-runner`, `iceberg-replication`, `iceberg-replication-runner`, `iceberg-maintenance`, `iceberg-maintenance-runner`, `iceberg-openmetadata` and `iceberg-evaluations`, and the charts `charts/iceberg-data-platform`, `charts/iceberg-conversationalbi`, `charts/iceberg-dbt`, `charts/iceberg-ingestion`, `charts/iceberg-maintenance` and `charts/iceberg-evaluations`. The workflow checks for anonymous pull access before publishing a preview. Publishing uses the workflow's `GITHUB_TOKEN`, so no registry secret is needed.
+On the first publication, open each package in [GitHub Packages](https://github.com/users/sanderdw/packages?repo_name=iceberg-data-platform) and set it to **Public**, including `iceberg-conversationalbi`, `iceberg-conversationalbi-runtime`, `iceberg-dbt`, `iceberg-dbt-runner`, `iceberg-ingestion`, `iceberg-ingestion-runner`, `iceberg-replication`, `iceberg-replication-runner`, `iceberg-maintenance`, `iceberg-maintenance-runner`, `iceberg-openmetadata`, `iceberg-evaluations`, `iceberg-ml`, `iceberg-ml-runtime` and `iceberg-ml-runner`, and the charts `charts/iceberg-data-platform`, `charts/iceberg-conversationalbi`, `charts/iceberg-dbt`, `charts/iceberg-ingestion`, `charts/iceberg-maintenance`, `charts/iceberg-evaluations` and `charts/iceberg-ml`. The workflow checks for anonymous pull access before publishing a preview. Publishing uses the workflow's `GITHUB_TOKEN`, so no registry secret is needed.

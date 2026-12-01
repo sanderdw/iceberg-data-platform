@@ -13,8 +13,9 @@ page: [Conversational BI](conversational-bi.md#mcp-tools) at `http://localhost:3
 `ext-dbt-mcp`), [Ingestion (dlt)](ingestion.md#mcp-tools) at `http://localhost:3008/mcp` (client
 `ext-ingestion-mcp`), [Replication (OLake)](replication.md#mcp-tools) at `http://localhost:3014/mcp` (client
 `ext-replication-mcp`), [Maintenance](maintenance.md#connect-an-ai-agent) at `http://localhost:3013/mcp` (client
-`ext-maintenance-mcp`) and [Evaluations](evaluations.md#connect-an-ai-agent) at `http://localhost:3012/mcp`
-(client `ext-evaluations-mcp`). They exist only when the extension is installed. On Kubernetes each is `/mcp`
+`ext-maintenance-mcp`), [Evaluations](evaluations.md#connect-an-ai-agent) at `http://localhost:3012/mcp`
+(client `ext-evaluations-mcp`) and [Machine Learning](machine-learning.md#connect-an-ai-agent) at
+`http://localhost:3015/mcp` (client `ext-ml-mcp`). They exist only when the extension is installed. On Kubernetes each is `/mcp`
 on its own HTTPS host; see [addresses and sign-in](install-kubernetes.md#addresses-and-sign-in).
 
 ## How every tool works

@@ -30,11 +30,12 @@ CHECKS = {
     "mnt-gateway": [("/api/health", (200,))],
     "cbi-gateway": [("/api/health", (200,))],
     "evaluations": [("/api/health", (200,))],
+    "ml-gateway": [("/api/health", (200,))],
 }
 NAMES = {"portal": "administration portal", "users": "user portal", "keycloak": "sign-in", "polaris": "catalog",
          "rustfs": "S3", "dbt-portal": "dbt", "ing-gateway": "Ingestion",
          "mnt-gateway": "Maintenance", "cbi-gateway": "Conversational BI",
-         "evaluations": "Evaluations"}
+         "evaluations": "Evaluations", "ml-gateway": "Machine Learning"}
 
 
 def kubectl_json(*args):

@@ -70,7 +70,25 @@ def release_tree(tmp_path):
         target = root / "extensions/evaluations" / name
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(ROOT / "extensions/evaluations" / name, target)
+    # And the Machine Learning extension's compose file, setup and agent skill.
+    for name in ("pyproject.toml", "compose.yaml", "scripts/setup.py", "skills/ml/SKILL.md"):
+        target = root / "extensions/ml" / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(ROOT / "extensions/ml" / name, target)
     return root
+
+
+def test_ml_bundle_uses_its_published_images(release_tree):
+    from scripts.release import ml_bundle
+
+    version, files = ml_bundle(release_tree)
+    compose = files["ml/compose.yaml"].decode()
+    for image in ("iceberg-ml", "iceberg-ml-runtime"):
+        assert f"image: ghcr.io/sanderdw/{image}:{version}\n" in compose
+    assert f"ghcr.io/sanderdw/iceberg-ml-runner:{version}" in compose
+    assert "build:" not in compose and "context:" not in compose
+    assert files[".agents/skills/machine-learning/SKILL.md"] == (release_tree / "extensions/ml/skills/ml/SKILL.md").read_bytes()
+    assert ":preview-1" in ml_bundle(release_tree, "preview-1")[1]["ml/compose.yaml"].decode()
 
 
 def test_evaluations_bundle_uses_its_published_image(release_tree):

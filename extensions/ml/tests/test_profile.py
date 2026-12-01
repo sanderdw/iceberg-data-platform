@@ -1,0 +1,108 @@
+"""Profiles: every trap table gives the findings its construction promises, through the API and alone."""
+
+import pytest
+
+from evals.traps import all_traps, by_name
+from runner.findings import Findings
+from runner.profile import profile
+from runner.source import Source
+from tests.conftest import DATABASES, TEAM, ToolRefused
+from tests.lakehouse import put
+
+TRAPS = all_traps()
+
+
+def found(result):
+    """The findings that say something is wrong or worth acting on; info findings only describe."""
+    return {(f["code"], f["column"]) for f in result["findings"] if f["severity"] != "info"}
+
+
+def matches(expected, findings):
+    code, column = expected
+    return any((code == "ANY" or code == c) and (column is None or column == col) for c, col in findings)
+
+
+@pytest.mark.parametrize("trap", TRAPS, ids=[t.name for t in TRAPS])
+def test_every_trap_gives_its_findings(trap):
+    source = Source(data=trap.table, kind="table", rows=trap.table.num_rows, snapshot="1",
+                    types={f.name: str(f.type) for f in trap.table.schema})
+    result = profile(source, Findings("run-" + "c" * 24), target=trap.target, prediction_time=trap.prediction_time)
+    findings = found(result)
+    assert [p for p in trap.present if not matches(p, findings)] == [], findings
+    assert [a for a in trap.absent if matches(a, findings)] == [], findings
+    if result["draft"]:
+        assert result["draft"]["split"]["kind"] == trap.split
+        excluded = {e["column"] for e in result["draft"]["features"]["exclude"]}
+        assert set(trap.excluded) <= excluded
+        assert trap.target not in result["draft"]["features"]["include"]
+    # What it checked for and did not find is a finding too, so "no column leaks" has something to cite.
+    summary = next(f for f in result["findings"] if f["code"] == "TABLE_SUMMARY")
+    assert not set(summary["evidence"]["clear"]) & {code for code, _ in findings}
+    assert summary["evidence"]["columnNames"] == trap.table.column_names
+
+
+def test_identifiers_and_text_never_show_their_values():
+    trap = by_name("text_and_email")
+    source = Source(data=trap.table, kind="table", rows=trap.table.num_rows, snapshot="1")
+    result = profile(source, Findings("run-" + "c" * 24), target="escalated")
+    columns = {c["name"]: c for c in result["columns"]}
+    for name in ("email", "description"):
+        assert columns[name]["examples"] == [] and columns[name]["stats"] == {}, name
+    assert "@" not in str(result) and "printer" not in str(result)
+    assert columns["priority"]["examples"] and columns["priority"]["relation"]["measure"] == "auc"
+
+
+def test_finding_ids_are_stable_and_cited_by_the_draft():
+    trap = by_name("churn_leak")
+    source = Source(data=trap.table, kind="table", rows=trap.table.num_rows, snapshot="1")
+    result = profile(source, Findings("run-" + "0" * 18 + "abc123"), target="churned", prediction_time="snapshot_date")
+    ids = [f["id"] for f in result["findings"]]
+    assert ids == [f"F-abc123-{i}" for i in range(1, len(ids) + 1)]
+    cited = {e["finding"] for e in result["draft"]["features"]["exclude"]}
+    assert cited <= set(ids) and None not in cited
+    assert result["draft"]["predictionTime"] == "snapshot_date" and result["draft"]["keys"] == ["customer_id"]
+    assert result["target"]["positive"] == "true" and result["target"]["problem"] == "classification"
+
+
+def test_profile_through_the_api(stack):
+    trap = by_name("churn_leak")
+    put(stack.catalog, "marts", "customers", trap.table)
+    body = {"team": TEAM, "database": "sales", "namespace": ["marts"], "table": "customers"}
+    assert stack.call("POST", "/profiles", "carol", json=body).json()["code"] == "forbidden_role"
+    refused = stack.call("POST", "/profiles", "bob", json=body)
+    assert refused.status_code == 409 and refused.json()["code"] == "environment_not_enabled"
+    stack.call("POST", f"/teams/{TEAM}/environments/development")
+    run = stack.call("POST", "/profiles", "bob", json={**body, "target": "churned", "wait": 30})
+    assert run.status_code == 202, run.text
+    run = run.json()
+    assert run["kind"] == "profile" and run["status"] == "success", run
+    assert run["source"] == {"database": DATABASES[("sales", "development")], "databaseName": "sales",
+                             "namespace": ["marts"], "table": "customers", "shared": False}
+    # A profile reads with a read token of the team's service account, never the person's.
+    assert stack.bridge.tokens[-1][1] == "read"
+    profiled = stack.call("GET", f"/profiles/{run['id']}", "carol").json()
+    assert profiled["table"]["rows"] == trap.table.num_rows and profiled["target"]["name"] == "churned"
+    assert ("LEAKAGE_SUSPECT", "cancel_date") in found(profiled)
+    assert stack.tool("get_profile", "carol", run=run["id"]) == profiled
+    logs = stack.call("GET", f"/runs/{run['id']}/logs").json()
+    assert any("Profile ready" in line for line in logs["lines"]) and "token-read" not in str(logs)
+    assert stack.call("GET", "/runs?kind=profile").json()["runs"][0]["id"] == run["id"]
+    assert stack.call("GET", f"/profiles/{run['id']}", "dave").json()["code"] == "unknown_run"
+
+
+def test_sources_must_be_the_teams(stack):
+    stack.call("POST", f"/teams/{TEAM}/environments/development")
+    body = {"team": TEAM, "database": DATABASES[("sales", "production")], "namespace": ["marts"], "table": "x"}
+    assert stack.call("POST", "/profiles", json=body).json()["code"] == "invalid_database"
+    body = {**body, "database": "sales", "namespace": ["../etc"]}
+    assert stack.call("POST", "/profiles", json=body).status_code == 422
+    with pytest.raises(ToolRefused, match="invalid_database"):
+        stack.tool("profile_table", team=TEAM, database="nope", namespace=["marts"], table="x")
+
+
+def test_a_missing_table_fails_the_run_with_its_code(stack):
+    stack.call("POST", f"/teams/{TEAM}/environments/development")
+    stack.catalog.create_namespace("marts")
+    run = stack.call("POST", "/profiles", json={"team": TEAM, "database": "sales", "namespace": ["marts"],
+                                                "table": "missing", "wait": 30}).json()
+    assert run["status"] == "failed" and run["summary"]["errorCode"] in ("unknown_source", "view_failed"), run

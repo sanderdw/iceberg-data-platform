@@ -1,0 +1,72 @@
+# Machine Learning, installed in the platform's namespace after the platform chart registered it:
+#   helm upgrade iceberg <platform chart> --reuse-values --set extensions.ml.host=ml
+#   helm install ml <this chart> -n <platform namespace> --set llm.model=anthropic:claude-sonnet-5-5 \
+#     --set-string llm.env.ANTHROPIC_API_KEY=...
+image:
+  registry: ghcr.io/sanderdw
+  # Defaults to the chart's appVersion.
+  tag: ""
+  pullPolicy: IfNotPresent
+imagePullSecrets: []
+images:
+  gateway: iceberg-ml
+  runtime: iceberg-ml-runtime
+  runner: iceberg-ml-runner
+
+# The handshake Secret the platform chart writes for this extension.
+bridgeSecret: iceberg-bridge-ml
+clusterDomain: cluster.local
+
+# The chat's LLM: a Pydantic AI model string and its provider's variables (as llm.env on Docker), or an existing
+# Secret with LLM_MODEL and those variables. Without one, the chat says what is missing; the API and MCP work.
+llm:
+  existingSecret: ""
+  model: ""
+  env: {}
+
+runs:
+  maxConcurrent: 4
+  maxPerTeam: 2
+  timeoutSeconds: 43200
+  # Runs per team whose logs are kept; older runs keep their report and model.
+  retention: 200
+  # Per run; 4g and 4Gi both mean 4 GiB.
+  memory: 4g
+  cpus: "2"
+  workSize: 4Gi
+  # Rows a training run reads (a sample above it), rows a profile looks at closely, and the longest search.
+  maxRows: 2000000
+  profileRows: 200000
+  maxColumns: 200
+  searchMinutes: 10
+  maxTrials: 25
+  maxModelMb: 50
+# Example values per column the LLM may see; none for identifiers, e-mail addresses and free text.
+llmExamples: 5
+memory: 2Gi
+
+ingress:
+  enabled: true
+  # The platform's ingress settings; the host comes from EXTENSION_ORIGIN in the handshake.
+  host: ""
+  className: ""
+  annotations: {}
+tls:
+  clusterIssuer: ""
+  secretName: iceberg-ml-tls
+
+storage:
+  state: 5Gi
+  artifacts: 10Gi
+storageClass: ""
+
+# OpenTelemetry: the extension's service sends its logs and traces over OTLP/HTTP when an endpoint is
+# set, as the platform's chart does (otel.* there).
+otel:
+  endpoint: ""  # e.g. http://otel-collector.observability:4318
+  # A Secret in this namespace with the key OTEL_EXPORTER_OTLP_HEADERS, for a backend that needs an API key.
+  headersSecret: ""
+  resourceAttributes: ""
+
+networkPolicy:
+  enabled: true
