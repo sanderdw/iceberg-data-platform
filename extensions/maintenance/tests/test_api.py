@@ -534,7 +534,7 @@ def test_a_run_has_one_shape_when_started_read_and_listed(stack):
     # 202 with the run as get returns it, results included, also when wait saw it finish.
     assert response.status_code == 202 and set(started) == RUN_KEYS | {"databaseName", "role", "results"}
     assert started["status"] == "success" and started["mode"] == "inspect" and started["tables"] == []
-    assert started["triggeredBy"] == "bob" and started["agent"] == "ext-maintenance-mcp"
+    assert started["triggeredBy"] == "bob" and started["agent"] == "iceberg-maintenance-mcp"
     assert started["scheduled"] is False and "schedule" not in started
     assert started["databaseName"] == "grid-capacity" and started["role"] == "writer"
     assert started["exitCode"] == 0 and started["error"] is None

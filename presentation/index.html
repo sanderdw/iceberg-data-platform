@@ -235,7 +235,7 @@
     <div class="layer"><span class="n">4 · Open source</span><span class="d"><strong>No licences.</strong> Every building block is Apache-2.0 or MIT, and so is the platform. No vendor account and no trial clock.</span></div>
     <div class="layer"><span class="n">5 · Loosely coupled</span><span class="d"><strong>Open interfaces between the components.</strong> Iceberg REST, S3, OIDC and MCP, so you can replace one block without touching the others. Bigger capabilities come as extensions behind one contract, so the core stays small.</span></div>
   </div>
-  <aside class="notes">This is the lens for the rest of the talk. Clean UX: team members serve themselves; destructive actions ask for the exact name. API first: the UI has no private backdoor, the OpenAPI schema comes from the same code. AI native: MCP on both portals, tokens issued to the iceberg-mcp client, and agent skills in the Agent Skills format in the installation folder, such as semantic-model, dbt-platform and ingestion. Loosely coupled: every connection between building blocks is an open standard, which is what makes swapping possible. The same idea one level up: Conversational BI, dbt pipelines, Ingestion and OpenMetadata are extensions with their own release, and they reach the core only through the Extension Bridge.</aside>
+  <aside class="notes">This is the lens for the rest of the talk. Clean UX: team members serve themselves; destructive actions ask for the exact name. API first: the UI has no private backdoor, the OpenAPI schema comes from the same code. AI native: MCP on both portals, tokens issued to each server's own MCP client, and agent skills in the Agent Skills format in the installation folder, such as semantic-model, dbt-platform and ingestion. Loosely coupled: every connection between building blocks is an open standard, which is what makes swapping possible. The same idea one level up: Conversational BI, dbt pipelines, Ingestion and OpenMetadata are extensions with their own release, and they reach the core only through the Extension Bridge.</aside>
 </section>
 
 <section class="title">
@@ -431,7 +431,7 @@
   <div class="cols-asym">
     <div>
       <pre style="font-size:0.6em"><code data-noescape>claude mcp add --transport http \
-  --client-id iceberg-mcp --callback-port 3010 \
+  --client-id iceberg-user-mcp \
   iceberg-user http://localhost:3002/mcp</code></pre>
       <table class="api" style="margin-top:32px;font-size:0.62em"><tbody>
         <tr><td class="mono">list_databases</td><td>Teams, the role in each, owned and shared databases</td></tr>
@@ -453,7 +453,7 @@
       <li>Destructive tools are marked as such, and the agent is told to ask before using them.</li>
     </ul>
   </div>
-  <aside class="notes">Any MCP client works: Claude Code, Codex, an IDE, or your own agent. The agent reads the model with describe_semantic_model and answers with query_semantic_model, which compiles the agreed metric SQL and runs it read-only with the user's grants. Model Context Protocol over streamable HTTP at /mcp on the user portal. Tokens must be issued to the iceberg-mcp client (azp check), so a browser session token cannot be replayed here. Signature, issuer, audience and expiry are verified and the user is mapped to their Polaris principal on every call. The callback port is fixed so the redirect URI can be exact.</aside>
+  <aside class="notes">Any MCP client works: Claude Code, Codex, an IDE, or your own agent. The agent reads the model with describe_semantic_model and answers with query_semantic_model, which compiles the agreed metric SQL and runs it read-only with the user's grants. Model Context Protocol over streamable HTTP at /mcp on the user portal. Tokens must be issued to the iceberg-user-mcp client (azp check), so a browser session token cannot be replayed here. Signature, issuer, audience and expiry are verified and the user is mapped to their Polaris principal on every call. Keycloak accepts any loopback callback port and no remote host, unless an administrator adds a hosted client's exact callback.</aside>
 </section>
 
 <section>
@@ -515,7 +515,7 @@
     <ul>
       <li>Revoking a membership stops the affected runtimes within 30 seconds.</li>
       <li>A data share holds one read grant per table, view or semantic model. A receiving team never gets administration; an external secret is shown once, never stored. A listing in the data catalog publishes metadata only.</li>
-      <li>MCP accepts only tokens issued to the <code>iceberg-mcp</code> client, verified on every call: an agent never holds more than its user.</li>
+      <li>MCP accepts only tokens issued to the server's own client, such as <code>iceberg-user-mcp</code>, verified on every call: an agent never holds more than its user.</li>
       <li>Extensions get no platform secrets or storage keys: a team's service account, enabled by its administrators and revocable by the platform administrator. dbt and Ingestion runs are isolated containers with a short-lived token.</li>
     </ul>
   </div>

@@ -7,7 +7,7 @@ dbt v2 pipelines for your teams' tables. The extension is **API and MCP first**:
 | Engine | dbt v2 OSS with its built-in DuckDB adapter and Iceberg REST catalogs |
 | Viewer | `http://localhost:3004` (pipelines, runs, schedules, docs), listed under **Apps** in the user portal as **Pipelines** |
 | API | `http://localhost:3004/api/v1` |
-| MCP | `http://localhost:3004/mcp` (Keycloak sign-in through the `ext-dbt-mcp` client) |
+| MCP | `http://localhost:3004/mcp` (Keycloak sign-in through the `iceberg-dbt-mcp` client) |
 
 ## Install
 
@@ -33,8 +33,8 @@ On Kubernetes, install its chart next to the platform's; see [Install on Kuberne
 Register both the user portal MCP and the dbt MCP. The agent uses the user portal tools to find the team's databases and tables, and the dbt tools to build and manage pipelines.
 
 ```bash
-claude mcp add --transport http --client-id iceberg-mcp --callback-port 3010 iceberg-user http://localhost:3002/mcp
-claude mcp add --transport http --client-id ext-dbt-mcp --callback-port 3010 iceberg-dbt http://localhost:3004/mcp
+claude mcp add --transport http --client-id iceberg-user-mcp iceberg-user http://localhost:3002/mcp
+claude mcp add --transport http --client-id iceberg-dbt-mcp iceberg-dbt http://localhost:3004/mcp
 ```
 
 For GitHub Copilot in VS Code, add both servers to `.vscode/mcp.json`:
@@ -45,12 +45,12 @@ For GitHub Copilot in VS Code, add both servers to `.vscode/mcp.json`:
     "iceberg-user": {
       "type": "http",
       "url": "http://localhost:3002/mcp",
-      "oauth": { "clientId": "iceberg-mcp" }
+      "oauth": { "clientId": "iceberg-user-mcp" }
     },
     "iceberg-dbt": {
       "type": "http",
       "url": "http://localhost:3004/mcp",
-      "oauth": { "clientId": "ext-dbt-mcp" }
+      "oauth": { "clientId": "iceberg-dbt-mcp" }
     }
   }
 }

@@ -13,7 +13,7 @@ follow it at `http://localhost:3013`.
 ## Connect
 
 ```bash
-claude mcp add --transport http --client-id ext-maintenance-mcp --callback-port 3010 iceberg-maintenance http://localhost:3013/mcp
+claude mcp add --transport http --client-id iceberg-maintenance-mcp iceberg-maintenance http://localhost:3013/mcp
 ```
 
 On a Kubernetes installation the address is `https://maintain.<domain>/mcp` instead (the page at

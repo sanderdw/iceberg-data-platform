@@ -38,7 +38,7 @@ def main():
     load_dotenv()
     issuer = os.environ["OIDC_ISSUER"].rstrip("/")
     admin_url, users_url = os.environ["PORTAL_ORIGIN"].rstrip("/"), os.environ["USER_ORIGIN"].rstrip("/")
-    redirect = f"http://localhost:{os.environ.get('MCP_CALLBACK_PORT', '3010')}/callback"
+    redirect = "http://localhost:3010/callback"
     name = f"mcp-smoke-{int(time.time())}"
     secrets = set()
 
@@ -64,7 +64,7 @@ def main():
     assert challenge.status_code == 401 and "resource_metadata=" in challenge.headers.get("www-authenticate", "")
     say("PASS: administration resource metadata and bearer challenge")
 
-    admin = sign_in(issuer, "iceberg-mcp", redirect, "demo-admin", os.environ["DEMO_ADMIN_PASSWORD"])
+    admin = sign_in(issuer, "iceberg-admin-mcp", redirect, "demo-admin", os.environ["DEMO_ADMIN_PASSWORD"])
     secrets.add(admin)
     listed, (overview,) = run(admin, [("get_overview", {})])
     assert len(listed) == TOOL_COUNT, sorted(t.name for t in listed)
@@ -126,7 +126,7 @@ def main():
         assert name in {u["name"] for u in ok(admin, "list_users", {})["users"]}
         say("PASS: Keycloak account created with a one-time password, found, and its access updated")
 
-        reader = sign_in(issuer, "iceberg-mcp", redirect, "demo-reader", os.environ["DEMO_READER_PASSWORD"])
+        reader = sign_in(issuer, "iceberg-admin-mcp", redirect, "demo-reader", os.environ["DEMO_READER_PASSWORD"])
         secrets.add(reader)
         listed, (refused,) = run(reader, [("get_overview", {})])
         assert len(listed) == TOOL_COUNT

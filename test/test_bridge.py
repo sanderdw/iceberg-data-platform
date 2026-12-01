@@ -65,7 +65,7 @@ def bridge():
         properties = provider.require(path)["properties"]
         provider.update_properties(path, {**properties, "portal.oidc-subject": "sub-" + name,
                                           "portal.oidc-issuer": ISSUER})
-        verifier.tokens[name] = {"iss": ISSUER, "sub": "sub-" + name, "azp": "ext-dbt-mcp",
+        verifier.tokens[name] = {"iss": ISSUER, "sub": "sub-" + name, "azp": "iceberg-dbt-mcp",
                                  "polaris": {"principal_name": user["id"], "principal_id": 0}}
         return user
 
@@ -243,7 +243,7 @@ def test_an_extension_sees_which_extensions_its_teams_enabled(bridge, caplog):
     response = bridge.call("GET", path, "service")
     assert (response.status_code, response.json()["code"]) == (403, "extension_not_enabled")
     bridge.call("POST", f"/teams/{bridge.team}/automation-principals", "alice", json={"environment": "development"})
-    bridge.verifier.tokens["alice-other"] = {**bridge.verifier.tokens["alice"], "azp": "ext-other-mcp"}
+    bridge.verifier.tokens["alice-other"] = {**bridge.verifier.tokens["alice"], "azp": "iceberg-other-mcp"}
     for environment in ("development", "production"):
         bridge.call("POST", f"/teams/{bridge.team}/automation-principals", "alice-other",
                     json={"environment": environment})

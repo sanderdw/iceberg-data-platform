@@ -178,7 +178,7 @@ def test_runs_use_the_right_token_and_follow_promotion_rules(stack):
     assert run["status"] == "success", run
     # The run a start returns is the run get_run returns: the same keys, with its results.
     assert set(run) == RUN_FIELDS | {"results"}
-    assert (run["project"], run["triggeredBy"], run["agent"]) == (id, "bob", "ext-dbt-mcp")
+    assert (run["project"], run["triggeredBy"], run["agent"]) == (id, "bob", "iceberg-dbt-mcp")
     assert (run["scheduled"], run["schedule"], run["error"], run["exitCode"]) == (False, None, None, 0)
     assert (run["command"], run["select"], run["ref"]) == ("build", "stg_regions+", "main")
     assert seconds(run["createdAt"]) <= seconds(run["startedAt"]) <= seconds(run["finishedAt"])

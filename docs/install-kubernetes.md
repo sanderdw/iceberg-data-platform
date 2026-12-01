@@ -57,15 +57,15 @@ catalog and S3 addresses of your cluster.
 | Administration portal | `https://admin.<domain>` | `platform-admin` with the one-time password above |
 | User portal and notebooks | `https://users.<domain>` | A Keycloak account an administrator created |
 | API documentation | `/docs` on either portal | Portal session |
-| User MCP server | `https://users.<domain>/mcp` | Keycloak sign-in through the `iceberg-mcp` client |
+| User MCP server | `https://users.<domain>/mcp` | Keycloak sign-in through the `iceberg-user-mcp` client |
 | Administration MCP server | `https://admin.<domain>/mcp` | Keycloak sign-in, `platform-admin` role |
 | Iceberg REST catalog | `https://catalog.<domain>/api/catalog` | Keycloak token ([connect from your computer](connect.md)) |
 | S3 | `https://s3.<domain>` | Credentials the catalog hands out |
 | Extensions | `https://dbt.<domain>`, `https://ingest.<domain>`, `https://maintain.<domain>`, `https://cbi.<domain>`, each with `/mcp` | Keycloak account |
 | Keycloak administration console | `http://localhost:8080/admin` after `kubectl -n iceberg port-forward svc/keycloak 8080` | `admin` with `KEYCLOAK_ADMIN_PASSWORD` from the platform Secret |
 
-MCP clients still listen on `localhost` for their sign-in callback (`mcpCallbackPort`, 3010), as on
-Compose; see [AI agents](ai-agents.md). The Keycloak console is never published: it opens only through
+MCP clients on your computer still listen on `localhost` for their sign-in callback, on a port they
+choose, as on Compose; see [AI agents](ai-agents.md). The Keycloak console is never published: it opens only through
 the port-forward, for someone with access to the cluster. There is no pgAdmin and no RustFS console.
 
 Every credential is a key in the Secret `iceberg-platform`. With `demo=true` the demo accounts'

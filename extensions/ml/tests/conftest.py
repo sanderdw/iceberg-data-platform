@@ -33,7 +33,7 @@ class ToolRefused(Exception):
 
 def settings(tmp_path, **overrides):
     values = {"bridge_url": "http://bridge:3005", "extension_id": "ml", "client_id": "ext-ml",
-              "client_secret": "s" * 48, "mcp_client_id": "ext-ml-mcp", "issuer": ISSUER,
+              "client_secret": "s" * 48, "mcp_client_id": "iceberg-ml-mcp", "issuer": ISSUER,
               "internal_issuer": ISSUER, "origin": "http://localhost:3015", "state_dir": Path(tmp_path),
               "launcher_url": "http://launcher", "launcher_token": "l" * 40, "runtime_key": "r" * 40,
               "search_minutes": 1, "max_trials": 2, **overrides}
@@ -122,7 +122,7 @@ class FakeVerifier:
     async def verify(self, token):
         if token not in ("alice", "bob", "carol", "dave"):
             raise MlError(401, "Sign in again.", "unauthorized")
-        return Caller(token, "sub-" + token, token, "ext-ml-mcp", 4102444800.0)
+        return Caller(token, "sub-" + token, token, "iceberg-ml-mcp", 4102444800.0)
 
 
 def make_stack(tmp_path, monkeypatch, **overrides):

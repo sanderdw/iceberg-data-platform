@@ -81,15 +81,15 @@ def main():
     env = {**read_env(ROOT / ".env.bridge"), **os.environ}
     platform = read_env(env.get("PLATFORM_ENV", str(ROOT.parent.parent / ".env")))
     origin, issuer = env.get("EXTENSION_ORIGIN", "http://localhost:3012"), env["OIDC_ISSUER"]
-    redirect = f"http://localhost:{env.get('MCP_CALLBACK_PORT', '3010')}/callback"
+    redirect = "http://localhost:3010/callback"
     cbi_origin = dict(p.split("=", 1) for p in platform.get("PLATFORM_EXTENSIONS", "").split(",") if "=" in p).get(
         "conversationalbi", "http://localhost:3007")
     users = {role: (env.get(f"E2E_{role.upper()}_USER", f"demo-{role}"),
                     env.get(f"E2E_{role.upper()}_PASSWORD") or platform[f"DEMO_{role.upper()}_PASSWORD"])
              for role in ("admin", "reader")}
-    admin = Api(origin, sign_in(issuer, "ext-evaluations-mcp", redirect, *users["admin"]))
-    reader = Api(origin, sign_in(issuer, "ext-evaluations-mcp", redirect, *users["reader"]))
-    cbi = Api(cbi_origin, sign_in(issuer, "ext-conversationalbi-mcp", redirect, *users["admin"]))
+    admin = Api(origin, sign_in(issuer, "iceberg-evaluations-mcp", redirect, *users["admin"]))
+    reader = Api(origin, sign_in(issuer, "iceberg-evaluations-mcp", redirect, *users["reader"]))
+    cbi = Api(cbi_origin, sign_in(issuer, "iceberg-conversationalbi-mcp", redirect, *users["admin"]))
 
     me = admin("GET", "/me")
     team = next(m["team"] for m in me["memberships"] if m["teamName"] == env.get("E2E_TEAM", "demo-team"))

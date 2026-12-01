@@ -133,7 +133,7 @@ async def main(args):
     model, judge_model_, llm, judge_name = load_llm()
     config = settings()
     user, password = config["accounts"]["writer"]
-    services = RemoteServices(config["origin"], lambda: sign_in(config["issuer"], "ext-ml-mcp", config["redirect"],
+    services = RemoteServices(config["origin"], lambda: sign_in(config["issuer"], "iceberg-ml-mcp", config["redirect"],
                                                                user, password),
                               without_findings=args.without_findings)
     teacher = run.agent(model)

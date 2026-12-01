@@ -105,7 +105,7 @@ Next to them the run publishes the semantic model `ml_results`, so you ask [Conv
 ## Connect an AI agent
 
 ```bash
-claude mcp add --transport http --client-id ext-ml-mcp --callback-port 3010 iceberg-ml http://localhost:3015/mcp
+claude mcp add --transport http --client-id iceberg-ml-mcp iceberg-ml http://localhost:3015/mcp
 ```
 
 The `machine-learning` skill tells the agent how to interview, plan and explain. Its tools:

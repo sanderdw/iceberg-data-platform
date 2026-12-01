@@ -346,7 +346,7 @@
             Write-Host "`n$Step. Build pipelines with dbt"
             Write-Host "   $DbtOrigin"
             Write-Host '   A team administrator enables it once per environment: ask your agent (enable_environment)'
-            Write-Host "   Agent    claude mcp add --transport http --client-id ext-dbt-mcp --callback-port 3010 iceberg-dbt $DbtOrigin/mcp"
+            Write-Host "   MCP      $DbtOrigin/mcp, client ID iceberg-dbt-mcp"
             Write-Host '   Skill    dbt-platform: ask your agent, for example "Build a pipeline for my sales data"'
             Write-Host "   Terminal Set-Location $LocationDir; uv run iceberg_dbt.py login (dbt commands that run on the platform)"
             $Stop = "docker compose -f dbt/compose.yaml down; $Stop"
@@ -358,7 +358,7 @@
             Write-Host "`n$Step. Load data with Ingestion (dlt)"
             Write-Host "   $IngestionOrigin"
             Write-Host '   A team administrator enables it once per environment: Enable, on the page'
-            Write-Host "   Agent    claude mcp add --transport http --client-id ext-ingestion-mcp --callback-port 3010 iceberg-ingestion $IngestionOrigin/mcp"
+            Write-Host "   MCP      $IngestionOrigin/mcp, client ID iceberg-ingestion-mcp"
             Write-Host '   Skill    ingestion: ask your agent, for example "Load the orders table from our PostgreSQL"'
             $Stop = "docker compose -f ingestion/compose.yaml down; $Stop"
             $Start = "$Start; docker compose -f ingestion/compose.yaml up -d --wait"
@@ -369,7 +369,7 @@
             Write-Host "`n$Step. Keep databases in step with Replication (OLake, beta)"
             Write-Host "   $ReplicationOrigin"
             Write-Host '   A team administrator enables it once per environment: Enable, on the page'
-            Write-Host "   Agent    claude mcp add --transport http --client-id ext-replication-mcp --callback-port 3010 iceberg-replication $ReplicationOrigin/mcp"
+            Write-Host "   MCP      $ReplicationOrigin/mcp, client ID iceberg-replication-mcp"
             Write-Host '   Skill    replication: ask your agent, for example "Replicate the orders tables of our PostgreSQL"'
             $Stop = "docker compose -f replication/compose.yaml down; $Stop"
             $Start = "$Start; docker compose -f replication/compose.yaml up -d --wait"
@@ -380,7 +380,7 @@
             Write-Host "`n$Step. Keep tables healthy with Maintenance (beta)"
             Write-Host "   $MaintenanceOrigin"
             Write-Host '   A team administrator enables it once per environment: Enable, on the page'
-            Write-Host "   Agent    claude mcp add --transport http --client-id ext-maintenance-mcp --callback-port 3010 iceberg-maintenance $MaintenanceOrigin/mcp"
+            Write-Host "   MCP      $MaintenanceOrigin/mcp, client ID iceberg-maintenance-mcp"
             Write-Host '   Skill    maintenance: ask your agent, for example "Which of our tables need maintenance?"'
             $Stop = "docker compose -f maintenance/compose.yaml down; $Stop"
             $Start = "$Start; docker compose -f maintenance/compose.yaml up -d --wait"
@@ -391,7 +391,7 @@
             Write-Host "`n$Step. Check the agent's answers with Evaluations"
             Write-Host "   $EvaluationsOrigin"
             Write-Host '   A team administrator enables it once per environment, next to Conversational BI'
-            Write-Host "   Agent    claude mcp add --transport http --client-id ext-evaluations-mcp --callback-port 3010 iceberg-evaluations $EvaluationsOrigin/mcp"
+            Write-Host "   MCP      $EvaluationsOrigin/mcp, client ID iceberg-evaluations-mcp"
             Write-Host '   Skill    agent-evaluations: ask your agent, for example "Check how well the agent answers our flight questions"'
             $Stop = "docker compose -f evaluations/compose.yaml down; $Stop"
             $Start = "$Start; docker compose -f evaluations/compose.yaml up -d --wait"
@@ -405,7 +405,7 @@
             Write-Host "   $MlOrigin"
             Write-Host '   A team administrator enables it once per environment: Settings, in the header'
             Write-Host "   Model    $MlModel"
-            Write-Host "   Agent    claude mcp add --transport http --client-id ext-ml-mcp --callback-port 3010 iceberg-ml $MlOrigin/mcp"
+            Write-Host "   MCP      $MlOrigin/mcp, client ID iceberg-ml-mcp"
             Write-Host '   Skill    machine-learning: ask your agent, for example "Can we predict which customers will cancel?"'
             $Stop = "docker compose -f ml/compose.yaml down; $Stop"
             $Start = "$Start; docker compose -f ml/compose.yaml up -d --wait"

@@ -178,7 +178,7 @@ def test_a_run_scores_every_case(stack):
     run = started(stack, id, "bob")
     assert set(run) == RUN_FIELDS
     # Who started it and through what are two fields; the stored text holds both.
-    assert (run["status"], run["triggeredBy"], run["agent"]) == ("queued", "bob", "ext-evaluations-mcp")
+    assert (run["status"], run["triggeredBy"], run["agent"]) == ("queued", "bob", "iceberg-evaluations-mcp")
     assert (run["questionSet"], run["llmModel"], run["scheduled"], run["schedule"]) == (id, None, False, None)
     assert (run["arm"], run["pair"], run["summary"], run["error"]) == ("semantic", None, {}, None)
     assert TIMESTAMP.match(run["createdAt"]) and run["startedAt"] is None and run["finishedAt"] is None

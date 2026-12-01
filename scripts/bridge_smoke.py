@@ -103,7 +103,6 @@ def main():
     extension = os.environ.get("BRIDGE_SMOKE_EXTENSION", "dbt")
     origin = os.environ.get("BRIDGE_SMOKE_ORIGIN", "http://localhost:3004")
     secret = parse_pairs(os.environ["PLATFORM_EXTENSION_SECRETS"])[extension]
-    port = os.environ.get("MCP_CALLBACK_PORT", "3010")
     namespace = "bridge_smoke_" + str(int(time.time()))
 
     discovery = httpx.get(bridge, timeout=15).raise_for_status().json()
@@ -121,7 +120,7 @@ def main():
         "grant_type": "client_credentials", "client_id": f"ext-{extension}", "client_secret": secret,
     }).raise_for_status().json()["access_token"]
     as_service = {"Authorization": f"Bearer {service}"}
-    writer = sign_in(issuer, f"ext-{extension}-mcp", f"http://localhost:{port}/callback", "demo-writer",
+    writer = sign_in(issuer, f"iceberg-{extension}-mcp", "http://localhost:3010/callback", "demo-writer",
                      os.environ["DEMO_WRITER_PASSWORD"])
     as_writer = {"Authorization": f"Bearer {writer}"}
 

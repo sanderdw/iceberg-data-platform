@@ -258,7 +258,7 @@ changing the default.
 ### Compatibility
 
 - Sign-in is authorization code with PKCE on a loopback address through the existing public client
-  `ext-dbt-mcp`, so no Keycloak change is needed. The refresh token is stored like
+  `iceberg-dbt-mcp`, so no Keycloak change is needed. The refresh token is stored like
   `iceberg_connect.py`'s, with owner-only permissions.
 - The command line takes dbt's shape (`--select`/`-s`, `--target`/`-t`, `--full-refresh`,
   `show --limit --output json`, `compile --inline`) and accepts and ignores flags the platform

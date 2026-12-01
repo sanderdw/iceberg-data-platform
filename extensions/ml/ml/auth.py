@@ -1,6 +1,6 @@
 """Who is calling: Keycloak tokens for the bridge audience, from an agent (bearer) or a browser session.
 
-Agents and scripts send a bearer token issued to `ext-<id>-mcp` (or `ext-<id>`). Browsers sign in
+Agents and scripts send a bearer token issued to `iceberg-<id>-mcp` (or `ext-<id>`). Browsers sign in
 through `ext-<id>` with the authorization code flow and PKCE; their tokens stay on the server.
 Either way the token is only good for this extension and the Bridge: Polaris refuses it.
 """

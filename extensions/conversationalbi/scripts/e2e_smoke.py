@@ -93,13 +93,13 @@ async def main():
     env = {**read_env(".env.bridge"), **os.environ}
     origin = env.get("EXTENSION_ORIGIN", "http://localhost:3007")
     issuer = env["OIDC_ISSUER"]
-    redirect = f"http://localhost:{env.get('MCP_CALLBACK_PORT', '3010')}/callback"
+    redirect = "http://localhost:3010/callback"
     platform = read_env(env.get("PLATFORM_ENV", "../../.env"))
     tokens = {}
     for role, default in (("admin", "demo-admin"), ("reader", "demo-reader")):
         user = env.get(f"E2E_{role.upper()}_USER", default)
         password = env.get(f"E2E_{role.upper()}_PASSWORD") or platform[f"DEMO_{role.upper()}_PASSWORD"]
-        tokens[role] = sign_in(issuer, "ext-conversationalbi-mcp", redirect, user, password)
+        tokens[role] = sign_in(issuer, "iceberg-conversationalbi-mcp", redirect, user, password)
     async with Agent(origin + "/mcp", tokens["admin"]) as admin, Agent(origin + "/mcp", tokens["reader"]) as reader:
         me = await reader.call("whoami")
         team = next(m for m in me["memberships"] if m["teamName"] == env.get("E2E_TEAM", "demo-team"))["team"]

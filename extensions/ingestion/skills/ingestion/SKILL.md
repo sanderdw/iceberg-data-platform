@@ -13,8 +13,8 @@ pipelines at `http://localhost:3008`; each pipeline's `url` opens it there.
 ## Connect
 
 ```bash
-claude mcp add --transport http --client-id ext-ingestion-mcp --callback-port 3010 iceberg-ingestion http://localhost:3008/mcp
-claude mcp add --transport http --client-id iceberg-mcp --callback-port 3010 iceberg-user http://localhost:3002/mcp
+claude mcp add --transport http --client-id iceberg-ingestion-mcp iceberg-ingestion http://localhost:3008/mcp
+claude mcp add --transport http --client-id iceberg-user-mcp iceberg-user http://localhost:3002/mcp
 ```
 
 The user portal's server (`iceberg-user`) reads the loaded tables. On a Kubernetes installation the

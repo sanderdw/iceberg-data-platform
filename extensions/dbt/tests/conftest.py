@@ -37,7 +37,7 @@ class ToolRefused(Exception):
 
 def settings(tmp_path):
     return Settings(bridge_url="http://bridge:3005", extension_id="dbt", client_id="ext-dbt", client_secret="s" * 48,
-                    mcp_client_id="ext-dbt-mcp", issuer=ISSUER, internal_issuer=ISSUER,
+                    mcp_client_id="iceberg-dbt-mcp", issuer=ISSUER, internal_issuer=ISSUER,
                     origin="http://localhost:3004", state_dir=Path(tmp_path), launcher_url="http://launcher",
                     launcher_token="l" * 40)
 
@@ -105,7 +105,7 @@ class FakeVerifier:
     async def verify(self, token):
         if token not in ("alice", "bob", "carol", "dave"):
             raise DbtError(401, "Sign in again.", "unauthorized")
-        return Caller(token, "sub-" + token, token, "ext-dbt-mcp", 4102444800.0)
+        return Caller(token, "sub-" + token, token, "iceberg-dbt-mcp", 4102444800.0)
 
 
 def write_info_schema(directory, project="shop"):

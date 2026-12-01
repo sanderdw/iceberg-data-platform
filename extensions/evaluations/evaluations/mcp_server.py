@@ -1,6 +1,6 @@
 """MCP server: the Evaluations extension for AI agents, with the same capabilities and rules as the REST API.
 
-Agents sign in through Keycloak with the public `ext-<id>-mcp` client (PKCE, loopback redirect),
+Agents sign in through Keycloak with the public `iceberg-<id>-mcp` client (PKCE, loopback redirect),
 so every tool runs with the signed-in user's team roles; the agent under evaluation is asked for
 the team. Destructive tools are annotated so clients ask the user first.
 """

@@ -38,7 +38,6 @@ class Settings:
     run_retention: int = 50
     # An LLM for the judge scorers; without one, only the scorers in code run.
     judge_model: str = ""
-    mcp_callback_port: int = 3010
     contract: str = ">=1.0,<2"
 
     @classmethod
@@ -50,7 +49,7 @@ class Settings:
             extension_id=env.get("BRIDGE_EXTENSION_ID", "evaluations"),
             client_id=env["BRIDGE_CLIENT_ID"],
             client_secret=env["BRIDGE_CLIENT_SECRET"],
-            mcp_client_id=env.get("BRIDGE_MCP_CLIENT_ID", env["BRIDGE_CLIENT_ID"] + "-mcp"),
+            mcp_client_id=env["BRIDGE_MCP_CLIENT_ID"],
             issuer=issuer,
             internal_issuer=env.get("OIDC_INTERNAL_ISSUER", issuer).rstrip("/"),
             origin=env.get("EXTENSION_ORIGIN", "http://localhost:3012").rstrip("/"),
@@ -60,7 +59,6 @@ class Settings:
             concurrency=max(1, min(int(env.get("EVAL_CONCURRENCY", "2")), 8)),
             run_retention=max(5, int(env.get("EVAL_RUN_RETENTION", "50"))),
             judge_model=env.get("JUDGE_MODEL", ""),
-            mcp_callback_port=int(env.get("MCP_CALLBACK_PORT", "3010")),
             contract=contract_range(),
         )
 

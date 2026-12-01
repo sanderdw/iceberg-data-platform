@@ -116,7 +116,7 @@ async function home() {
         last && last.status === 'success' ? pct(rate) : '–'),
       el('p', { class: 'small' }, last ? `Last run ${when(last.createdAt)} · ${unreliable(last) ? 'not reliable' : last.status}` : 'Not run yet'));
   }) : [el('p', {}, 'No question sets yet.')]));
-  $('mcp-command').textContent = `claude mcp add --transport http --client-id ext-evaluations-mcp --callback-port 3010 iceberg-evaluations ${location.origin}/mcp`;
+  $('mcp-command').textContent = `Address    ${location.origin}/mcp\nClient ID  iceberg-evaluations-mcp`;
 }
 
 async function newSetForm() {

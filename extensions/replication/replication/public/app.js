@@ -247,8 +247,8 @@ function agentCard() {
   return h('section', {class: 'card agent-hint'},
     h('h2', {text: 'Connect an AI agent'}),
     h('p', {class: 'small', text: 'Every action here is also an MCP tool and a REST operation, with your permissions. The replication skill guides an agent from a source check to a first sync.'}),
-    h('pre', {text: `claude mcp add --transport http --client-id ext-replication-mcp --callback-port 3010 iceberg-replication ${location.origin}/mcp`}),
-    h('p', {class: 'small-print'}, 'API reference: ', h('a', {href: '/api/v1/openapi.json', text: '/api/v1/openapi.json'}), ' · MCP: ', h('code', {text: '/mcp'})));
+    h('pre', {text: `Address    ${location.origin}/mcp\nClient ID  iceberg-replication-mcp`}),
+    h('p', {class: 'small-print'}, h('a', {href: 'https://sanderdw.github.io/iceberg-data-platform/ai-agents/', target: '_blank', rel: 'noopener', text: 'How to connect your agent'}), ' · API reference: ', h('a', {href: '/api/v1/openapi.json', text: '/api/v1/openapi.json'})));
 }
 
 // New and edit: where it connects and where it writes. Tables are chosen after a source check.

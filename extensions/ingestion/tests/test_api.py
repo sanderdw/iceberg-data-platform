@@ -202,7 +202,7 @@ def test_runs_execute_as_the_team_with_state_between_runs(stack):
     first = started.json()
     assert set(first) == RUN_FIELDS | {"results"}
     assert first["status"] == "success" and first["triggeredBy"] == "bob" and first["scheduled"] is False
-    assert first["agent"] == "ext-ingestion-mcp" and first["error"] is None and first["exitCode"] == 0
+    assert first["agent"] == "iceberg-ingestion-mcp" and first["error"] is None and first["exitCode"] == 0
     # The tables are the run's results, beside its totals; the account it ran as is not shown.
     assert first["results"] == [{"name": "customers", "rows": 3}]
     assert first["summary"]["rows"] == 3 and not {"tables", "principal"} & set(first["summary"])

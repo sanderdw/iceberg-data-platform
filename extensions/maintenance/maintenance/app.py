@@ -84,8 +84,8 @@ def create_app(settings=None, *, bridge=None, verifier=None, runs=None, store=No
                               "and a schedule. "
                               "Authenticate "
                               "with a Keycloak bearer token for the iceberg-bridge audience (client "
-                              "ext-maintenance-mcp), or sign in with the browser. Every operation is also an MCP tool "
-                              "at /mcp.")
+                              "iceberg-maintenance-mcp), or sign in with the browser. Every operation is also an "
+                              "MCP tool at /mcp.")
     app.state.services = services
     mcp_running = mount(app, mcp, settings)
 

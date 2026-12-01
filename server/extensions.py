@@ -10,6 +10,8 @@ import re
 from urllib.parse import urlsplit
 
 EXTENSION_ID = re.compile(r"^[a-z][a-z0-9]{1,23}$")
+# The portals' MCP clients are iceberg-user-mcp and iceberg-admin-mcp, so no extension may take these ids.
+RESERVED_IDS = ("user", "admin")
 
 
 def origin(url):
@@ -25,7 +27,7 @@ def parse(value):
     result = {}
     for item in filter(None, (part.strip() for part in (value or "").split(","))):
         id, sep, rest = item.partition("=")
-        if not sep or not EXTENSION_ID.match(id) or id in result:
+        if not sep or not EXTENSION_ID.match(id) or id in RESERVED_IDS or id in result:
             raise ValueError(f"Invalid extension entry: {id!r}")
         result[id] = rest.strip()
     return result
@@ -52,7 +54,7 @@ def client_id(extension):
 
 
 def mcp_client_id(extension):
-    return f"ext-{extension}-mcp"
+    return f"iceberg-{extension}-mcp"
 
 
 # How the platform's own extensions are named in the Apps menus of the portals and of every extension (Bridge

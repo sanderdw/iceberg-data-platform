@@ -5,6 +5,12 @@
 The REST API and the MCP tools follow the platform's one set of conventions. Nothing of the old shapes
 is kept: update scripts and agent instructions.
 
+- **MCP client `iceberg-replication-mcp`.** The Keycloak client for agents is named after the server
+  (`iceberg-replication`), as on the platform; `ext-replication-mcp` is disabled. Register the server again
+  with the new client ID. The extension reads it from `BRIDGE_MCP_CLIENT_ID` and no longer derives it. The
+  page shows the MCP address and client ID with a link to [AI
+  agents](https://sanderdw.github.io/iceberg-data-platform/ai-agents/), which explains each agent, instead of
+  a Claude Code command.
 - **Account menu.** The header ends the same way as in the administration and user portals: **Read-only** when
   you have the read role in each of your teams, then Settings, Apps and your name. Your name opens your teams and
   roles, **Getting started** (this extension's documentation), the theme switch and **Sign out**. Settings says what

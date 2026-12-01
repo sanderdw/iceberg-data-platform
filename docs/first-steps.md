@@ -54,7 +54,7 @@ You see the table's schema, its first snapshot and its properties. Choose **Load
 Register the user portal's MCP server in Claude Code:
 
 ```bash
-claude mcp add --transport http --client-id iceberg-mcp --callback-port 3010 iceberg-user http://localhost:3002/mcp
+claude mcp add --transport http --client-id iceberg-user-mcp iceberg-user http://localhost:3002/mcp
 ```
 
 Start Claude Code and ask: "Which tables are in my sandbox database, and what does neighborhood_electricity hold?"

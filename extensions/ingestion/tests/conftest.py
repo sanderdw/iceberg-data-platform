@@ -45,7 +45,8 @@ class ToolRefused(Exception):
 
 def settings(tmp_path, **overrides):
     return Settings(bridge_url="http://bridge:3005", extension_id="ingestion", client_id="ext-ingestion",
-                    client_secret="s" * 48, mcp_client_id="ext-ingestion-mcp", issuer=ISSUER, internal_issuer=ISSUER,
+                    client_secret="s" * 48, mcp_client_id="iceberg-ingestion-mcp",
+                    issuer=ISSUER, internal_issuer=ISSUER,
                     origin="http://localhost:3008", state_dir=Path(tmp_path), launcher_url="http://launcher",
                     launcher_token="l" * 40, secret_key="ab" * 32, **overrides)
 
@@ -113,7 +114,7 @@ class FakeVerifier:
     async def verify(self, token):
         if token not in ("alice", "bob", "carol", "dave"):
             raise IngestionError(401, "Sign in again.", "unauthorized")
-        return Caller(token, "sub-" + token, token, "ext-ingestion-mcp", 4102444800.0)
+        return Caller(token, "sub-" + token, token, "iceberg-ingestion-mcp", 4102444800.0)
 
 
 class FakeLauncher:

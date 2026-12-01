@@ -34,11 +34,14 @@ def test_keycloak_setup_is_repeatable_and_does_not_seed_demo_data(config_root):
     assert "passwordPolicy" not in document
     assert values["PLATFORM_ADMIN_PASSWORD"] not in json.dumps(document)
     assert document["clients"][0]["redirectUris"] == ["http://localhost:3000/auth/callback"]
-    mcp = next(c for c in document["clients"] if c["clientId"] == "iceberg-mcp")
-    assert mcp["publicClient"] and "secret" not in mcp and not mcp["directAccessGrantsEnabled"]
-    assert mcp["redirectUris"] == ["http://localhost:3010/callback", "http://localhost/*", "http://127.0.0.1/*"]
-    assert mcp["optionalClientScopes"] == ["offline_access"]
-    assert [m["name"] for m in mcp["protocolMappers"]] == [m["name"] for m in document["clients"][0]["protocolMappers"]]
+    # Each portal's MCP server has its own public client, named after the server.
+    for name in ("iceberg-user-mcp", "iceberg-admin-mcp"):
+        mcp = next(c for c in document["clients"] if c["clientId"] == name)
+        assert mcp["publicClient"] and "secret" not in mcp and not mcp["directAccessGrantsEnabled"]
+        assert mcp["redirectUris"] == ["http://localhost/*", "http://127.0.0.1/*"]
+        assert mcp["optionalClientScopes"] == ["offline_access"]
+        assert [m["name"] for m in mcp["protocolMappers"]] == [m["name"] for m in document["clients"][0]["protocolMappers"]]
+    assert "iceberg-mcp" not in {c["clientId"] for c in document["clients"]}
     cli = next(c for c in document["clients"] if c["clientId"] == "iceberg-cli")
     assert cli["publicClient"] and "secret" not in cli and not cli["directAccessGrantsEnabled"]
     assert not cli["standardFlowEnabled"] and cli["redirectUris"] == []
@@ -109,10 +112,10 @@ def test_extension_registration_writes_a_private_handshake(config_root):
     assert handshake.stat().st_mode & 0o777 == 0o600
     assert bridge == {
         "BRIDGE_CONTRACT": "1", "BRIDGE_URL": "http://bridge:3005", "BRIDGE_EXTENSION_ID": "dbt",
-        "BRIDGE_CLIENT_ID": "ext-dbt", "BRIDGE_CLIENT_SECRET": secret, "BRIDGE_MCP_CLIENT_ID": "ext-dbt-mcp",
+        "BRIDGE_CLIENT_ID": "ext-dbt", "BRIDGE_CLIENT_SECRET": secret, "BRIDGE_MCP_CLIENT_ID": "iceberg-dbt-mcp",
         "OIDC_ISSUER": "http://localhost:8080/realms/iceberg",
         "OIDC_INTERNAL_ISSUER": "http://keycloak:8080/realms/iceberg",
-        "EXTENSION_ORIGIN": "http://localhost:3004", "MCP_CALLBACK_PORT": "3010",
+        "EXTENSION_ORIGIN": "http://localhost:3004",
         "PLATFORM_NETWORK": "iceberg-platform_default",
     }
     # Registering again keeps the secret; a second extension is appended; setup leaves both alone.
@@ -140,10 +143,10 @@ def test_extension_clients_never_carry_the_polaris_audience():
     from scripts.setup import BRIDGE_AUDIENCE, extension_client, extension_mcp_client
 
     confidential = extension_client("dbt", "http://localhost:3004", "s" * 48)
-    public = extension_mcp_client("dbt", 3010)
+    public = extension_mcp_client("dbt")
     assert confidential["serviceAccountsEnabled"] and not confidential["publicClient"]
     assert confidential["redirectUris"] == ["http://localhost:3004/auth/callback"]
-    assert public["publicClient"] and "secret" not in public and public["clientId"] == "ext-dbt-mcp"
+    assert public["publicClient"] and "secret" not in public and public["clientId"] == "iceberg-dbt-mcp"
     for client in (confidential, public):
         audiences = [m["config"]["included.custom.audience"] for m in client["protocolMappers"]
                      if m["protocolMapper"] == "oidc-audience-mapper"]
@@ -152,23 +155,26 @@ def test_extension_clients_never_carry_the_polaris_audience():
 
 
 def test_hosted_mcp_clients_get_only_their_exact_https_callbacks():
-    from scripts.setup import extension_mcp_client, mcp_client
+    from scripts.setup import core_mcp_clients, extension_mcp_client
 
-    loopback = ["http://localhost:3010/callback", "http://localhost/*", "http://127.0.0.1/*"]
+    loopback = ["http://localhost/*", "http://127.0.0.1/*"]
     claude = "https://claude.ai/api/mcp/auth_callback"
-    assert mcp_client(3010)["redirectUris"] == loopback
-    assert mcp_client(3010, f" {claude}, ")["redirectUris"] == [*loopback, claude]
-    assert extension_mcp_client("dbt", 3010, claude)["redirectUris"] == [*loopback, claude]
+    assert [c["redirectUris"] for c in core_mcp_clients()] == [loopback, loopback]
+    assert [c["redirectUris"] for c in core_mcp_clients(f" {claude}, ")] == [[*loopback, claude]] * 2
+    assert extension_mcp_client("dbt", claude)["redirectUris"] == [*loopback, claude]
     for bad in ("http://claude.ai/api/mcp/auth_callback", "https://claude.ai/*", "https://*.claude.ai/callback",
                 "claude.ai/api/mcp/auth_callback", "https://claude.ai/callback?next=x", "https:///callback"):
         with pytest.raises(ValueError, match="MCP_REDIRECT_URIS"):
-            mcp_client(3010, bad)
+            core_mcp_clients(bad)
 
 
 def test_bootstrap_reconciles_and_disables_extension_clients():
     from server.keycloak_bootstrap import reconcile_extensions
 
-    clients = [{"id": "old", "clientId": "ext-legacy", "enabled": True}]
+    # Clients of a removed extension, the shared MCP client and an extension MCP client of earlier versions,
+    # next to the portals' own MCP clients, which stay.
+    clients = [{"id": id, "clientId": id, "enabled": True}
+               for id in ("ext-legacy", "iceberg-mcp", "ext-dbt-mcp", "iceberg-user-mcp", "iceberg-admin-mcp")]
     kc = Mock()
 
     def get(path, params=None):
@@ -190,10 +196,12 @@ def test_bootstrap_reconciles_and_disables_extension_clients():
 
     kc.get.side_effect, kc.post.side_effect = get, post
     env = {"PLATFORM_EXTENSIONS": "dbt=http://localhost:3004", "PLATFORM_EXTENSION_SECRETS": "dbt=" + "s" * 48}
-    assert reconcile_extensions(kc, "/admin/realms/iceberg", env) == {"ext-dbt", "ext-dbt-mcp"}
-    assert {c["clientId"] for c in clients} == {"ext-legacy", "ext-dbt", "ext-dbt-mcp"}
-    disabled = [c.kwargs["json"] for c in kc.put.call_args_list if c.args[0].endswith("/clients/old")]
-    assert disabled == [{"id": "old", "clientId": "ext-legacy", "enabled": False}]
+    assert reconcile_extensions(kc, "/admin/realms/iceberg", env) == {"ext-dbt", "iceberg-dbt-mcp"}
+    assert {c["clientId"] for c in clients} == {"ext-legacy", "iceberg-mcp", "ext-dbt-mcp", "iceberg-user-mcp",
+                                               "iceberg-admin-mcp", "ext-dbt", "iceberg-dbt-mcp"}
+    disabled = {c.kwargs["json"]["clientId"] for c in kc.put.call_args_list
+                if "enabled" in c.kwargs.get("json", {}) and not c.kwargs["json"]["enabled"]}
+    assert disabled == {"ext-legacy", "iceberg-mcp", "ext-dbt-mcp"}
     with pytest.raises(RuntimeError):
         reconcile_extensions(kc, "/admin/realms/iceberg", {"PLATFORM_EXTENSIONS": "dbt=http://localhost:3004"})
 

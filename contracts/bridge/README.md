@@ -17,7 +17,7 @@ An extension reaches the core through four doors:
 ## What an extension gets
 
 - **User context.** A user signs in to the extension through Keycloak (client `ext-<id>`, or
-  `ext-<id>-mcp` for AI agents). The token's audience is `iceberg-bridge`, so Polaris refuses it.
+  `iceberg-<id>-mcp` for AI agents). The token's audience is `iceberg-bridge`, so Polaris refuses it.
   `GET /bridge/v1/me` returns that user's teams, roles and databases, re-checked on every call.
 - **Automation principals.** A team administrator enables the extension for one environment of the
   team. The core then creates a service account holding the team's `writer` access to that

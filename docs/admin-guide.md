@@ -100,36 +100,7 @@ At http://localhost:5050, expand **Iceberg Platform → Polaris metadata** and e
 
 ## Connect an MCP client
 
-The portal serves a [Model Context Protocol](https://modelcontextprotocol.io) endpoint at `/mcp` for platform administrators. Register it in your coding agent. Replace `http://localhost:3000` with your `PORTAL_ORIGIN` if you changed it, or on Kubernetes with `https://admin.<domain>`.
-
-| Agent | Register the server | Sign in |
-|---|---|---|
-| Codex (CLI and IDE extension) | `~/.codex/config.toml`, see below | `codex mcp login iceberg-admin` |
-| GitHub Copilot in VS Code | `.vscode/mcp.json`: `{"servers": {"iceberg-admin": {"type": "http", "url": "http://localhost:3000/mcp", "oauth": {"clientId": "iceberg-mcp"}}}}` | Start the server from `mcp.json` |
-| GitHub Copilot CLI | `~/.copilot/mcp-config.json`, under `mcpServers`: `"iceberg-admin": {"type": "http", "url": "http://localhost:3000/mcp", "tools": ["*"], "oauthClientId": "iceberg-mcp", "oauthPublicClient": true}` | On first use. If asked for a client ID, enter `iceberg-mcp` |
-| Claude Code | `claude mcp add --transport http --client-id iceberg-mcp --callback-port 3010 iceberg-admin http://localhost:3000/mcp` | On the first tool call |
-
-Codex configuration:
-
-```toml
-[mcp_servers.iceberg-admin]
-url = "http://localhost:3000/mcp"
-scopes = ["openid", "profile", "offline_access"]
-
-[mcp_servers.iceberg-admin.oauth]
-client_id = "iceberg-mcp"
-```
-
-Keep the `scopes` line. Without it, Codex asks Keycloak for every scope it advertises, and the sign-in fails with `invalid_scope` ([openai/codex#35253](https://github.com/openai/codex/issues/35253)).
-
-If GitHub Copilot reports that the server is "blocked by policy", your organization has turned off third-party MCP servers for Copilot. A GitHub organization owner must allow them.
-
-Any other MCP client needs:
-- the URL (streamable HTTP)
-- OAuth with the public client ID `iceberg-mcp`, with no client secret and no dynamic client registration
-- the scopes `openid`, `profile` and `offline_access`
-
-Keycloak accepts the sign-in callback on any `localhost` or `127.0.0.1` port. Claude Code pins port 3010, which must equal `MCP_CALLBACK_PORT` in `.env` (the chart's `mcpCallbackPort` on Kubernetes). For Claude on the web and mobile, see [AI agents](ai-agents.md#claude-on-the-web-and-mobile). Sign in with your platform administrator account.
+The portal serves a [Model Context Protocol](https://modelcontextprotocol.io) server at `/mcp` for platform administrators: `http://localhost:3000/mcp` with Compose (your `PORTAL_ORIGIN` if you changed it), or `https://admin.<domain>/mcp` on Kubernetes. Its Keycloak client is `iceberg-admin-mcp`, without a client secret. [AI agents](ai-agents.md) shows how to register it in Claude Code, Codex, GitHub Copilot, OpenCode, Google Antigravity and Claude on the web, on `localhost` and over `https`. Name it `iceberg-admin` and sign in with your platform administrator account.
 
 Every call requires the `platform-admin` role, the read tools too: a team Administrator's [read-only access](#read-only-access-for-team-administrators) covers the portal and its API, not this server. The tools are the administration API's operations:
 

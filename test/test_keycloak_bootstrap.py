@@ -240,12 +240,12 @@ def test_an_extension_without_its_client_secret_is_refused(kc):
 
 def test_clients_of_removed_extensions_are_disabled_and_others_left_alone(keycloak, kc):
     removed = keycloak.add_client("ext-ingestion")
-    removed_mcp = keycloak.add_client("ext-ingestion-mcp")
+    removed_mcp = keycloak.add_client("iceberg-ingestion-mcp")
     already_off = keycloak.add_client("ext-old", enabled=False, secret="kept")
     unrelated = keycloak.add_client("my-app")
     wanted = bootstrap.reconcile_extensions(kc, PREFIX, ENV)
-    assert wanted == {"ext-dbt", "ext-dbt-mcp"}
-    assert keycloak.by_client_id("ext-dbt")["enabled"] and keycloak.by_client_id("ext-dbt-mcp")["enabled"]
+    assert wanted == {"ext-dbt", "iceberg-dbt-mcp"}
+    assert keycloak.by_client_id("ext-dbt")["enabled"] and keycloak.by_client_id("iceberg-dbt-mcp")["enabled"]
     assert not removed["enabled"] and not removed_mcp["enabled"]
     assert already_off["secret"] == "kept" and unrelated["enabled"]
     disabled = [path for method, path in keycloak.calls if method == "PUT"]
@@ -264,7 +264,8 @@ def test_the_provisioner_can_use_the_admin_api_and_manage_users(keycloak, run):
     assert service["clientRoles"]["realm-management"] == ["manage-users", "view-users", "query-users", "view-clients"]
     assert not keycloak.by_client_id("admin-cli")["directAccessGrantsEnabled"]
     assert admin["realmRoles"] == ["default-roles-iceberg"]
-    for name in ("iceberg-admin", "iceberg-users", "iceberg-mcp", "iceberg-cli", "ext-dbt", "ext-dbt-mcp"):
+    for name in ("iceberg-admin", "iceberg-users", "iceberg-user-mcp", "iceberg-admin-mcp", "iceberg-cli", "ext-dbt",
+                 "iceberg-dbt-mcp"):
         assert "basic" in keycloak.by_client_id(name)["default"], name
     assert keycloak.realm == bootstrap.REALM_SECURITY
     binding = {a["name"]: a for a in keycloak.profile["attributes"]}
@@ -285,12 +286,12 @@ def test_a_second_run_updates_the_provisioner_instead_of_creating_another(keyclo
 def test_hosted_mcp_callbacks_reach_every_mcp_client_on_each_run(keycloak, run):
     claude = "https://claude.ai/api/mcp/auth_callback"
     run(MCP_REDIRECT_URIS=claude)
-    for name in ("iceberg-mcp", "ext-dbt-mcp"):
+    for name in ("iceberg-user-mcp", "iceberg-admin-mcp", "iceberg-dbt-mcp"):
         assert claude in keycloak.by_client_id(name)["redirectUris"], name
     assert claude not in keycloak.by_client_id("ext-dbt")["redirectUris"]
     # Taking the setting away removes the callback again on the next run.
     run(MCP_REDIRECT_URIS=None)
-    for name in ("iceberg-mcp", "ext-dbt-mcp"):
+    for name in ("iceberg-user-mcp", "iceberg-admin-mcp", "iceberg-dbt-mcp"):
         assert claude not in keycloak.by_client_id(name)["redirectUris"], name
 
 

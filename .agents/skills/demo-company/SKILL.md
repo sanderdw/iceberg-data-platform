@@ -41,11 +41,11 @@ If the tools are missing, stop and tell the user how to connect. Pick the recipe
 
    | Agent | Register | Sign in |
    |---|---|---|
-   | Codex (CLI and IDE extension) | In `~/.codex/config.toml`: `[mcp_servers.iceberg-admin]` with `url = "<URL>"` and `scopes = ["openid", "profile", "offline_access"]`, plus `[mcp_servers.iceberg-admin.oauth]` with `client_id = "iceberg-mcp"` | `codex mcp login iceberg-admin` |
-   | GitHub Copilot in VS Code | In `.vscode/mcp.json`: `{"servers": {"iceberg-admin": {"type": "http", "url": "<URL>", "oauth": {"clientId": "iceberg-mcp"}}}}` | Start the server from `mcp.json`; VS Code opens the sign-in |
-   | GitHub Copilot CLI | In `~/.copilot/mcp-config.json` under `mcpServers`: `"iceberg-admin": {"type": "http", "url": "<URL>", "tools": ["*"], "oauthClientId": "iceberg-mcp", "oauthPublicClient": true}` | On first use; if asked for a client ID, enter `iceberg-mcp` |
-   | Claude Code | `claude mcp add --transport http --client-id iceberg-mcp --callback-port 3010 iceberg-admin <URL>` | On the first tool call |
-   | Any other agent | A streamable HTTP MCP server at `<URL>` with OAuth: public client ID `iceberg-mcp`, no client secret, no dynamic registration, scopes `openid profile offline_access` | Callback on `localhost` or `127.0.0.1`, any port |
+   | Codex (CLI and IDE extension) | In `~/.codex/config.toml`: `[mcp_servers.iceberg-admin]` with `url = "<URL>"` and `scopes = ["openid", "profile", "offline_access"]`, plus `[mcp_servers.iceberg-admin.oauth]` with `client_id = "iceberg-admin-mcp"` | `codex mcp login iceberg-admin` |
+   | GitHub Copilot in VS Code | In `.vscode/mcp.json`: `{"servers": {"iceberg-admin": {"type": "http", "url": "<URL>", "oauth": {"clientId": "iceberg-admin-mcp"}}}}` | Start the server from `mcp.json`; VS Code opens the sign-in |
+   | GitHub Copilot CLI | In `~/.copilot/mcp-config.json` under `mcpServers`: `"iceberg-admin": {"type": "http", "url": "<URL>", "tools": ["*"], "oauthClientId": "iceberg-admin-mcp", "oauthPublicClient": true}` | On first use; if asked for a client ID, enter `iceberg-admin-mcp` |
+   | Claude Code | `claude mcp add --transport http --client-id iceberg-admin-mcp iceberg-admin <URL>` | On the first tool call |
+   | Any other agent | A streamable HTTP MCP server at `<URL>` with OAuth: public client ID `iceberg-admin-mcp`, no client secret, no dynamic registration, scopes `openid profile offline_access` | Callback on `localhost` or `127.0.0.1`, any port |
 
 3. Start a new agent session so the tools load, then sign in as the platform administrator when the browser opens.
 

@@ -5,6 +5,10 @@
 The REST API and the MCP tools follow the platform's one set of conventions. Nothing of the old shapes
 is kept: update scripts and agent instructions.
 
+- **MCP client `iceberg-conversationalbi-mcp`.** The Keycloak client for agents is named after the server
+  (`iceberg-conversationalbi`), as on the platform; `ext-conversationalbi-mcp` is disabled. Register the
+  server again with the new client ID. The extension reads it from `BRIDGE_MCP_CLIENT_ID` and no longer
+  derives it.
 - **Bridge contract 1.0.** Needs the platform 1.0.0 or later (Bridge contract `>=1.0,<2`); it no longer
   starts against a 0.9 platform. A Bridge error keeps its status and code (a 503 or 500 was 502).
 - **Apps menu.** Each menu has its own element id, so the page no longer has a fixed `apps-menu` id.

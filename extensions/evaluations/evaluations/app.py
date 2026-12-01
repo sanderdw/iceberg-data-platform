@@ -85,7 +85,7 @@ def create_app(settings=None, *, bridge=None, verifier=None, agent=None, store=N
                   docs_url=None, redoc_url=None, openapi_url="/api/v1/openapi.json",
                   description="Question sets with known answers for the platform's AI agent, scored runs, LLM "
                               "comparisons, schedules and live checks of real conversations. Authenticate with a "
-                              "Keycloak bearer token for the iceberg-bridge audience (client ext-evaluations-mcp), "
+                              "Keycloak bearer token for the iceberg-bridge audience (client iceberg-evaluations-mcp), "
                               "or sign in with the browser. Every operation is also an MCP tool at /mcp.")
     app.state.services, app.state.runner, app.state.scheduler = services, runner, scheduler
     app.state.live = live

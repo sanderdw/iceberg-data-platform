@@ -9,7 +9,7 @@ Keep operational databases in step with a team's Apache Iceberg databases. Each 
 | Sources | PostgreSQL with logical replication (tested with PostgreSQL 17). MySQL, MongoDB, SQL Server and Oracle are planned |
 | Page | `http://localhost:3014` (replications, source checks, tables, runs, logs, schedules), listed under **Apps** in the user portal as **Replication** |
 | API | `http://localhost:3014/api/v1` |
-| MCP | `http://localhost:3014/mcp` (Keycloak sign-in through the `ext-replication-mcp` client) |
+| MCP | `http://localhost:3014/mcp` (Keycloak sign-in through the `iceberg-replication-mcp` client) |
 
 ## Replication or Ingestion
 
@@ -86,7 +86,7 @@ The first run copies the existing rows (**First run**: *Copy rows, then changes*
 ## Connect an AI agent
 
 ```bash
-claude mcp add --transport http --client-id ext-replication-mcp --callback-port 3010 iceberg-replication http://localhost:3014/mcp
+claude mcp add --transport http --client-id iceberg-replication-mcp iceberg-replication http://localhost:3014/mcp
 ```
 
 The `replication` [agent skill](agent-skills.md) in the installation folder guides an agent from a source check to a first sync. Register the [user portal's MCP server](ai-agents.md) too, to read the tables.

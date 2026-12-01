@@ -176,13 +176,13 @@ async def main():
     env = {**read_env(".env.bridge"), **os.environ}
     origin = env.get("EXTENSION_ORIGIN", "http://localhost:3008")
     issuer = env["OIDC_ISSUER"]
-    redirect = f"http://localhost:{env.get('MCP_CALLBACK_PORT', '3010')}/callback"
+    redirect = "http://localhost:3010/callback"
     platform = read_env(env.get("PLATFORM_ENV", "../../.env"))
     accounts = {}
     for role, default in (("admin", "demo-admin"), ("writer", "demo-writer"), ("reader", "demo-reader")):
         user = env.get(f"E2E_{role.upper()}_USER", default)
         password = env.get(f"E2E_{role.upper()}_PASSWORD") or platform[f"DEMO_{role.upper()}_PASSWORD"]
-        accounts[role] = sign_in(issuer, "ext-ingestion-mcp", redirect, user, password)
+        accounts[role] = sign_in(issuer, "iceberg-ingestion-mcp", redirect, user, password)
     port = int(env.get("E2E_API_PORT", "8765"))
     server = serve(port)
     namespace = "e2e_" + str(int(time.time()))

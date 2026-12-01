@@ -371,7 +371,7 @@ and writes its predictions? It uses an LLM, and its launcher uses the Docker soc
         dbt_origin=$(file_value "$install_dir/dbt/.env.bridge" EXTENSION_ORIGIN)
         printf '\n%s. Build pipelines with dbt\n   %s\n' "$step" "$dbt_origin"
         printf '   A team administrator enables it once per environment: ask your agent (enable_environment)\n'
-        printf '   Agent    claude mcp add --transport http --client-id ext-dbt-mcp --callback-port 3010 iceberg-dbt %s/mcp\n' "${dbt_origin%/}"
+        printf '   MCP      %s/mcp, client ID iceberg-dbt-mcp\n' "${dbt_origin%/}"
         printf '   Skill    dbt-platform: ask your agent, for example "Build a pipeline for my sales data"\n'
         printf '   Terminal cd %s && uv run iceberg_dbt.py login (dbt commands that run on the platform)\n' "$cd_dir"
         stop="docker compose -f dbt/compose.yaml down && $stop"
@@ -382,7 +382,7 @@ and writes its predictions? It uses an LLM, and its launcher uses the Docker soc
         ing_origin=$(file_value "$install_dir/ingestion/.env.bridge" EXTENSION_ORIGIN)
         printf '\n%s. Load data with Ingestion (dlt)\n   %s\n' "$step" "$ing_origin"
         printf '   A team administrator enables it once per environment: Enable, on the page\n'
-        printf '   Agent    claude mcp add --transport http --client-id ext-ingestion-mcp --callback-port 3010 iceberg-ingestion %s/mcp\n' "${ing_origin%/}"
+        printf '   MCP      %s/mcp, client ID iceberg-ingestion-mcp\n' "${ing_origin%/}"
         printf '   Skill    ingestion: ask your agent, for example "Load the orders table from our PostgreSQL"\n'
         stop="docker compose -f ingestion/compose.yaml down && $stop"
         start="$start && docker compose -f ingestion/compose.yaml up -d --wait"
@@ -392,7 +392,7 @@ and writes its predictions? It uses an LLM, and its launcher uses the Docker soc
         rep_origin=$(file_value "$install_dir/replication/.env.bridge" EXTENSION_ORIGIN)
         printf '\n%s. Keep databases in step with Replication (OLake, beta)\n   %s\n' "$step" "$rep_origin"
         printf '   A team administrator enables it once per environment: Enable, on the page\n'
-        printf '   Agent    claude mcp add --transport http --client-id ext-replication-mcp --callback-port 3010 iceberg-replication %s/mcp\n' "${rep_origin%/}"
+        printf '   MCP      %s/mcp, client ID iceberg-replication-mcp\n' "${rep_origin%/}"
         printf '   Skill    replication: ask your agent, for example "Replicate the orders tables of our PostgreSQL"\n'
         stop="docker compose -f replication/compose.yaml down && $stop"
         start="$start && docker compose -f replication/compose.yaml up -d --wait"
@@ -402,7 +402,7 @@ and writes its predictions? It uses an LLM, and its launcher uses the Docker soc
         mnt_origin=$(file_value "$install_dir/maintenance/.env.bridge" EXTENSION_ORIGIN)
         printf '\n%s. Keep tables healthy with Maintenance (beta)\n   %s\n' "$step" "$mnt_origin"
         printf '   A team administrator enables it once per environment: Enable, on the page\n'
-        printf '   Agent    claude mcp add --transport http --client-id ext-maintenance-mcp --callback-port 3010 iceberg-maintenance %s/mcp\n' "${mnt_origin%/}"
+        printf '   MCP      %s/mcp, client ID iceberg-maintenance-mcp\n' "${mnt_origin%/}"
         printf '   Skill    maintenance: ask your agent, for example "Which of our tables need maintenance?"\n'
         stop="docker compose -f maintenance/compose.yaml down && $stop"
         start="$start && docker compose -f maintenance/compose.yaml up -d --wait"
@@ -412,7 +412,7 @@ and writes its predictions? It uses an LLM, and its launcher uses the Docker soc
         eval_origin=$(file_value "$install_dir/evaluations/.env.bridge" EXTENSION_ORIGIN)
         printf '\n%s. Check the agent'"'"'s answers with Evaluations\n   %s\n' "$step" "$eval_origin"
         printf '   A team administrator enables it once per environment, next to Conversational BI\n'
-        printf '   Agent    claude mcp add --transport http --client-id ext-evaluations-mcp --callback-port 3010 iceberg-evaluations %s/mcp\n' "${eval_origin%/}"
+        printf '   MCP      %s/mcp, client ID iceberg-evaluations-mcp\n' "${eval_origin%/}"
         printf '   Skill    agent-evaluations: ask your agent, for example "Check how well the agent answers our flight questions"\n'
         stop="docker compose -f evaluations/compose.yaml down && $stop"
         start="$start && docker compose -f evaluations/compose.yaml up -d --wait"
@@ -424,7 +424,7 @@ and writes its predictions? It uses an LLM, and its launcher uses the Docker soc
         printf '\n%s. Train and explain models with Machine Learning\n   %s\n' "$step" "$ml_origin"
         printf '   A team administrator enables it once per environment: Settings, in the header\n'
         printf '   Model    %s\n' "${ml_model:-not set: add LLM_MODEL and its key to ml/llm.env}"
-        printf '   Agent    claude mcp add --transport http --client-id ext-ml-mcp --callback-port 3010 iceberg-ml %s/mcp\n' "${ml_origin%/}"
+        printf '   MCP      %s/mcp, client ID iceberg-ml-mcp\n' "${ml_origin%/}"
         printf '   Skill    machine-learning: ask your agent, for example "Can we predict which customers will cancel?"\n'
         stop="docker compose -f ml/compose.yaml down && $stop"
         start="$start && docker compose -f ml/compose.yaml up -d --wait"

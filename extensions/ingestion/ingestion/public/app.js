@@ -227,8 +227,8 @@ function agentCard() {
   return h('section', {class: 'card agent-hint'},
     h('h2', {text: 'With an AI agent'}),
     h('p', {class: 'small', text: 'Every action here is also an MCP tool and a REST operation, with your permissions. Connect your agent and sign in through Keycloak.'}),
-    h('pre', {text: `claude mcp add --transport http --client-id ext-ingestion-mcp --callback-port 3010 iceberg-ingestion ${location.origin}/mcp`}),
-    h('p', {class: 'small-print'}, 'API reference: ', h('a', {href: '/api/v1/openapi.json', text: '/api/v1/openapi.json'}), ' · MCP: ', h('code', {text: '/mcp'})));
+    h('pre', {text: `Address    ${location.origin}/mcp\nClient ID  iceberg-ingestion-mcp`}),
+    h('p', {class: 'small-print'}, h('a', {href: 'https://sanderdw.github.io/iceberg-data-platform/ai-agents/', target: '_blank', rel: 'noopener', text: 'How to connect your agent'}), ' · API reference: ', h('a', {href: '/api/v1/openapi.json', text: '/api/v1/openapi.json'})));
 }
 
 // New and edit

@@ -47,7 +47,7 @@ import httpx
 # Defaults match a local installation; the dbt viewer fills in these values when you download this file.
 ORIGIN = "http://localhost:3004"
 ISSUER = "http://localhost:8080/realms/iceberg"
-CLIENT_ID = "ext-dbt-mcp"
+CLIENT_ID = "iceberg-dbt-mcp"
 
 STATE = ".iceberg-dbt.json"
 # Never sent to the platform: generated per run, local output, or tool state.

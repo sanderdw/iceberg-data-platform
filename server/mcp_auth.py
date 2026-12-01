@@ -14,7 +14,9 @@ from starlette.concurrency import run_in_threadpool
 
 from .models import ServiceError
 
-MCP_CLIENT_ID = "iceberg-mcp"
+# Each MCP server has its own public Keycloak client, named after the server as agents register it.
+USER_MCP_CLIENT_ID = "iceberg-user-mcp"
+ADMIN_MCP_CLIENT_ID = "iceberg-admin-mcp"
 # Room for the largest valid tool call, a 1 MB semantic model sent with whitespace, and no more.
 MCP_MAX_BODY = 2 * 1024 * 1024
 LOG = logging.getLogger(__name__)
@@ -36,10 +38,11 @@ def protected_resource(oidc, resource_name):
 
 
 class KeycloakVerifier:
-    """Accept only Keycloak tokens issued to the MCP client; tools decide what the caller may do."""
+    """Accept only Keycloak tokens issued to this server's MCP client; tools decide what the caller may do."""
 
-    def __init__(self, oidc):
+    def __init__(self, oidc, client_id):
         self.oidc = oidc
+        self.client_id = client_id
 
     async def verify_token(self, token):
         try:
@@ -49,8 +52,8 @@ class KeycloakVerifier:
             LOG.info("MCP token rejected: %s", type(exc).__name__)
             return None
         # azp is the signed authorized party: tokens of the browser portals are not accepted here.
-        if claims.get("azp") != MCP_CLIENT_ID:
-            LOG.info("MCP token rejected: not issued to the MCP client")
+        if claims.get("azp") != self.client_id:
+            LOG.info("MCP token rejected: not issued to %s", self.client_id)
             return None
         mapping = claims.get("polaris", {})
         name = mapping.get("principal_name")
@@ -62,7 +65,7 @@ class KeycloakVerifier:
         roles = claims.get("resource_access", {}).get(self.oidc.client_id, {}).get("roles", [])
         return AccessToken(
             token=token,
-            client_id=MCP_CLIENT_ID,
+            client_id=self.client_id,
             scopes=claims.get("scope", "").split(),
             expires_at=int(claims["exp"]),
             subject=claims["sub"],
@@ -77,12 +80,12 @@ def current_access():
     return access
 
 
-def mcp_server(name, oidc, *, title, instructions):
+def mcp_server(name, oidc, client_id, *, title, instructions):
     return MCPServer(
         name,
         title=title,
         instructions=instructions,
-        token_verifier=KeycloakVerifier(oidc),
+        token_verifier=KeycloakVerifier(oidc, client_id),
         auth=AuthSettings(
             issuer_url=oidc.issuer,
             resource_server_url=oidc.origin + "/mcp",

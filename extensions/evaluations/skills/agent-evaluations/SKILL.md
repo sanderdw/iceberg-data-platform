@@ -13,7 +13,7 @@ scores at `http://localhost:3012`.
 ## Connect
 
 ```bash
-claude mcp add --transport http --client-id ext-evaluations-mcp --callback-port 3010 iceberg-evaluations http://localhost:3012/mcp
+claude mcp add --transport http --client-id iceberg-evaluations-mcp iceberg-evaluations http://localhost:3012/mcp
 ```
 
 On a Kubernetes installation the address is `https://eval.<domain>/mcp`; ask the user for the

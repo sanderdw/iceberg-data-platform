@@ -4,7 +4,7 @@ Extensions such as Conversational BI evolve and release on their own. They reach
 through this API, Iceberg REST and S3, as described in `contracts/bridge/`. Two kinds of
 callers authenticate with Keycloak access tokens for the `iceberg-bridge` audience:
 
-- a user, through the extension's own clients (`ext-<id>`, `ext-<id>-mcp`); the platform
+- a user, through the extension's own clients (`ext-<id>`, `iceberg-<id>-mcp`); the platform
   user is resolved and re-checked on every request, like a portal session;
 - the extension itself, with the service account of its confidential client `ext-<id>`.
 

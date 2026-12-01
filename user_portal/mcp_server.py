@@ -11,7 +11,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 from pydantic import Field, ValidationError
 
-from server.mcp_auth import call, current_access, mcp_server, run_locked
+from server.mcp_auth import USER_MCP_CLIENT_ID, call, current_access, mcp_server, run_locked
 from server.models import (
     DatabaseId,
     DatabaseInput,
@@ -204,7 +204,7 @@ def session_for(access):
 
 
 def create_mcp(directory, oidc, *, lock, previews, query_wait=15.0):
-    mcp = mcp_server("iceberg-workspaces", oidc, title="Iceberg Workspaces", instructions=INSTRUCTIONS)
+    mcp = mcp_server("iceberg-workspaces", oidc, USER_MCP_CLIENT_ID, title="Iceberg Workspaces", instructions=INSTRUCTIONS)
 
     @asynccontextmanager
     async def slot(kind):

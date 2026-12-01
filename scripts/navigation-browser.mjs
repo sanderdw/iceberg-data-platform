@@ -134,9 +134,10 @@ try {
   expect(await overflow(page)).toBeLessThanOrEqual(0);
   await page.setViewportSize({width: 1440, height: 1000});
   for (const name of ['Point and click.', 'Ask an AI agent.', 'Script it.']) await expect(page.getByRole('heading', {name, exact: true})).toBeVisible();
-  await expect(page.locator('#guide-agent pre')).toHaveCount(3);
-  await expect(page.locator('#guide-agent pre').first()).toContainText('url = "http://navigation.test/mcp"');
-  await expect(page.locator('#guide-agent pre').last()).toContainText('iceberg-admin http://navigation.test/mcp');
+  await expect(page.locator('#guide-agent pre')).toHaveCount(2);
+  await expect(page.locator('#guide-agent pre').first()).toHaveText('http://navigation.test/mcp');
+  await expect(page.locator('#guide-agent pre').last()).toHaveText('iceberg-admin-mcp');
+  await expect(page.locator('#guide-agent a[href="https://sanderdw.github.io/iceberg-data-platform/ai-agents/"]')).toBeVisible();
   await expect(page.locator('#guide-api pre').first()).toContainText("post('/api/identity/users'");
   await expect(page.locator('#guide-api a[href="/docs"]')).toBeVisible();
   await page.getByRole('button', {name: /02 \/ AGENT/}).click();

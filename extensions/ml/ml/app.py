@@ -105,7 +105,7 @@ def create_app(settings=None, *, bridge=None, verifier=None, store=None, runs=No
                   docs_url=None, redoc_url=None, openapi_url="/api/v1/openapi.json",
                   description="Profile a table, plan, train and evaluate a model, read its report and write its "
                               "predictions to an Iceberg table, in your teams' databases. Authenticate with a "
-                              "Keycloak bearer token for the iceberg-bridge audience (client ext-ml-mcp), or sign "
+                              "Keycloak bearer token for the iceberg-bridge audience (client iceberg-ml-mcp), or sign "
                               "in with the browser. Every operation is also an MCP tool at /mcp.")
     app.state.services, app.state.login, app.state.tickets = services, login, tickets
     app.state.agent_app = create_agent_app(settings, services, login, tickets, agent)

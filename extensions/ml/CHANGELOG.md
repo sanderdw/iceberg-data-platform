@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- **MCP client `iceberg-ml-mcp`.** The Keycloak client for agents is named after the server (`iceberg-ml`), as
+  on the platform; `ext-ml-mcp` is disabled. Register the server again with the new client ID. The extension
+  reads it from `BRIDGE_MCP_CLIENT_ID` and no longer derives it.
+
 ## 0.0.1 - 2026-12-01
 
 The first release: classification and regression on one table or view, for analysts who are new to machine

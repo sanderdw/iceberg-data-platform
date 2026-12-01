@@ -43,7 +43,8 @@ SYSTEM_TYPES = {"system.data-compaction", "system.metadata-compaction", "system.
 
 def settings(tmp_path, **overrides):
     return Settings(bridge_url="http://bridge:3005", extension_id="maintenance", client_id="ext-maintenance",
-                    client_secret="s" * 48, mcp_client_id="ext-maintenance-mcp", issuer=ISSUER, internal_issuer=ISSUER,
+                    client_secret="s" * 48, mcp_client_id="iceberg-maintenance-mcp",
+                    issuer=ISSUER, internal_issuer=ISSUER,
                     origin="http://localhost:3013", state_dir=Path(tmp_path), launcher_url="http://launcher",
                     launcher_token="l" * 40, **overrides)
 
@@ -127,7 +128,7 @@ class FakeVerifier:
     async def verify(self, token):
         if token not in ("alice", "bob", "carol", "dave"):
             raise MaintenanceError(401, "Sign in again.", "unauthorized")
-        return Caller(token, "sub-" + token, token, "ext-maintenance-mcp", 4102444800.0)
+        return Caller(token, "sub-" + token, token, "iceberg-maintenance-mcp", 4102444800.0)
 
 
 class PolarisError(Exception):
@@ -470,7 +471,7 @@ async def _call_tool(app, user, name, arguments):
 
     services = app.state.services
     mcp = create_mcp(services.settings, services, None)
-    access = AccessToken(token=user, client_id="ext-maintenance-mcp", scopes=[], expires_at=4102444800,
+    access = AccessToken(token=user, client_id="iceberg-maintenance-mcp", scopes=[], expires_at=4102444800,
                          subject=f"sub-{user}", claims={"name": user})
     signed_in = auth_context_var.set(AuthenticatedUser(access))
     try:

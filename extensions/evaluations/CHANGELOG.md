@@ -6,6 +6,12 @@ The REST API and the MCP tools follow the platform's one set of conventions. Not
 is kept: update scripts and agent instructions. It needs the Conversational BI release with the same
 conventions in its evaluation API.
 
+- **MCP client `iceberg-evaluations-mcp`.** The Keycloak client for agents is named after the server
+  (`iceberg-evaluations`), as on the platform; `ext-evaluations-mcp` is disabled. Register the server again
+  with the new client ID. The extension reads it from `BRIDGE_MCP_CLIENT_ID` and no longer derives it. The
+  page shows the MCP address and client ID with a link to [AI
+  agents](https://sanderdw.github.io/iceberg-data-platform/ai-agents/), which explains each agent, instead of
+  a Claude Code command.
 - **Bridge contract 1.0.** Needs the platform 1.0.0 or later (Bridge contract `>=1.0,<2`); it no longer
   starts against a 0.9 platform. A Bridge error keeps its status and code (a 503 or 500 was 502).
 - **Account menu.** The header ends the same way as in the administration and user portals: **Read-only** when

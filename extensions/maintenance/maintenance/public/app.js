@@ -319,8 +319,8 @@ function agentCard() {
   return h('section', {class: 'card agent-hint'},
     h('h2', {text: 'With an AI agent'}),
     h('p', {class: 'small', text: 'Every action here is also an MCP tool and a REST operation, with your permissions. Ask your agent which tables need attention, or to dry-run a policy.'}),
-    h('pre', {text: `claude mcp add --transport http --client-id ext-maintenance-mcp --callback-port 3010 iceberg-maintenance ${location.origin}/mcp`}),
-    h('p', {class: 'small-print'}, 'API reference: ', h('a', {href: '/api/v1/openapi.json', text: '/api/v1/openapi.json'}), ' · MCP: ', h('code', {text: '/mcp'})));
+    h('pre', {text: `Address    ${location.origin}/mcp\nClient ID  iceberg-maintenance-mcp`}),
+    h('p', {class: 'small-print'}, h('a', {href: 'https://sanderdw.github.io/iceberg-data-platform/ai-agents/', target: '_blank', rel: 'noopener', text: 'How to connect your agent'}), ' · API reference: ', h('a', {href: '/api/v1/openapi.json', text: '/api/v1/openapi.json'})));
 }
 
 // One database: its tables, policy and runs

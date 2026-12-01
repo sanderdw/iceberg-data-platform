@@ -16,7 +16,7 @@ code computes every finding and figure: you never invent one, and you never writ
 ## Connect
 
 ```bash
-claude mcp add --transport http --client-id ext-ml-mcp --callback-port 3010 iceberg-ml http://localhost:3015/mcp
+claude mcp add --transport http --client-id iceberg-ml-mcp iceberg-ml http://localhost:3015/mcp
 ```
 
 On a Kubernetes installation the address is `https://ml.<domain>/mcp`; ask the user for the domain. If the

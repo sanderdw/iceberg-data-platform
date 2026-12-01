@@ -8,7 +8,7 @@ from mcp.types import ToolAnnotations
 from pydantic import Field, ValidationError
 
 from .identity import CreateIdentity, IdentityMembership, LinkIdentity
-from .mcp_auth import call, current_access, mcp_server, run_locked
+from .mcp_auth import ADMIN_MCP_CLIENT_ID, call, current_access, mcp_server, run_locked
 from .models import (
     DatabaseId,
     DatabaseInput,
@@ -87,7 +87,7 @@ def catalog_parts(database, namespace):
 
 
 def create_admin_mcp(provider, oidc, *, lock, user_management, overview, users, update_user):
-    mcp = mcp_server("iceberg-admin", oidc, title="Iceberg Workspace Administration", instructions=INSTRUCTIONS)
+    mcp = mcp_server("iceberg-admin", oidc, ADMIN_MCP_CLIENT_ID, title="Iceberg Workspace Administration", instructions=INSTRUCTIONS)
 
     def require_admin():
         # The role is read from the verified token on every call, as the portal does on renewal.

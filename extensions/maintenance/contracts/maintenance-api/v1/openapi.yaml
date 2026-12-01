@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Maintenance \u00b7 Iceberg Data Platform",
-    "description": "Table maintenance for your teams' Iceberg databases (beta): snapshot expiry, compaction, dangling deletes, manifests and orphan files, by Apache Polaris policies and a schedule. Authenticate with a Keycloak bearer token for the iceberg-bridge audience (client ext-maintenance-mcp), or sign in with the browser. Every operation is also an MCP tool at /mcp.",
+    "description": "Table maintenance for your teams' Iceberg databases (beta): snapshot expiry, compaction, dangling deletes, manifests and orphan files, by Apache Polaris policies and a schedule. Authenticate with a Keycloak bearer token for the iceberg-bridge audience (client iceberg-maintenance-mcp), or sign in with the browser. Every operation is also an MCP tool at /mcp.",
     "version": "0.0.1"
   },
   "paths": {

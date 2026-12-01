@@ -165,7 +165,7 @@ async function renderProjects() {
   $('#new-project').onclick = openNewProject;
   $('#cli-commands').textContent = ['uv run iceberg_dbt.py login', 'uv run iceberg_dbt.py clone <project>',
     'cd <project> && uv run iceberg_dbt.py build', 'uv run iceberg_dbt.py push --branch <name> && uv run iceberg_dbt.py build --ref <name>'].join('\n');
-  $('#mcp-command').textContent = `claude mcp add --transport http --client-id ext-dbt-mcp --callback-port 3010 iceberg-dbt ${location.origin}/mcp`;
+  $('#mcp-command').textContent = `Address    ${location.origin}/mcp\nClient ID  iceberg-dbt-mcp`;
 }
 
 // A writer creates an empty project in one of their teams; the agent or the editor adds models.

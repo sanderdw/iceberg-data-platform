@@ -113,7 +113,7 @@ def settings(env=None):
     return {"issuer": env["OIDC_ISSUER"], "origin": env.get("EXTENSION_ORIGIN", "http://localhost:3015"),
             "users": env.get("USER_ORIGIN", platform.get("USER_ORIGIN", "http://localhost:3002")),
             "catalog": env.get("CATALOG_URI", "http://localhost:8181/api/catalog"),
-            "redirect": f"http://localhost:{env.get('MCP_CALLBACK_PORT', '3010')}/callback",
+            "redirect": "http://localhost:3010/callback",
             "accounts": {role: (env.get(f"E2E_{role.upper()}_USER", f"demo-{role}"),
                                 env.get(f"E2E_{role.upper()}_PASSWORD") or
                                 platform.get(f"DEMO_{role.upper()}_PASSWORD"))
@@ -124,8 +124,8 @@ def tokens(config, roles=("admin", "writer", "reader"), portal=True):
     found = {}
     for role in roles:
         user, password = config["accounts"][role]
-        found[role] = sign_in(config["issuer"], "ext-ml-mcp", config["redirect"], user, password)
+        found[role] = sign_in(config["issuer"], "iceberg-ml-mcp", config["redirect"], user, password)
     if portal:
         user, password = config["accounts"]["admin"]
-        found["portal"] = sign_in(config["issuer"], "iceberg-mcp", config["redirect"], user, password)
+        found["portal"] = sign_in(config["issuer"], "iceberg-user-mcp", config["redirect"], user, password)
     return found

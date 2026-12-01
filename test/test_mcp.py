@@ -41,7 +41,7 @@ def sign(state, account, **changes):
     now = int(time.time())
     claims = {
         "iss": ISSUER, "sub": "subject-123", "exp": now + 900, "iat": now, "aud": ["polaris", "account"],
-        "azp": "iceberg-mcp", "scope": "openid profile",
+        "azp": "iceberg-user-mcp", "scope": "openid profile",
         "polaris": {"principal_id": 0, "principal_name": account}, **changes,
     }
     return jwt.encode({"alg": "RS256", "kid": "test"}, claims, state["signing_key"])
@@ -98,18 +98,21 @@ def stack(issuer):  # noqa: F811 - pytest fixture
 
 
 def verify(stack, token):
-    return asyncio.run(KeycloakVerifier(stack.oidc).verify_token(token))
+    return asyncio.run(KeycloakVerifier(stack.oidc, "iceberg-user-mcp").verify_token(token))
 
 
 def test_verifier_accepts_only_mcp_client_tokens_for_platform_users(stack, caplog):
     access = verify(stack, stack.token)
-    assert access.client_id == "iceberg-mcp" and access.subject == "subject-123"
+    assert access.client_id == "iceberg-user-mcp" and access.subject == "subject-123"
     assert access.claims == {"iss": ISSUER, "polaris": {"principal_name": stack.account["id"]}, "roles": []}
     assert access.expires_at > time.time()
     state, account = stack.state, stack.account["id"]
     rejected = [
         sign(state, account, aud="wrong"),
         sign(state, account, azp="iceberg-users"),
+        # A token for the administration MCP server, or the shared client of earlier versions.
+        sign(state, account, azp="iceberg-admin-mcp"),
+        sign(state, account, azp="iceberg-mcp"),
         sign(state, account, exp=int(time.time()) - 10),
         sign(state, "portal-x", iss="http://localhost:18080/realms/other"),
         stack.token[:-8] + "AAAAAAAA",
@@ -172,7 +175,7 @@ def test_metadata_absent_without_keycloak():
 
 def call(stack, token, name, arguments):
     async def run():
-        access = await KeycloakVerifier(stack.oidc).verify_token(token)
+        access = await KeycloakVerifier(stack.oidc, "iceberg-user-mcp").verify_token(token)
         auth_context_var.set(AuthenticatedUser(access))
         async with Client(stack.app.state.mcp) as client:
             return await client.call_tool(name, arguments)
@@ -427,7 +430,7 @@ def test_query_slots_wait_briefly_before_reporting_busy(stack, monkeypatch):
             return {"columns": ["id"], "rows": [["1"]], "snapshotId": SNAPSHOT, "limit": 3}
 
         async def calls():
-            access = await KeycloakVerifier(stack.oidc).verify_token(stack.token)
+            access = await KeycloakVerifier(stack.oidc, "iceberg-user-mcp").verify_token(stack.token)
             auth_context_var.set(AuthenticatedUser(access))
             async with Client(app.state.mcp) as client:
                 return await asyncio.gather(*(client.call_tool("preview_rows", arguments) for _ in range(2)))

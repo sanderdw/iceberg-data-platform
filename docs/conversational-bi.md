@@ -7,7 +7,7 @@ Ask questions about your data in a chat. Answers come from **governed queries** 
 | Chat | `http://localhost:3007` |
 | LLM | Google Gemini, Anthropic, OpenAI or Amazon Bedrock, set with `LLM_MODEL` |
 | API | `http://localhost:3007/api/v1` |
-| MCP | `http://localhost:3007/mcp` (Keycloak sign-in through the `ext-conversationalbi-mcp` client) |
+| MCP | `http://localhost:3007/mcp` (Keycloak sign-in through the `iceberg-conversationalbi-mcp` client) |
 
 ## Install
 
@@ -49,7 +49,7 @@ have to guess. On narrow screens the guide covers the chat and closes when you a
 ## Connect an AI agent
 
 ```bash
-claude mcp add --transport http --client-id ext-conversationalbi-mcp --callback-port 3010 \
+claude mcp add --transport http --client-id iceberg-conversationalbi-mcp \
   iceberg-conversationalbi http://localhost:3007/mcp
 ```
 

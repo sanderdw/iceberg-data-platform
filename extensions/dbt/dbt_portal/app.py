@@ -86,7 +86,7 @@ def create_app(settings=None, *, bridge=None, verifier=None, runs=None, store=No
     app = FastAPI(title="dbt pipelines · Iceberg Data Platform", version=VERSION, lifespan=lifespan,
                   docs_url=None, redoc_url=None, openapi_url="/api/v1/openapi.json",
                   description="dbt v2 projects, runs, schedules and pipelines for your teams. Authenticate with a "
-                              "Keycloak bearer token for the iceberg-bridge audience (client ext-dbt-mcp), or sign "
+                              "Keycloak bearer token for the iceberg-bridge audience (client iceberg-dbt-mcp), or sign "
                               "in with the browser. Every operation is also an MCP tool at /mcp.")
     app.state.services = services
     mcp_running = mount(app, mcp, settings)

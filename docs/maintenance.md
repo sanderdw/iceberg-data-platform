@@ -10,7 +10,7 @@ Keep your tables in shape: expire old snapshots, compact small data files, clean
 | Operations | Expire snapshots, compact data files, remove dangling delete files, rewrite manifests, remove orphan files |
 | Page | `http://localhost:3013` (table health, policies, runs), listed under **Apps** in the user portal as **Maintenance** |
 | API | `http://localhost:3013/api/v1` |
-| MCP | `http://localhost:3013/mcp` (Keycloak sign-in through the `ext-maintenance-mcp` client) |
+| MCP | `http://localhost:3013/mcp` (Keycloak sign-in through the `iceberg-maintenance-mcp` client) |
 
 ## Why tables need maintenance
 
@@ -103,7 +103,7 @@ When a commit conflicts with a writer, such as an [Ingestion](ingestion.md), [Re
 ## Connect an AI agent
 
 ```bash
-claude mcp add --transport http --client-id ext-maintenance-mcp --callback-port 3010 iceberg-maintenance http://localhost:3013/mcp
+claude mcp add --transport http --client-id iceberg-maintenance-mcp iceberg-maintenance http://localhost:3013/mcp
 ```
 
 The `maintenance` [agent skill](agent-skills.md) in `extensions/maintenance/skills` guides an agent from table health to a dry-run policy.

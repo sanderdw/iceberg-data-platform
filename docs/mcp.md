@@ -9,18 +9,18 @@ Platform administrators have a separate endpoint on the administration portal, d
 
 Each [extension](extensions.md) can provide its own MCP server with its own tools, described on its
 page: [Conversational BI](conversational-bi.md#mcp-tools) at `http://localhost:3007/mcp` (client
-`ext-conversationalbi-mcp`), [dbt pipelines](dbt.md#mcp-tools) at `http://localhost:3004/mcp` (client
-`ext-dbt-mcp`), [Ingestion (dlt)](ingestion.md#mcp-tools) at `http://localhost:3008/mcp` (client
-`ext-ingestion-mcp`), [Replication (OLake)](replication.md#mcp-tools) at `http://localhost:3014/mcp` (client
-`ext-replication-mcp`), [Maintenance](maintenance.md#connect-an-ai-agent) at `http://localhost:3013/mcp` (client
-`ext-maintenance-mcp`), [Evaluations](evaluations.md#connect-an-ai-agent) at `http://localhost:3012/mcp`
-(client `ext-evaluations-mcp`) and [Machine Learning](machine-learning.md#connect-an-ai-agent) at
-`http://localhost:3015/mcp` (client `ext-ml-mcp`). They exist only when the extension is installed. On Kubernetes each is `/mcp`
+`iceberg-conversationalbi-mcp`), [dbt pipelines](dbt.md#mcp-tools) at `http://localhost:3004/mcp` (client
+`iceberg-dbt-mcp`), [Ingestion (dlt)](ingestion.md#mcp-tools) at `http://localhost:3008/mcp` (client
+`iceberg-ingestion-mcp`), [Replication (OLake)](replication.md#mcp-tools) at `http://localhost:3014/mcp` (client
+`iceberg-replication-mcp`), [Maintenance](maintenance.md#connect-an-ai-agent) at `http://localhost:3013/mcp` (client
+`iceberg-maintenance-mcp`), [Evaluations](evaluations.md#connect-an-ai-agent) at `http://localhost:3012/mcp`
+(client `iceberg-evaluations-mcp`) and [Machine Learning](machine-learning.md#connect-an-ai-agent) at
+`http://localhost:3015/mcp` (client `iceberg-ml-mcp`). They exist only when the extension is installed. On Kubernetes each is `/mcp`
 on its own HTTPS host; see [addresses and sign-in](install-kubernetes.md#addresses-and-sign-in).
 
 ## How every tool works
 
-- **As you.** The agent signs in through Keycloak with the public `iceberg-mcp` client. Each call
+- **As you.** The agent signs in through Keycloak with the public `iceberg-user-mcp` client. Each call
   carries your token. The portal re-reads your teams and roles from Polaris on every call, and
   Polaris applies your grants. A tool can never see or do more than you can in the portal.
 - **By id.** Databases are addressed by their opaque id (`db-…`), never by name, because names repeat

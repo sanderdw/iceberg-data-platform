@@ -412,7 +412,7 @@ def assert_dbt_installed(result, env, cbi=False, ingestion=False, maintenance=Fa
     output = result.stdout.split("is running.")[1]
     step = 4 if cbi else 3
     assert f"{step}. Build pipelines with dbt\n   http://localhost:3004\n" in output
-    assert "--client-id ext-dbt-mcp --callback-port 3010 iceberg-dbt http://localhost:3004/mcp" in output
+    assert "MCP      http://localhost:3004/mcp, client ID iceberg-dbt-mcp" in output
     assert "docker compose -f dbt/compose.yaml up -d --wait" in output
     assert (target / "iceberg_dbt.py").read_bytes() == b"# dbt from a terminal\n"
     assert "uv run iceberg_dbt.py login" in output
@@ -477,7 +477,7 @@ def assert_ingestion_installed(result, env, cbi=False, dbt=False, maintenance=Fa
     output = result.stdout.split("is running.")[1]
     step = 3 + cbi + dbt
     assert f"{step}. Load data with Ingestion (dlt)\n   http://localhost:3008\n" in output
-    assert "--client-id ext-ingestion-mcp --callback-port 3010 iceberg-ingestion http://localhost:3008/mcp" in output
+    assert "MCP      http://localhost:3008/mcp, client ID iceberg-ingestion-mcp" in output
     assert "docker compose -f ingestion/compose.yaml up -d --wait" in output
     stop = output.split("Stop")[1].split("\n")[0]
     assert stop.index("docker compose -f ingestion/compose.yaml down") < stop.index("docker compose -f compose.users.yaml down")
@@ -530,7 +530,7 @@ def assert_replication_installed(result, env):
     assert pull < next(i for i, args in enumerate(commands) if "up" in args)
     output = result.stdout.split("is running.")[1]
     assert "3. Keep databases in step with Replication (OLake, beta)\n   http://localhost:3014\n" in output
-    assert "--client-id ext-replication-mcp --callback-port 3010 iceberg-replication http://localhost:3014/mcp" in output
+    assert "MCP      http://localhost:3014/mcp, client ID iceberg-replication-mcp" in output
     assert "Skill    replication:" in output
     assert "docker compose -f replication/compose.yaml up -d --wait" in output
     return target / "replication"
@@ -573,7 +573,7 @@ def assert_maintenance_installed(result, env, cbi=False, dbt=False, ingestion=Fa
     output = result.stdout.split("is running.")[1]
     step = 3 + cbi + dbt + ingestion
     assert f"{step}. Keep tables healthy with Maintenance (beta)\n   http://localhost:3013\n" in output
-    assert "--client-id ext-maintenance-mcp --callback-port 3010 iceberg-maintenance http://localhost:3013/mcp" in output
+    assert "MCP      http://localhost:3013/mcp, client ID iceberg-maintenance-mcp" in output
     assert "Skill    maintenance:" in output
     assert "docker compose -f maintenance/compose.yaml up -d --wait" in output
     stop = output.split("Stop")[1].split("\n")[0]
@@ -630,7 +630,7 @@ def test_shell_installs_evaluations_with_conversational_bi(shell_installer):
     assert "EVAL_PORT=3012" in (target / "evaluations/.env").read_text()
     output = result.stdout.split("is running.")[1]
     assert "4. Check the agent's answers with Evaluations\n   http://localhost:3012\n" in output
-    assert "--client-id ext-evaluations-mcp --callback-port 3010 iceberg-evaluations http://localhost:3012/mcp" in output
+    assert "MCP      http://localhost:3012/mcp, client ID iceberg-evaluations-mcp" in output
     stop = output.split("Stop")[1].split("\n")[0]
     assert stop.index("evaluations/compose.yaml down") < stop.index("conversationalbi/compose.yaml down")
 
@@ -801,7 +801,7 @@ def check_machine_learning_install(run, env):
     output = result.stdout.split("is running.")[1]
     assert "Train and explain models with Machine Learning\n   http://localhost:3015\n" in output
     assert "Model    anthropic:claude-sonnet-5-5" in output
-    assert "--client-id ext-ml-mcp --callback-port 3010 iceberg-ml http://localhost:3015/mcp" in output
+    assert "MCP      http://localhost:3015/mcp, client ID iceberg-ml-mcp" in output
     kept = {name: (target / "ml" / name).read_bytes() for name in (".env", ".env.bridge", "llm.env")}
     for name in ("ICEBERG_EXTENSIONS", "LLM_MODEL", "ANTHROPIC_API_KEY"):
         del env[name]

@@ -106,11 +106,11 @@ try {
   await expect(page.locator('#guide-computer pre')).toHaveCount(4);
   await expect(page.locator('#guide-computer pre').nth(2)).toHaveText('uv run iceberg_connect.py shell energy-dev');
   await expect(page.locator('#guide-computer pre').nth(3)).toHaveText('uv run iceberg_connect.py shell energy-dev --write');
-  // One recipe per coding agent: Codex, GitHub Copilot in VS Code and Claude Code.
-  await expect(page.locator('#guide-agent pre')).toHaveCount(3);
-  await expect(page.locator('#guide-agent pre').nth(0)).toHaveText('[mcp_servers.iceberg-user]\nurl = "http://team.test/mcp"\nscopes = ["openid", "profile", "offline_access"]\n\n[mcp_servers.iceberg-user.oauth]\nclient_id = "iceberg-mcp"');
-  await expect(page.locator('#guide-agent pre').nth(1)).toContainText('"clientId": "iceberg-mcp"');
-  await expect(page.locator('#guide-agent pre').nth(2)).toHaveText('claude mcp add --transport http --client-id iceberg-mcp --callback-port 3010 iceberg-user http://team.test/mcp');
+  // The address and client ID of this installation; the documentation has the steps per agent.
+  await expect(page.locator('#guide-agent pre')).toHaveCount(2);
+  await expect(page.locator('#guide-agent pre').nth(0)).toHaveText('http://team.test/mcp');
+  await expect(page.locator('#guide-agent pre').nth(1)).toHaveText('iceberg-user-mcp');
+  await expect(page.locator('#guide-agent a', {hasText: 'How to connect your agent'})).toHaveAttribute('href', 'https://sanderdw.github.io/iceberg-data-platform/ai-agents/');
   await expect(page.locator('#guide-agent .guide-prompts li')).toHaveCount(2);
   await page.getByLabel('Environment', {exact: true}).selectOption('production');
   await expect(page.locator('#guide-computer pre').nth(2)).toHaveText('uv run iceberg_connect.py shell <database>');
@@ -169,7 +169,7 @@ try {
   expect(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)).toBe(false);
   await page.screenshot({path: 'test-results/team/overview-mobile.png', fullPage: true});
   await page.locator('.account-toggle').click(); await page.getByRole('button', {name: 'Getting started', exact: true}).click();
-  await expect(page.locator('#guide-agent')).toContainText('iceberg-user');
+  await expect(page.locator('#guide-agent')).toContainText('iceberg-user-mcp');
   expect(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)).toBe(false);
   await page.screenshot({path: 'test-results/team/guide-mobile-light.png', fullPage: true});
   await page.locator('#workspace-nav [data-page=team]').click();

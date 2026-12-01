@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "dbt pipelines \u00b7 Iceberg Data Platform",
-    "description": "dbt v2 projects, runs, schedules and pipelines for your teams. Authenticate with a Keycloak bearer token for the iceberg-bridge audience (client ext-dbt-mcp), or sign in with the browser. Every operation is also an MCP tool at /mcp.",
+    "description": "dbt v2 projects, runs, schedules and pipelines for your teams. Authenticate with a Keycloak bearer token for the iceberg-bridge audience (client iceberg-dbt-mcp), or sign in with the browser. Every operation is also an MCP tool at /mcp.",
     "version": "0.1.4"
   },
   "paths": {

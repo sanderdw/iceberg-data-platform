@@ -63,7 +63,7 @@ YAML = """cases:
 
 def settings(tmp_path, **overrides):
     values = {"bridge_url": "http://bridge:3005", "extension_id": "evaluations", "client_id": "ext-evaluations",
-              "client_secret": "s" * 48, "mcp_client_id": "ext-evaluations-mcp",
+              "client_secret": "s" * 48, "mcp_client_id": "iceberg-evaluations-mcp",
               "issuer": "http://localhost:8080/realms/iceberg", "internal_issuer": "http://localhost:8080/realms/iceberg",
               "origin": "http://localhost:3012", "state_dir": tmp_path}
     return Settings(**{**values, **overrides})
@@ -210,7 +210,7 @@ class FakeAgent:
 class FakeVerifier:
     def __init__(self):
         # The Keycloak client the token was issued to: the MCP client for an agent, the other for a script.
-        self.client = "ext-evaluations-mcp"
+        self.client = "iceberg-evaluations-mcp"
 
     async def verify(self, token):
         if token not in ("alice", "bob", "carol", "dave"):

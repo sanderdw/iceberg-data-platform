@@ -96,7 +96,7 @@ def create_app(settings=None, *, bridge=None, verifier=None, catalog=None, execu
                   docs_url=None, redoc_url=None, openapi_url="/api/v1/openapi.json",
                   description="Governed questions over the semantic models of your teams and of the data shares they "
                               "received. Authenticate with a Keycloak bearer token for the iceberg-bridge audience "
-                              "(client ext-conversationalbi-mcp), or sign in with the browser. Every operation is "
+                              "(client iceberg-conversationalbi-mcp), or sign in with the browser. Every operation is "
                               "also an MCP tool at /mcp.")
     app.state.services, app.state.login, app.state.tickets = services, login, tickets
     agent = agent or create_agent(settings, model=llm and llm.model)

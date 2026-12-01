@@ -21,7 +21,7 @@ flowchart LR
     end
 
     subgraph Core["Iceberg Data Platform core"]
-      KC["Keycloak<br/>iceberg-mcp / ext-dbt-mcp clients"]
+      KC["Keycloak<br/>iceberg-user-mcp / iceberg-dbt-mcp clients"]
         Polaris["Polaris<br/>Iceberg REST catalog"]
         S3["RustFS<br/>S3 storage"]
       Portal["User portal MCP<br/>localhost:3002/mcp<br/>catalog and table tools"]

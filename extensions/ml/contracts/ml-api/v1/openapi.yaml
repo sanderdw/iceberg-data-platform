@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Machine Learning \u00b7 Iceberg Data Platform",
-    "description": "Profile a table, plan, train and evaluate a model, read its report and write its predictions to an Iceberg table, in your teams' databases. Authenticate with a Keycloak bearer token for the iceberg-bridge audience (client ext-ml-mcp), or sign in with the browser. Every operation is also an MCP tool at /mcp.",
+    "description": "Profile a table, plan, train and evaluate a model, read its report and write its predictions to an Iceberg table, in your teams' databases. Authenticate with a Keycloak bearer token for the iceberg-bridge audience (client iceberg-ml-mcp), or sign in with the browser. Every operation is also an MCP tool at /mcp.",
     "version": "0.0.1"
   },
   "paths": {

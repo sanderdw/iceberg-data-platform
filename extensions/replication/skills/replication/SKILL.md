@@ -14,8 +14,8 @@ each replication's `url` opens it there.
 ## Connect
 
 ```bash
-claude mcp add --transport http --client-id ext-replication-mcp --callback-port 3010 iceberg-replication http://localhost:3014/mcp
-claude mcp add --transport http --client-id iceberg-mcp --callback-port 3010 iceberg-user http://localhost:3002/mcp
+claude mcp add --transport http --client-id iceberg-replication-mcp iceberg-replication http://localhost:3014/mcp
+claude mcp add --transport http --client-id iceberg-user-mcp iceberg-user http://localhost:3002/mcp
 ```
 
 The user portal's server (`iceberg-user`) reads the replicated tables. On a Kubernetes installation

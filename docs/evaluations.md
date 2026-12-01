@@ -68,7 +68,7 @@ Conversations that fail a check wait in **To review**. Dismiss one when the answ
 ## Connect an AI agent
 
 ```bash
-claude mcp add --transport http --client-id ext-evaluations-mcp --callback-port 3010 iceberg-evaluations http://localhost:3012/mcp
+claude mcp add --transport http --client-id iceberg-evaluations-mcp iceberg-evaluations http://localhost:3012/mcp
 ```
 
 The `agent-evaluations` skill tells the agent how to write cases, run them and explain failures. Its tools:

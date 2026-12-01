@@ -12,14 +12,8 @@ function connectSnippets(db) {
   ];
 }
 
-/* One way to register an MCP server per coding agent; the Keycloak client accepts any loopback callback. */
-function mcpRecipes(name, url) {
-  return [
-    ['CODEX · ~/.codex/config.toml', `[mcp_servers.${name}]\nurl = "${url}"\nscopes = ["openid", "profile", "offline_access"]\n\n[mcp_servers.${name}.oauth]\nclient_id = "iceberg-mcp"`],
-    ['COPILOT · .vscode/mcp.json', JSON.stringify({ servers: { [name]: { type: 'http', url, oauth: { clientId: 'iceberg-mcp' } } } }, null, 2)],
-    ['CLAUDE CODE', `claude mcp add --transport http --client-id iceberg-mcp --callback-port 3010 ${name} ${url}`],
-  ];
-}
+/* How to register an MCP server differs per agent and changes often, so the documentation has it. */
+const AGENT_DOCS = 'https://sanderdw.github.io/iceberg-data-platform/ai-agents/';
 
 function guideText(...parts) {
   // Strings are text; one-element arrays are inline code.
@@ -80,6 +74,12 @@ function catalogReachable() {
   try { return !local(new URL(state.catalogUri).hostname) || local(location.hostname); } catch { return true; }
 }
 
+function docsLink() {
+  const link = element('a', 'How to connect your agent', 'button quiet guide-start');
+  link.href = AGENT_DOCS; link.target = '_blank'; link.rel = 'noopener';
+  return link;
+}
+
 function guideLink(label, page) {
   const button = element('button', label, 'quiet guide-start'); button.type = 'button';
   button.addEventListener('click', () => showPage(page));
@@ -121,9 +121,9 @@ function renderGuide() {
   ];
   const list = element('ul', undefined, 'guide-prompts'); list.append(...prompts.map(prompt => element('li', prompt)));
   const agent = loginUrl ? [
-    ['Register the server', ['Add this workspace to your coding agent. Other MCP clients need the URL ', [`${location.origin}/mcp`], ' and the client ID ', ['iceberg-mcp'], '; any local callback port works.'],
-      ...mcpRecipes('iceberg-user', `${location.origin}/mcp`).map(([label, code]) => guideCode(label, code))],
-    ['Sign in', ['The agent opens Keycloak in your browser on first use, or when you run ', ['codex mcp login iceberg-user'], '. Sign in with your own account. Claude Code listens on port 3010 unless your administrator changed the platform’s MCP callback port.']],
+    ['Register the server', ['Add this workspace’s MCP server to your agent with its address and the client ID, without a client secret. The documentation shows how for Claude Code, Codex, GitHub Copilot, Google Antigravity, Claude on the web and others.'],
+      guideCode('ADDRESS', `${location.origin}/mcp`), guideCode('CLIENT ID', 'iceberg-user-mcp'), docsLink()],
+    ['Sign in', ['The agent opens Keycloak in your browser when it first needs you. Sign in with your own account.']],
     ['Ask', [manages
       ? 'Describe what you want to know. The agent lists, describes and previews with your permissions, and as a team administrator it can also create, rename and delete databases and manage data shares.'
       : 'Describe what you want to know. The agent lists, describes and previews your data with your permissions.'], list],

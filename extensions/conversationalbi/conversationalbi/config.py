@@ -39,7 +39,6 @@ class Settings:
     llm_bytes: int = 8192
     query_timeout: int = 30
     max_queries: int = 4
-    mcp_callback_port: int = 3010
     contract: str = ">=1.0,<2"
     # Extensions whose service account may ask questions for a team that enabled both (evaluation.py).
     agent_callers: tuple = ("evaluations",)
@@ -61,7 +60,7 @@ class Settings:
             extension_id=env.get("BRIDGE_EXTENSION_ID", "conversationalbi"),
             client_id=env["BRIDGE_CLIENT_ID"],
             client_secret=env["BRIDGE_CLIENT_SECRET"],
-            mcp_client_id=env.get("BRIDGE_MCP_CLIENT_ID", env["BRIDGE_CLIENT_ID"] + "-mcp"),
+            mcp_client_id=env["BRIDGE_MCP_CLIENT_ID"],
             issuer=issuer,
             internal_issuer=env.get("OIDC_INTERNAL_ISSUER", issuer).rstrip("/"),
             origin=env.get("EXTENSION_ORIGIN", "http://localhost:3007").rstrip("/"),
@@ -75,7 +74,6 @@ class Settings:
             llm_bytes=max(0, min(int(env.get("BI_LLM_BYTES", "8192")), 65536)),
             query_timeout=min(int(env.get("BI_QUERY_TIMEOUT", "30")), 300),
             max_queries=max(1, int(env.get("BI_MAX_QUERIES", "4"))),
-            mcp_callback_port=int(env.get("MCP_CALLBACK_PORT", "3010")),
             contract=contract_range(),
             agent_callers=tuple(i for i in env.get("BI_AGENT_CALLERS", "evaluations").replace(" ", "").split(",")
                                 if i),

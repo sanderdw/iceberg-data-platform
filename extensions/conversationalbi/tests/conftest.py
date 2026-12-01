@@ -39,7 +39,7 @@ class ToolRefused(Exception):
 def settings(**overrides):
     values = {"bridge_url": "http://bridge:3005", "extension_id": "conversationalbi",
               "client_id": "ext-conversationalbi", "client_secret": "s" * 48,
-              "mcp_client_id": "ext-conversationalbi-mcp", "issuer": ISSUER, "internal_issuer": ISSUER,
+              "mcp_client_id": "iceberg-conversationalbi-mcp", "issuer": ISSUER, "internal_issuer": ISSUER,
               "origin": "http://localhost:3007", "runtime_key": "k" * 32, "model": "test:flights",
               "allow_test_model": True, "state_dir": Path(tempfile.mkdtemp())}
     return Settings(**{**values, **overrides})
@@ -152,7 +152,7 @@ class FakeVerifier:
     async def verify(self, token):
         if token not in ("alice", "bob", "dave", "erin"):
             raise CbiError(401, "Sign in again.", "unauthorized")
-        return Caller(token, "sub-" + token, token, "ext-conversationalbi-mcp", 4102444800.0)
+        return Caller(token, "sub-" + token, token, "iceberg-conversationalbi-mcp", 4102444800.0)
 
 
 class FakeCatalog:

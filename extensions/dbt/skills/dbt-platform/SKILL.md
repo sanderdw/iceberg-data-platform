@@ -16,8 +16,8 @@ You need two MCP servers: the user portal's (`iceberg-user`) to find the tables 
 the dbt extension's (`iceberg-dbt`) to build. Both sign in through Keycloak as the user. For Claude Code:
 
 ```bash
-claude mcp add --transport http --client-id iceberg-mcp --callback-port 3010 iceberg-user http://localhost:3002/mcp
-claude mcp add --transport http --client-id ext-dbt-mcp --callback-port 3010 iceberg-dbt http://localhost:3004/mcp
+claude mcp add --transport http --client-id iceberg-user-mcp iceberg-user http://localhost:3002/mcp
+claude mcp add --transport http --client-id iceberg-dbt-mcp iceberg-dbt http://localhost:3004/mcp
 ```
 
 On a Kubernetes installation the addresses are `https://dbt.<domain>/mcp` and

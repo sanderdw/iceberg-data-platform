@@ -1,6 +1,6 @@
 """MCP server: Conversational BI for AI agents, with the same capabilities and rules as the REST API.
 
-Agents sign in through Keycloak with the public `ext-<id>-mcp` client (PKCE, loopback redirect),
+Agents sign in through Keycloak with the public `iceberg-<id>-mcp` client (PKCE, loopback redirect),
 so every tool runs with the signed-in user's teams; queries read data as the team's automation
 principal with a read-only token. There are no destructive data tools: this extension only reads.
 """

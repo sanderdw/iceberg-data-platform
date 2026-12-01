@@ -12,7 +12,7 @@ Get data in: declarative [dlt](https://dlthub.com/docs) pipelines that load REST
 | Sources | `rest_api`, `sql_database` (PostgreSQL, MySQL, MariaDB), `filesystem` (HTTPS, S3) |
 | Page | `http://localhost:3008` (pipelines, secrets, runs, logs, schedules), listed under **Apps** in the user portal as **Ingestion** |
 | API | `http://localhost:3008/api/v1` |
-| MCP | `http://localhost:3008/mcp` (Keycloak sign-in through the `ext-ingestion-mcp` client) |
+| MCP | `http://localhost:3008/mcp` (Keycloak sign-in through the `iceberg-ingestion-mcp` client) |
 
 ## Install
 
@@ -36,7 +36,7 @@ On Kubernetes, install its chart next to the platform's; see [Install on Kuberne
 ## Connect an AI agent
 
 ```bash
-claude mcp add --transport http --client-id ext-ingestion-mcp --callback-port 3010 iceberg-ingestion http://localhost:3008/mcp
+claude mcp add --transport http --client-id iceberg-ingestion-mcp iceberg-ingestion http://localhost:3008/mcp
 ```
 
 The `ingestion` [agent skill](agent-skills.md) in the installation folder guides an agent from a template to a first load. Register the [user portal's MCP server](ai-agents.md) too, to read the loaded tables.

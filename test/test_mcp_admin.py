@@ -53,7 +53,7 @@ def sign(state, *, admin=True, **changes):
     now = int(time.time())
     claims = {
         "iss": ISSUER, "sub": "admin-subject", "exp": now + 900, "iat": now,
-        "aud": ["polaris", "iceberg-admin", "account"], "azp": "iceberg-mcp", "scope": "openid profile",
+        "aud": ["polaris", "iceberg-admin", "account"], "azp": "iceberg-admin-mcp", "scope": "openid profile",
         **({"resource_access": {"iceberg-admin": {"roles": ["platform-admin"]}}} if admin else {}),
         **changes,
     }
@@ -71,12 +71,12 @@ def admin(issuer):  # noqa: F811 - pytest fixture
 
 
 def verify(stack, token):
-    return asyncio.run(KeycloakVerifier(stack.oidc).verify_token(token))
+    return asyncio.run(KeycloakVerifier(stack.oidc, "iceberg-admin-mcp").verify_token(token))
 
 
 def call(stack, token, name, arguments):
     async def run():
-        access = await KeycloakVerifier(stack.oidc).verify_token(token)
+        access = await KeycloakVerifier(stack.oidc, "iceberg-admin-mcp").verify_token(token)
         auth_context_var.set(AuthenticatedUser(access))
         async with Client(stack.app.state.mcp) as client:
             return await client.call_tool(name, arguments)
@@ -106,6 +106,8 @@ def test_verifier_records_roles_and_tools_require_platform_admin(admin, caplog):
     for token in (
         sign(admin.state, aud="wrong"),
         sign(admin.state, azp="iceberg-admin"),
+        sign(admin.state, azp="iceberg-user-mcp"),
+        sign(admin.state, azp="iceberg-mcp"),
         sign(admin.state, exp=int(time.time()) - 10),
         admin.token[:-8] + "AAAAAAAA",
     ):

@@ -58,10 +58,9 @@ platformAdminUsername: platform-admin
 polarisClientId: portal-admin
 rustfsAccessKey: iceberg-local
 awsRegion: us-east-1
-# Loopback port MCP clients listen on for the Keycloak OAuth callback.
-mcpCallbackPort: 3010
-# Exact https callbacks of hosted MCP clients, added to every MCP client in Keycloak, such as
-# https://claude.ai/api/mcp/auth_callback for Claude on the web and mobile.
+# Exact https callbacks of MCP clients that sign in through their vendor's website, added to every
+# MCP client in Keycloak, such as https://claude.ai/api/mcp/auth_callback for Claude on the web and
+# https://antigravity.google/oauth-callback for Google Antigravity.
 mcpRedirectUris: []
 clusterDomain: cluster.local
 

@@ -19,9 +19,9 @@ from scripts.e2e_smoke import Agent, read_env, run, sign_in
 async def main():
     env = {**read_env(".env.bridge"), **os.environ}
     origin, issuer = env["EXTENSION_ORIGIN"], env["OIDC_ISSUER"]
-    redirect = f"http://localhost:{env.get('MCP_CALLBACK_PORT', '3010')}/callback"
+    redirect = "http://localhost:3010/callback"
     platform = read_env(env.get("PLATFORM_ENV", "../../.env"))
-    tokens = {role: sign_in(issuer, "ext-ingestion-mcp", redirect, f"demo-{role}",
+    tokens = {role: sign_in(issuer, "iceberg-ingestion-mcp", redirect, f"demo-{role}",
                             platform[f"DEMO_{role.upper()}_PASSWORD"]) for role in ("admin", "writer", "reader")}
     namespace = "k8s_" + str(int(time.time()))
     created = []
