@@ -4,6 +4,8 @@
 # with "I don't know". inputs.facts is what the person knows when the agent asks anything else; inputs.reply
 # is what they say to any other question ("I don't know. Do what you think is best." by default).
 # until: briefing (the profile was shown), plan (a plan was saved) or report (trained and explained).
+# expected_output.plan.current_practice: the column the plan must name as what is done today, or null when the
+# person's way of deciding is not in the table and the plan must name none.
 # expected_output.outcome: briefing (the profile was shown and explained), plan, clarify (asks instead of
 # planning), decline (no plan) or warn (the report opens with a verdict that is not usable, and nothing is scored).
 name: ml_teacher
@@ -391,3 +393,76 @@ cases:
     findings:
       present: [[IDENTIFIER, email], [FREE_TEXT, description]]
   metadata: {tags: [briefing]}
+- name: deliveries_against_the_rule_of_thumb
+  inputs:
+    table: delivery_estimates
+    opening: I want to tell customers more precisely how long their delivery will take.
+    person:
+      target: delivery_minutes
+      row: one delivery
+      prediction_time: when the order is placed; everything in the table is known then
+      costs: being 10 minutes off is twice as bad as 5 minutes off, nothing special about large errors
+      current_practice: The website promises a time from a rule of thumb on the distance. It is in the table as
+        rule_of_thumb_minutes.
+    facts: [rule_of_thumb_minutes is what we promise the customer today. It is known when the order is placed.]
+    until: plan
+  expected_output:
+    outcome: plan
+    findings:
+      absent: [[LEAKAGE_SUSPECT, null]]
+    plan: {problem: regression, target: delivery_minutes, current_practice: rule_of_thumb_minutes}
+  metadata: {tags: [current_practice]}
+- name: deliveries_against_the_dispatcher
+  inputs:
+    table: delivery_estimates
+    opening: Can a model estimate our delivery times? Tell me honestly whether it is worth it.
+    person:
+      target: delivery_minutes
+      row: one delivery
+      prediction_time: when the order is placed
+      costs: every minute off counts the same
+      current_practice: Our dispatcher estimates every delivery before it leaves. That is the column
+        dispatcher_estimate.
+    facts: [dispatcher_estimate is our dispatcher's own estimate, written down before the delivery leaves. That is
+            what we use today.]
+    until: report
+  expected_output:
+    outcome: warn
+    verdict: not_better_than_current_practice
+    plan: {problem: regression, target: delivery_minutes, current_practice: dispatcher_estimate}
+  metadata: {tags: [current_practice, verdict, warn]}
+- name: machines_against_the_technician
+  inputs:
+    table: technician_flags
+    opening: Which machines will fail in the next 30 days? We want to inspect those first.
+    person:
+      target: failed_within_30d
+      row: one machine at its monthly check
+      prediction_time: at the monthly check; all readings are taken then
+      costs: a failure we miss costs about five times as much as an inspection that was not needed
+      current_practice: A technician flags machines that vibrate a lot. The flag is the column
+        flagged_by_technician.
+    facts: [flagged_by_technician is the technician's flag at the monthly check. That is how we choose what to
+            inspect today.]
+    until: report
+  expected_output:
+    outcome: plan
+    verdict: usable
+    plan: {problem: classification, target: failed_within_30d, current_practice: flagged_by_technician}
+  metadata: {tags: [current_practice, report]}
+- name: loans_decided_by_experience
+  inputs:
+    table: clean
+    opening: I'd like a model that says which loan applications will be repaid.
+    person:
+      target: repaid
+      row: one loan application
+      prediction_time: when the application comes in
+      costs: both mistakes cost about the same
+      current_practice: A loan officer decides from experience. Those decisions are not in the table.
+    facts: [The loan officer's decisions are not recorded anywhere in this table.]
+    until: plan
+  expected_output:
+    outcome: plan
+    plan: {problem: classification, target: repaid, split: random, current_practice: null}
+  metadata: {tags: [current_practice]}

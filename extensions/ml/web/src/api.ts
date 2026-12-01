@@ -26,7 +26,13 @@ export type Finding = {
   column: string | null;
   evidence: Record<string, unknown>;
   suggestion: Record<string, unknown> | null;
+  // What the code concluded from the evidence, in plain words.
+  reading?: string;
 };
+
+// A figure's likely range with other test rows of the same kind.
+export type Range = { low: number | null; high: number | null };
+export type Counts = { flagged: number; correct: number; wrong: number; missed: number; rows: number };
 
 export type RegressionPoint = {
   x: string;
@@ -151,6 +157,7 @@ export type PlanDocument = {
   search: { minutes: number };
   metric?: string;
   costs?: { falsePositive: number; falseNegative: number };
+  currentPractice?: { column: string };
 };
 
 export type Model = {
@@ -166,7 +173,7 @@ export type Model = {
   problem: "classification" | "regression";
   target: string | null;
   candidate: string | null;
-  verdict: "usable" | "weak" | "suspicious" | "not_better_than_baseline";
+  verdict: "usable" | "weak" | "suspicious" | "not_better_than_baseline" | "not_better_than_current_practice";
   metric: string | null;
   testScore: number | null;
   baselineScore: number | null;
@@ -219,7 +226,15 @@ export type Report = {
   choice: { chosen: string; best: string; tolerance: number; rule: string };
   verdict: string;
   test: { metric: string; value: number | null; baseline: number | null; skill: number | null; all: Record<string, number | null>;
-    atThreshold?: Record<string, number | null> };
+    atThreshold?: Record<string, number | null>; rows?: number; interval?: Range | null;
+    lead?: (Range & { value: number }) | null; sure?: { level: number; redraws: number; units: string } };
+  // The model next to what is done today, when the plan names that column.
+  currentPractice?: {
+    column: string; measure: string; higherIsBetter: boolean; model: number; practice: number; rows: number;
+    testRows: number; gap: Range & { value: number }; shown: boolean; level: number;
+    costs?: { falsePositive: number; falseNegative: number }; threshold?: number;
+    counts?: { model: Counts; practice: Counts };
+  } | null;
   importance: { column: string; share: number }[];
   calibration?: { bins: { from: number; to: number; predicted: number; observed: number; rows: number }[]; error: number };
   threshold?: { suggested: number; costs: { falsePositive: number; falseNegative: number };
@@ -252,6 +267,14 @@ export function glossary(): Promise<Glossary> {
 export const VERDICTS: Record<string, string> = {
   usable: "Usable", weak: "Weak", suspicious: "Suspicious: too good to be true",
   not_better_than_baseline: "Not better than guessing",
+  not_better_than_current_practice: "Not better than what you do today",
+};
+
+// The finding that carries each verdict.
+export const VERDICT_FINDINGS: Record<string, string> = {
+  usable: "BEATS_BASELINE", weak: "WEAK_MODEL", suspicious: "TOO_GOOD_TO_BE_TRUE",
+  not_better_than_baseline: "NOT_BETTER_THAN_BASELINE",
+  not_better_than_current_practice: "NOT_BETTER_THAN_CURRENT_PRACTICE",
 };
 
 export function figure(value: unknown, digits = 3): string {

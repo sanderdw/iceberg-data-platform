@@ -422,5 +422,5 @@ def score(job, token, catalogs, log):
     log(f"Done: {rows:,} predictions in {'.'.join(identifier)}")
     return {"summary": {"rows": rows, "output": ".".join(identifier), "threshold": threshold, "verdict": verdict,
                         "findings": len(findings.items)},
-            "findings": findings.items,
+            "findings": findings.read(),
             "inspection": preview.build()}

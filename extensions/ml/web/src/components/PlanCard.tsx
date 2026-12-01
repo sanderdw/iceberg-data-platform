@@ -85,6 +85,9 @@ export function PlanCard({ plan: id, version, onFinished }: {
         <li>Split: {SPLITS[d.split.kind]}{d.split.column ? <> (by <code>{d.split.column}</code>)</> : null}, {Math.round(d.split.test * 100)}% for testing.</li>
         <li>Candidates: always guessing (the baseline), a linear model and gradient boosting, judged by {d.metric ?? "the default metric"}.</li>
         {d.costs && <li>A false alarm costs {d.costs.falsePositive}, a miss {d.costs.falseNegative}.</li>}
+        {d.currentPractice
+          ? <li>Compared with what you do today: <code>{d.currentPractice.column}</code>, on the same test rows.</li>
+          : <li>Compared with always guessing only: the plan names no column with what you do today.</li>}
       </ul>
       <details><summary>The plan as a document</summary><pre>{JSON.stringify(d, null, 2)}</pre></details>
       {run ? <RunLine run={run} /> : writer ? (

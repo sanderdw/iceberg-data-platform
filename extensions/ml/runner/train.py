@@ -9,6 +9,9 @@
    grid of strengths, XGBoost with a random search within the plan's time budget.
 5. Choose by rule (evaluate.choose), refit every candidate on the whole training part, and score each
    once on the test part. The verdict, calibration, segments, learning curve and threshold follow.
+6. Say how sure the figures are: the test rows are redrawn 200 times (evaluate.resamples) for the range
+   of the test score and of the model's lead over the baseline. When the plan names what is done today
+   (`currentPractice`), the model is compared with that column on the same test rows, the same way.
 """
 
 import json
@@ -18,6 +21,8 @@ import numpy as np
 import pyarrow as pa
 
 from runner import evaluate, lakehouse, models
+from runner.columns import as_float
+from runner.columns import kind as kind_of
 from runner.features import Preprocessing
 from runner.findings import Findings
 from runner.profile import labels, profile
@@ -49,14 +54,10 @@ def target(table, plan):
     column = table.column(plan["target"])
     rule = plan.get("targetRule")
     if plan["problem"] == "regression":
-        from runner.columns import as_float
-
         y = as_float(column)
         keep = ~np.isnan(y)
         return y[keep], [], None, keep
     if rule:
-        from runner.columns import as_float
-
         values = as_float(column)
         keep = ~np.isnan(values)
         text = np.where(values > rule["above"], "true", "false").astype(object)
@@ -86,8 +87,6 @@ def split(table, y, plan, problem, rng):
     share = float(spec.get("test", 0.2))
     order = np.arange(n)
     if spec["kind"] == "time":
-        from runner.columns import as_float
-
         moments = as_float(table.column(spec["column"]))
         moments = np.where(np.isnan(moments), -np.inf, moments)
         order = np.argsort(moments, kind="stable")
@@ -95,19 +94,20 @@ def split(table, y, plan, problem, rng):
         train, test = order[:cut], order[cut:]
         info = {"kind": "time", "column": spec["column"], "testFrom": str(table.column(spec["column"])[
             int(test[0])].as_py()) if test.size else None}
-        return np.sort(train), np.sort(test), info, order[:cut]
+        return np.sort(train), np.sort(test), info, order[:cut], order[cut:]
     if spec["kind"] == "group":
         groups = np.array([str(v) for v in table.column(spec["column"]).to_pylist()], dtype=object)
         unique = rng.permutation(np.unique(groups))
         chosen = set(unique[: max(1, round(len(unique) * share))])
         mask = np.array([g in chosen for g in groups])
         return np.flatnonzero(~mask), np.flatnonzero(mask), {"kind": "group", "column": spec["column"],
-                                                             "groups": len(unique), "testGroups": len(chosen)}, None
+                                                             "groups": len(unique), "testGroups": len(chosen)}, \
+            None, None
     from sklearn.model_selection import train_test_split
 
     stratify = y if problem == "classification" and np.bincount(y).min() >= 2 else None
     train, test = train_test_split(np.arange(n), test_size=share, random_state=SEED, stratify=stratify)
-    return np.sort(train), np.sort(test), {"kind": "random", "stratified": stratify is not None}, None
+    return np.sort(train), np.sort(test), {"kind": "random", "stratified": stratify is not None}, None, None
 
 
 def folds_for(kind, y, groups, problem, n):
@@ -179,6 +179,112 @@ def metric_for(plan, kind, classes, y):
     return DEFAULT_METRIC[kind], "default"
 
 
+# What is done today: a column of the table that holds today's answer, to compare the model with.
+
+MIN_PRACTICE_ROWS = 30
+MIN_PRACTICE_SHARE = 0.5
+
+
+def practice_values(table, plan, problem, classes):
+    """Today's answer per row from the plan's currentPractice column: numbers (regression) or class codes
+    (classification); NaN or -1 where the column is empty."""
+    name = plan["currentPractice"]["column"]
+    column = table.column(name)
+    if problem == "regression":
+        if kind_of(column.type) not in ("number", "integer"):
+            raise TrainError(f"{name} is not a number, so it cannot be compared with a predicted number. Current "
+                             f"practice needs a column that holds today's estimate of {plan['target']}.",
+                             "invalid_plan")
+        return as_float(column)
+    text = labels(column)
+    known = {c: i for i, c in enumerate(classes)}
+    if set(classes) == {"false", "true"}:
+        known.update({"0": known["false"], "1": known["true"]})
+    unknown = sorted({str(v) for v in text if v is not None} - set(known))
+    if unknown:
+        raise TrainError(f"{name} holds {', '.join(unknown[:3])}, which the target {plan['target']} never is "
+                         f"({', '.join(classes[:5])}). Current practice needs a column with the same answers as the "
+                         "target.", "invalid_plan")
+    return np.array([known[str(v)] if v is not None else -1 for v in text], dtype=float)
+
+
+def practice_rows(values, problem, plan):
+    """The test rows that have an answer of today; too few is an error, before any model is trained."""
+    have = ~np.isnan(values) if problem == "regression" else values >= 0
+    if have.sum() < max(MIN_PRACTICE_ROWS, MIN_PRACTICE_SHARE * len(values)):
+        raise TrainError(f"Only {int(have.sum())} of the {len(values)} test rows have a value in "
+                         f"{plan['currentPractice']['column']}: too few to compare the model with what is done "
+                         "today. Fill the column, or take currentPractice out of the plan.", "invalid_plan")
+    return have
+
+
+def cost_per_row(y, flagged, costs):
+    return float((costs["falsePositive"] * (flagged & (y == 0)).sum() +
+                  costs["falseNegative"] * (~flagged & (y == 1)).sum()) / max(len(y), 1))
+
+
+def counts(y, flagged):
+    return {"flagged": int(flagged.sum()), "correct": int((flagged & (y == 1)).sum()),
+            "wrong": int((flagged & (y == 0)).sum()), "missed": int((~flagged & (y == 1)).sum()), "rows": len(y)}
+
+
+def compare_practice(plan, kind, metric, y_test, predicted, values, have, threshold, split_kind, test_order,
+                     test_groups):
+    """The chosen model next to what is done today, on the test rows that have both.
+
+    A number is compared by the plan's metric. A yes/no answer is compared by what the mistakes cost per row, with
+    the plan's costs (1 and 1 without them) and the model at its suggested cut-off: today's column is a decision,
+    not a probability, so the decisions are compared. More than two classes are compared by the share right.
+    """
+    y, today = y_test[have], values[have]
+    order = groups = None
+    if split_kind == "time" and test_order is not None:
+        rank = np.empty(len(y_test))
+        rank[test_order] = np.arange(len(y_test))
+        order = np.argsort(rank[have], kind="stable")
+    if split_kind == "group" and test_groups is not None:
+        groups = test_groups[have]
+    found = {"column": plan["currentPractice"]["column"], "rows": int(have.sum()), "testRows": len(y_test)}
+    if kind == "regression":
+        mine = predicted[have]
+        measure, higher = metric, evaluate.HIGHER[metric]
+
+        def score_of(name, index):
+            return evaluate.score(metric, y[index], (mine if name == "model" else today)[index])
+    elif kind == "binary":
+        costs = plan.get("costs") or {"falsePositive": 1, "falseNegative": 1}
+        mine, theirs = predicted[have][:, 1] >= threshold, today == 1
+        measure, higher = "cost", False
+        found.update(costs=costs, threshold=threshold, counts={"model": counts(y, mine), "practice": counts(y, theirs)})
+
+        def score_of(name, index):
+            return cost_per_row(y[index], (mine if name == "model" else theirs)[index], costs)
+    else:
+        mine = predicted[have].argmax(axis=1)
+        measure, higher = "accuracy", True
+
+        def score_of(name, index):
+            return float(((mine if name == "model" else today)[index] == y[index]).mean())
+    everything = np.arange(len(y))
+    model, practice = score_of("model", everything), score_of("practice", everything)
+    redrawn = evaluate.redraw(score_of, ("model", "practice"),
+                              evaluate.resamples(len(y), split_kind, SEED, order, groups))
+    gap = evaluate.lead(higher, model, practice, redrawn["model"], redrawn["practice"])
+    shown = gap["low"] > 0 if gap["low"] is not None else gap["value"] > 0
+    return {**found, "measure": measure, "higherIsBetter": higher, "model": model, "practice": practice, "gap": gap,
+            "shown": bool(shown), "level": evaluate.LEVEL}
+
+
+def practice_evidence(found):
+    evidence = {"measure": found["measure"], "higherIsBetter": found["higherIsBetter"], "model": found["model"],
+                "currentPractice": found["practice"], "rows": found["rows"], "testRows": found["testRows"],
+                "gap": found["gap"], "level": found["level"]}
+    if found.get("counts"):
+        evidence.update(costs=found["costs"], threshold=found["threshold"], modelCounts=found["counts"]["model"],
+                        practiceCounts=found["counts"]["practice"])
+    return evidence
+
+
 def train(job, token, catalogs, log):
     plan, limits = job["plan"]["document"], job["limits"]
     findings = Findings(job["runId"])
@@ -188,7 +294,8 @@ def train(job, token, catalogs, log):
     log(f"Reading {'.'.join(job['source']['namespace'])}.{job['source']['table']}")
     columns = list(dict.fromkeys([plan["target"], *plan["features"]["include"], *(plan.get("keys") or []),
                                   *([plan["split"]["column"]] if plan["split"].get("column") else []),
-                                  *([plan["predictionTime"]] if plan.get("predictionTime") else [])]))
+                                  *([plan["predictionTime"]] if plan.get("predictionTime") else []),
+                                  *([plan["currentPractice"]["column"]] if plan.get("currentPractice") else [])]))
     source = read(catalogs(job["source"]["database"]), job, token, limits["maxRows"])
     missing = [c for c in columns if c not in source.data.column_names]
     if missing:
@@ -213,9 +320,21 @@ def train(job, token, catalogs, log):
     if table.num_rows < 2 * FOLDS + 10:
         raise TrainError(f"Only {table.num_rows} rows have a target: too few to train and test a model.",
                          "too_few_rows")
-    train_rows, test_rows, split_info, time_order = split(table, y, plan, problem, rng)
+    train_rows, test_rows, split_info, time_order, test_time_order = split(table, y, plan, problem, rng)
     if not test_rows.size or not train_rows.size:
         raise TrainError("The split left no rows on one side. Choose another split.", "invalid_plan")
+    # How the test rows depend on each other, for the redraws: their order in time, or the group of each.
+    test_order = test_groups = None
+    if test_time_order is not None:
+        position = {row: i for i, row in enumerate(test_rows)}
+        test_order = np.array([position[row] for row in test_time_order])
+    if split_info["kind"] == "group":
+        test_groups = np.array([str(v) for v in table.column(plan["split"]["column"]).take(
+            pa.array(test_rows)).to_pylist()], dtype=object)
+    today = have_today = None
+    if plan.get("currentPractice"):
+        today = practice_values(table, plan, problem, classes)[test_rows]
+        have_today = practice_rows(today, problem, plan)
     split_code = {"time": "TIME_SPLIT_CHOSEN", "group": "GROUP_SPLIT_CHOSEN", "random": "RANDOM_SPLIT_CHOSEN"}
     findings.add(split_code[split_info["kind"]], column=split_info.get("column"), evidence={
         **split_info, "trainRows": int(train_rows.size), "testRows": int(test_rows.size),
@@ -226,7 +345,9 @@ def train(job, token, catalogs, log):
     excluded = plan["features"].get("exclude") or []
     if excluded:
         findings.add("COLUMN_LEFT_OUT", evidence={"columns": [{"column": e["column"], "because": e.get("finding") or
-                                                               e.get("code") or e.get("reason")} for e in excluded]})
+                                                               e.get("code") or e.get("reason"),
+                                                               "code": e.get("code"), "reason": e.get("reason")}
+                                                              for e in excluded]})
     train_table, test_table = table.take(pa.array(train_rows)), table.take(pa.array(test_rows))
     preprocessing = Preprocessing.fit(train_table, features)
     X_train, X_test = preprocessing.transform(train_table), preprocessing.transform(test_table)
@@ -253,9 +374,14 @@ def train(job, token, catalogs, log):
     if cv["xgboost"].get("stoppedByBudget"):
         findings.add("SEARCH_BUDGET_REACHED", evidence={"minutes": minutes, "trials": cv["xgboost"]["trials"]},
                      suggestion={"action": "longer_search"})
+    scored = [c for c in models.CANDIDATES if cv[c]["mean"] is not None]
+    behind = {c: abs(cv[best]["mean"] - cv[c]["mean"]) for c in scored}
     findings.add("MODEL_CHOSEN", evidence={
-        "chosen": chosen, "best": best, "metric": metric, "tolerance": tolerance,
-        "cv": {c: {"mean": cv[c]["mean"], "std": cv[c]["std"]} for c in models.CANDIDATES},
+        "chosen": chosen, "best": best, "metric": metric, "higherIsBetter": evaluate.HIGHER[metric],
+        "tolerance": tolerance, "cv": {c: {"mean": cv[c]["mean"], "std": cv[c]["std"]} for c in models.CANDIDATES},
+        # Which candidates the rule counts as about as good as the best one, so nobody has to work it out.
+        "within": [c for c in scored if behind[c] <= tolerance + 1e-12],
+        "outside": [c for c in scored if behind[c] > tolerance + 1e-12],
         "rule": "the simplest candidate within one standard deviation of the best one's cross-validated score"})
 
     # Every candidate once on the test part; the chosen one also on its own training rows (overfitting).
@@ -269,7 +395,31 @@ def train(job, token, catalogs, log):
     test = test_scores[chosen][metric]
     baseline_test = test_scores["baseline"][metric]
     model_skill = evaluate.skill(metric, test, baseline_test)
-    decided = evaluate.verdict(metric, chosen, test, baseline_test)
+    threshold = threshold_cost = None
+    if kind == "binary":
+        costs = plan.get("costs") or {"falsePositive": 1, "falseNegative": 1}
+        oof = cv[chosen]["oof"]
+        have = ~np.isnan(oof[:, 1]) if oof is not None else np.zeros(0, bool)
+        if have.sum() >= 20:
+            threshold, threshold_cost = evaluate.best_threshold(ys[have], oof[have, 1], costs["falsePositive"],
+                                                                costs["falseNegative"])
+        else:
+            threshold = 0.5
+
+    # How sure the figures are: the test rows redrawn, the chosen model and the baseline scored on the same redraws.
+    log("Redrawing the test part to see how sure the figures are")
+    redrawn = evaluate.redraw(
+        lambda name, index: evaluate.score(metric, y_test[index], predictions[name][index]), (chosen, "baseline"),
+        evaluate.resamples(len(y_test), split_info["kind"], SEED, test_order, test_groups))
+    sure = evaluate.interval(redrawn[chosen])
+    gap = None
+    if test is not None and baseline_test is not None:
+        gap = evaluate.lead(evaluate.HIGHER[metric], test, baseline_test, redrawn[chosen], redrawn["baseline"])
+    practice = None
+    if today is not None:
+        practice = compare_practice(plan, kind, metric, y_test, predictions[chosen], today, have_today, threshold,
+                                    split_info["kind"], test_order, test_groups)
+    decided = evaluate.verdict(metric, chosen, test, baseline_test, gap, practice)
     in_sample = evaluate.score(metric, y_train, models.predict(chosen, fitted[chosen], X_train, problem, classes,
                                                                booster))
     cv_skill = evaluate.skill(metric, cv[chosen]["mean"], cv["baseline"]["mean"]) if cv[chosen]["mean"] is not None \
@@ -293,30 +443,27 @@ def train(job, token, catalogs, log):
                        for c in models.CANDIDATES],
         "choice": {"chosen": chosen, "best": best, "tolerance": tolerance, "rule": "simplest within one standard "
                    "deviation of the best cross-validated score"},
-        "verdict": decided, "test": {"metric": metric, "value": test, "baseline": baseline_test, "skill": model_skill,
-                                     "all": test_scores[chosen]},
+        "verdict": decided,
+        "test": {"metric": metric, "value": test, "baseline": baseline_test, "skill": model_skill,
+                 "all": test_scores[chosen], "rows": len(y_test), "interval": sure, "lead": gap,
+                 # How the ranges were made: the share of redraws they hold, how many, and what was redrawn.
+                 "sure": {"level": evaluate.LEVEL, "redraws": evaluate.RESAMPLES,
+                          "units": evaluate.UNITS[split_info["kind"]]}},
+        "currentPractice": practice,
         "importance": [{"column": c, "share": s} for c, s in importance.items()],
     }
-    evaluation_findings(findings, report, decided, metric, test, baseline_test, model_skill, importance, kind)
-    threshold = None
+    evaluation_findings(findings, report, decided, metric, chosen, importance, practice)
     if kind == "binary":
         probability = predictions[chosen][:, 1]
         report["calibration"] = evaluate.calibration(y_test, probability)
         if report["calibration"]["error"] > evaluate.POOR_CALIBRATION and len(y_test) >= 200:
             findings.add("POORLY_CALIBRATED", evidence={"error": report["calibration"]["error"]},
                          suggestion={"action": "read_as_ranking"})
-        costs = plan.get("costs") or {"falsePositive": 1, "falseNegative": 1}
-        oof = cv[chosen]["oof"]
-        have = ~np.isnan(oof[:, 1]) if oof is not None else np.zeros(0, bool)
-        if have.sum() >= 20:
-            threshold, cost = evaluate.best_threshold(ys[have], oof[have, 1], costs["falsePositive"],
-                                                      costs["falseNegative"])
-        else:
-            threshold, cost = 0.5, None
         report["threshold"] = {"suggested": threshold, "costs": costs, "curve": evaluate.threshold_curve(
             y_test, probability), "atSuggested": evaluate.confusion(y_test, probability, threshold)}
         findings.add("THRESHOLD_SUGGESTED", evidence={"threshold": threshold, "costs": costs,
-                                                      "costPerRow": cost, **report["threshold"]["atSuggested"]})
+                                                      "costPerRow": threshold_cost,
+                                                      **report["threshold"]["atSuggested"]})
         test_scores[chosen].update(evaluate.scores(kind, y_test, predictions[chosen], threshold))
         report["test"]["atThreshold"] = {m: test_scores[chosen][m] for m in ("accuracy", "f1", "recall", "precision")}
     segments(report, findings, test_table, y_test, predictions[chosen], metric, test, kind, importance, preprocessing)
@@ -324,10 +471,20 @@ def train(job, token, catalogs, log):
                                              problem, classes, metric, findings, tolerance, rng)
     report["inspection"] = inspection_section(
         test_table, y_test, predictions, chosen, kind, classes, plan, split_info, cv[chosen].get("oof"), ys)
+    # What this run really checked for: "no overfitting" is a fact only when the check could have found it.
     results = findings.find("TEST_RESULTS")
-    checked = TRAINING_CHECKS + (("POORLY_CALIBRATED",) if kind == "binary" else ())
+    checked = []
+    if decided == "usable":  # one verdict rules out the others; a model that is not usable is not "not weak"
+        checked += ["TOO_GOOD_TO_BE_TRUE", "WEAK_MODEL", "NOT_BETTER_THAN_BASELINE"]
+        checked += ["NOT_BETTER_THAN_CURRENT_PRACTICE"] if practice else []
+    if chosen != "baseline":
+        checked += ["OVERFIT"] if cv_skill is not None and train_skill is not None else []
+        checked += ["ONE_FEATURE_DOMINATES"] if len(importance) > 1 else []
+        checked += ["WEAK_SEGMENT"] if report["segments"] else []
+        checked += ["MORE_ROWS_WOULD_HELP"] if len(report["learningCurve"]) >= 3 else []
+        checked += ["POORLY_CALIBRATED"] if kind == "binary" and len(y_test) >= 200 else []
     results["evidence"]["clear"] = findings.clear(checked)
-    report["findings"] = findings.items
+    report["findings"] = findings.read()
 
     # The model file and the tables.
     model_id = job["modelId"]
@@ -353,13 +510,17 @@ def train(job, token, catalogs, log):
                "sampled": source.sampled, "train_rows": int(train_rows.size), "test_rows": int(test_rows.size),
                "split": split_info["kind"], "metric": metric, "chosen": chosen, "test_score": test,
                "baseline_score": baseline_test, "skill": model_skill, "verdict": decided,
+               "test_low": (sure or {}).get("low"), "test_high": (sure or {}).get("high"),
+               "current_practice_score": practice["practice"] if practice else None,
                "approved_by": job.get("approvedBy", ""), "triggered_by": job.get("triggeredBy", ""),
                "started_at": at(started), "finished_at": at(finished), "plan": json.dumps(plan),
                "extension_version": job["extensionVersion"]}
     metric_rows = [{"run_id": job["runId"], "model_id": model_id, "candidate": c, "part": "cv", "metric": metric,
                     "value": cv[c]["mean"], "std": cv[c]["std"]} for c in models.CANDIDATES]
     metric_rows += [{"run_id": job["runId"], "model_id": model_id, "candidate": c, "part": "test", "metric": m,
-                     "value": v, "std": None} for c in models.CANDIDATES for m, v in test_scores[c].items()]
+                     "value": v, "std": None,
+                     **({"low": sure["low"], "high": sure["high"]} if sure and c == chosen and m == metric else {})}
+                    for c in models.CANDIDATES for m, v in test_scores[c].items()]
     metric_rows.append({"run_id": job["runId"], "model_id": model_id, "candidate": chosen, "part": "train",
                         "metric": metric, "value": in_sample, "std": None})
     importance_rows = [{"run_id": job["runId"], "model_id": model_id, "column_name": c, "importance": s,
@@ -373,9 +534,10 @@ def train(job, token, catalogs, log):
                                 findings=findings.items, importance=importance_rows, model_row=model_row)
     log(f"Done: {chosen} chosen, verdict {decided}, test {metric} {test}")
     return {"summary": {"verdict": decided, "chosen": chosen, "metric": metric, "test": test,
+                        "testLow": (sure or {}).get("low"), "testHigh": (sure or {}).get("high"),
                         "baseline": baseline_test, "skill": model_skill, "rows": table.num_rows,
                         "sampled": source.sampled, "model": model_id},
-            "report": report, "findings": findings.items,
+            "report": report, "findings": findings.read(),
             "model": {"id": model_id, "candidate": chosen, "format": models.FORMAT, "threshold": threshold,
                       "verdict": decided, "sizeBytes": len(file), "problem": problem, "classes": classes,
                       "positiveClass": positive, "columns": features},
@@ -404,14 +566,13 @@ def data_section(source, profiled, plan, table, features, train_rows, test_rows,
             "testRows": int(test_rows.size), "split": split_info}
 
 
-# What every training run checks for; TEST_RESULTS lists those it did not find under `clear`.
-TRAINING_CHECKS = ("OVERFIT", "TOO_GOOD_TO_BE_TRUE", "WEAK_MODEL", "NOT_BETTER_THAN_BASELINE", "ONE_FEATURE_DOMINATES",
-                   "WEAK_SEGMENT", "MORE_ROWS_WOULD_HELP")
-
-
-def evaluation_findings(findings, report, decided, metric, test, baseline_test, model_skill, importance, kind):
-    evidence = {"metric": metric, "test": test, "baseline": baseline_test, "skill": model_skill}
-    findings.add("TEST_RESULTS", evidence={**evidence, "all": report["test"]["all"],
+def evaluation_findings(findings, report, decided, metric, chosen, importance, practice):
+    """The test figures with their ranges, the finding that carries the verdict, and the comparison with today."""
+    test = report["test"]
+    evidence = {"metric": metric, "higherIsBetter": evaluate.HIGHER[metric], "chosen": chosen, "test": test["value"],
+                "baseline": test["baseline"], "skill": test["skill"], "testRows": test["rows"],
+                "interval": test["interval"], "lead": test["lead"], "level": evaluate.LEVEL}
+    findings.add("TEST_RESULTS", evidence={**evidence, "all": test["all"],
                                            "candidates": {c["candidate"]: c["test"][metric]
                                                           for c in report["candidates"]}})
     if decided == "not_better_than_baseline":
@@ -419,10 +580,14 @@ def evaluation_findings(findings, report, decided, metric, test, baseline_test, 
     elif decided == "suspicious":
         findings.add("TOO_GOOD_TO_BE_TRUE", evidence=evidence, suggestion={"action": "check_leakage"})
     elif decided == "weak":
-        findings.add("WEAK_MODEL", evidence={**evidence, "weakBelow": evaluate.WEAK_SKILL},
+        findings.add("WEAK_MODEL", evidence={**evidence, "weakBelow": evaluate.weak_below(metric)},
                      suggestion={"action": "more_signal"})
-    else:
+    else:  # usable, or better than guessing but not than what is done today
         findings.add("BEATS_BASELINE", evidence=evidence)
+    if practice:
+        findings.add("BEATS_CURRENT_PRACTICE" if practice["shown"] else "NOT_BETTER_THAN_CURRENT_PRACTICE",
+                     column=practice["column"], evidence=practice_evidence(practice),
+                     suggestion=None if practice["shown"] else {"action": "keep_current_practice"})
     if importance and len(importance) > 1:
         column, share = next(iter(importance.items()))
         if share >= ONE_FEATURE:
@@ -536,8 +701,6 @@ def inspection_section(test_table, y_test, predictions, chosen, kind, classes, p
         else:
             q10, q50, q90 = 0.0, 0.0, 0.0
         if is_time:
-            from runner.columns import as_float
-
             moments = as_float(test_table.column(split_info["column"]))
             moments = np.where(np.isnan(moments), -np.inf, moments)
             order = np.argsort(moments, kind="stable")
@@ -583,8 +746,6 @@ def inspection_section(test_table, y_test, predictions, chosen, kind, classes, p
             })
         time_series = []
         if is_time and n > 0:
-            from runner.columns import as_float
-
             moments = as_float(test_table.column(split_info["column"]))
             moments = np.where(np.isnan(moments), -np.inf, moments)
             order = np.argsort(moments, kind="stable")

@@ -39,6 +39,9 @@ def plan_from(profile, table="customers", **changes):
     ({"candidates": ["xgboost"]}, "candidates"),
     ({"search": {"minutes": 999}}, "search.minutes"),
     ({"costs": {"falsePositive": -1, "falseNegative": 1}}, "costs.falsePositive"),
+    ({"currentPractice": "tenure_months"}, "currentPractice"),
+    ({"currentPractice": {"column": "churned"}}, "currentPractice"),
+    ({"currentPractice": {"column": "drop table"}}, "currentPractice.column"),
     ({"code": "import os"}, "code"),
 ])
 def test_plans_are_checked_against_an_allowlist(stack, change, field):
@@ -66,6 +69,13 @@ def test_validation_reads_the_profiles_findings(stack):
     missing = stack.call("POST", "/plans/validate", json={"document": {**document, "target": "nope"},
                                                           "profile": run["id"]}).json()
     assert not missing["valid"] and missing["problems"][0]["field"] == "target"
+    # What is done today is a column with the target's own answers; a number is not, for a yes/no target.
+    today = stack.call("POST", "/plans/validate", json={
+        "document": {**document, "currentPractice": {"column": "monthly_fee"}}, "profile": run["id"]}).json()
+    assert not today["valid"] and today["problems"][0]["field"] == "currentPractice.column"
+    kept = stack.call("POST", "/plans/validate", json={
+        "document": {**document, "currentPractice": {"column": "plan"}}, "profile": run["id"]}).json()
+    assert kept["valid"] and kept["plan"]["currentPractice"] == {"column": "plan"}
 
 
 def test_create_version_train_and_read_the_model(stack):

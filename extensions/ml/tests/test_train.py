@@ -24,8 +24,13 @@ def test_every_trap_gets_its_verdict(trap):
     assert expected in codes
     split = {"time": "TIME_SPLIT_CHOSEN", "group": "GROUP_SPLIT_CHOSEN", "random": "RANDOM_SPLIT_CHOSEN"}[trap.split]
     assert split in codes
+    # What the run checked for and did not find. A verdict rules out the others, so a model that is not usable
+    # never counts as "not weak" or "better than guessing".
     clear = next(f for f in result["findings"] if f["code"] == "TEST_RESULTS")["evidence"]["clear"]
-    assert clear and not set(clear) & set(codes)
+    assert not set(clear) & set(codes)
+    verdicts = {"WEAK_MODEL", "NOT_BETTER_THAN_BASELINE", "TOO_GOOD_TO_BE_TRUE"}
+    assert verdicts <= set(clear) if trap.verdict == "usable" else not verdicts & set(clear)
+    assert all(f["reading"] for f in result["findings"]), [f["code"] for f in result["findings"] if not f["reading"]]
 
 
 def test_a_leaking_column_makes_the_model_suspicious():
@@ -64,6 +69,8 @@ def test_the_tables_and_the_report():
     assert run["source_table"] == f"{NAMESPACE}.churn_leak" and json.loads(run["plan"])["target"] == "churned"
     assert rows["findings"].num_rows == len(result["findings"])
     assert {"cv", "test", "train"} == set(rows["metrics"].column("part").to_pylist())
+    assert run["test_low"] <= run["test_score"] <= run["test_high"] and run["current_practice_score"] is None
+    assert all(rows["findings"].column("reading").to_pylist())
     table = catalog.load_table((lakehouse.NAMESPACE, "runs"))
     assert table.properties["iceberg-data-platform.producer"] == "ml"
     report = result["report"]

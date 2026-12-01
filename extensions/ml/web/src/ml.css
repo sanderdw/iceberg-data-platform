@@ -22,6 +22,7 @@ ul.plain code { margin-right: 4px; }
 .finding.severity-medium { border-left-color: var(--warn); }
 .finding.severity-low, .finding.severity-info { border-left-color: var(--border-visible); }
 .finding.compact p { display: none; }
+.finding.compact p.reading { display: block; }
 .finding > p { margin: 0; font-size: .85rem; line-height: 1.5; color: var(--text-secondary); }
 .evidence { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 0; padding: 0; font-size: .8rem; }
 .evidence div { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 6px; min-width: 0; }
@@ -156,7 +157,7 @@ button.cite-chip.cite-toggle { background: transparent; border-style: dashed; co
 /* Verdicts */
 .verdict { font: 500 1.1rem var(--mono); text-transform: uppercase; letter-spacing: .04em; }
 .verdict-usable { color: var(--success); }
-.verdict-weak, .verdict-not_better_than_baseline { color: var(--warn); }
+.verdict-weak, .verdict-not_better_than_baseline, .verdict-not_better_than_current_practice { color: var(--warn); }
 .verdict-suspicious { color: var(--fail); }
 tr.chosen td { color: var(--text-display); }
 tr.chosen .chip { margin-left: 8px; }

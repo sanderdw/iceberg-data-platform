@@ -23,6 +23,12 @@
   meaning in `ml/glossary.py`; `tests/test_glossary.py` keeps both lists the same). The agent cites them as
   `[F-…]`; the Teaching capability checks every answer (`ml/agent/checks.py`). Generative components take ids and
   load their numbers from the API.
+- **The LLM never draws a conclusion from numbers either.** Every finding carries a `reading`
+  (`runner/readings.py`): what was found, which way it points and what follows. A new finding code needs a
+  reading, with every figure taken from its evidence; `tests/test_verdict.py` and `tests/test_profile.py` check
+  that saying it word for word passes the narration check. `clear` lists a check only when it ran.
+- A figure from the test part comes with its range (`evaluate.resamples`), and a lead counts only when its
+  whole range is above 0. A new comparison is made on redraws too, never on the point values alone.
 - The LLM sees statistics and at most `ML_LLM_EXAMPLES` example values per column, never rows, and no values of
   identifiers, e-mail addresses or free text (`runner/profile.py`, `ml/agent/capability.py`).
 - **Model files never run code.** They are JSON (`runner/models.py`, DECISIONS.md spike 1). No pickle, joblib or

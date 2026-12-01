@@ -21,7 +21,7 @@ services:
   # The only service with the LLM settings (llm.env), the Bridge credentials and a route to the platform.
   ml-gateway:
     build: .
-    image: iceberg-ml:0.1.0
+    image: iceberg-ml:0.0.1
     <<: *hardened
     labels:
       io.iceberg-platform.extension: ml
@@ -71,7 +71,7 @@ services:
   # The only container with the Docker socket. It launches the pinned runner image, with fixed isolation: a
   # private internal network holding only the platform's catalog and storage, and nothing else.
   ml-launcher:
-    image: iceberg-ml:0.1.0
+    image: iceberg-ml:0.0.1
     <<: *hardened
     command: ["/app/.venv/bin/uvicorn", "launcher.app:create_app", "--factory", "--host", "0.0.0.0", "--port", "3019", "--no-access-log"]
     user: "0:0"
@@ -79,7 +79,7 @@ services:
       io.iceberg-platform.extension: ml
     environment:
       LAUNCHER_TOKEN: ${LAUNCHER_TOKEN:?Run uv run python -m scripts.setup first}
-      RUNNER_IMAGE: ${RUNNER_IMAGE:-iceberg-ml-runner:0.1.0}
+      RUNNER_IMAGE: ${RUNNER_IMAGE:-iceberg-ml-runner:0.0.1}
       ARTIFACTS_DIR: /artifacts
       BRIDGE_EXTENSION_ID: ml
       RUN_MEMORY: ${RUN_MEMORY:-4g}
@@ -98,7 +98,7 @@ services:
   # internet, no credentials beyond the key that identifies it to the agent listener.
   ml-runtime:
     build: runtime
-    image: iceberg-ml-runtime:0.1.0
+    image: iceberg-ml-runtime:0.0.1
     <<: *hardened
     labels:
       io.iceberg-platform.extension: ml
@@ -117,7 +117,7 @@ services:
 
   # The isolated image every run uses: built or pulled with --profile images, never started here.
   runner-image:
-    image: iceberg-ml-runner:0.1.0
+    image: iceberg-ml-runner:0.0.1
     build:
       context: .
       dockerfile: runner/Dockerfile

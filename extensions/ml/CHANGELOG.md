@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.1.0
+## 0.0.1 - 2026-12-01
 
 The first release: classification and regression on one table or view, for analysts who are new to machine
 learning. Needs the platform 1.0.0 or later (Bridge contract `>=1.0,<2`).
@@ -16,13 +16,21 @@ learning. Needs the platform 1.0.0 or later (Bridge contract `>=1.0,<2`).
   predictors, identifiers, free text, mostly empty and constant columns, rare targets, duplicates, repeated
   entities, time columns, columns known only afterwards, few rows, sampling, and an unusable target. A drafted
   plan leaves out what would leak or cannot help.
+- **Findings say what they mean.** Every finding has a `reading`: what the code found in your table, which way
+  it points and what follows, written by code from the evidence. The agent rephrases it and may not add a
+  direction, a comparison or a consequence. The finding cards, the API, the MCP tools and `ml.findings` show it.
 - **Training.** A baseline, a linear model and XGBoost with cross-validation and a random search; a split in
   time, by entity or stratified; preprocessing fitted on the training part only; the test part used once. The
-  simplest candidate within one standard deviation of the best is chosen. Verdicts *usable*, *weak*, *not
-  better than the baseline* and *suspicious*. Calibration, a cut-off from your costs, results per group and a
-  learning curve.
-- **Results in your lakehouse.** `ml.runs`, `ml.metrics`, `ml.findings`, `ml.feature_importance` and
-  `ml.models`, and the semantic model `ml_results`. Model files are JSON, never pickle.
+  simplest candidate within one standard deviation of the best is chosen. Calibration, a cut-off from your
+  costs, results per group and a learning curve.
+- **An honest verdict.** *Usable*, *weak*, *not better than guessing*, *not better than what you do today* or
+  *suspicious*. The report gives the range the test score would land in with other test rows, and a lead over
+  always guessing that can be chance does not count. A plan can name the column that holds today's estimate or
+  decision (`currentPractice`), and the model is compared with it on the same test rows. With ROC AUC, a model
+  is usable from an AUC of 0.7. A check is listed as clear only when it ran.
+- **Results in your lakehouse.** `ml.runs` (with the range of the test score), `ml.metrics`, `ml.findings`,
+  `ml.feature_importance` and `ml.models`, and the semantic model `ml_results`. Model files are JSON, never
+  pickle.
 - **Scoring.** Predictions with their probability and the three strongest reasons per row, in a new table with
   Produced-by and lineage. A model that is not usable scores only when you accept its verdict, and then
   carries a quality warning.
@@ -34,8 +42,9 @@ learning. Needs the platform 1.0.0 or later (Bridge contract `>=1.0,<2`).
 
 ### Agent evaluation
 
-The release run (`scripts.agent_eval --release`) on 2026-11-29: the 30 cases 3 times each, with Claude Sonnet 5.5
-as the teacher and the judge. No conversation errored.
+34 cases on 18 trap tables (`evals/cases.yaml`). The last full run (`scripts.agent_eval --release`, 2026-11-29)
+measured the first 30 cases 3 times each, with Claude Sonnet 5.5 as the agent and the judge, before findings
+had readings, ranges and the comparison with what you do today. No conversation errored.
 
 | Layer | Pass rate |
 | --- | --- |
@@ -45,7 +54,10 @@ as the teacher and the judge. No conversation errored.
 | Judge | 53.3% |
 
 The judge caught 100% of the wrong paragraphs of the judge set and passed 89% of the right ones, so the run
-counts. 5 of the 30 cases passed every layer in all three runs. Most narration failures are `terms_explained`
-(46 of 90 conversations): a term used before its card or explanation. Most judge failures are `follows` (23),
+counts. 5 of the 30 cases passed every layer in all three runs. Most narration failures were `terms_explained`
+(46 of 90 conversations): a term used before its card or explanation. Most judge failures were `follows` (23),
 a sentence that does not follow from the findings it cites. In the chat, an answer with a figure that no
 cited finding holds is sent back once (46 times in this run) before the person sees it.
+
+The four cases about what you do today ran once on 2026-12-01 with Gemini 4 Neon as the agent and no judge: all
+four passed the findings, plan and narration layers, without a retry.

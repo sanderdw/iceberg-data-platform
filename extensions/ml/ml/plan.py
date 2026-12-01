@@ -21,7 +21,9 @@ METRICS = {"classification": ("roc_auc", "pr_auc", "log_loss", "accuracy", "f1",
            "regression": ("mae", "rmse", "r2")}
 TOPICS = ("target", "row", "prediction_time", "costs", "current_practice")
 KEYS = {"problem", "source", "row", "target", "targetRule", "positiveClass", "predictionTime", "features", "keys",
-        "split", "candidates", "search", "metric", "costs"}
+        "split", "candidates", "search", "metric", "costs", "currentPractice"}
+# The kinds of column that can hold today's answer, per problem: a number, or the target's own answers.
+PRACTICE_KINDS = {"regression": ("number", "integer"), "classification": ("boolean", "string", "integer")}
 # Codes of data findings that mean "do not learn from this column".
 BLOCKING = {"IDENTIFIER", "LEAKAGE_SUSPECT", "KNOWN_AFTER_PREDICTION_TIME", "FREE_TEXT", "CONSTANT_COLUMN",
             "TARGET_UNUSABLE"}
@@ -142,8 +144,18 @@ def check(document, max_minutes):
                                                                                        "falseNegative"}:
             bad("costs", "{\"falsePositive\": number, \"falseNegative\": number}, how much each mistake costs.")
         plan["costs"] = {k: number(costs[k], f"costs.{k}", 0.001, 1e6) for k in ("falsePositive", "falseNegative")}
+    if document.get("currentPractice") is not None:
+        practice = document["currentPractice"]
+        if not isinstance(practice, dict) or set(practice) != {"column"}:
+            bad("currentPractice", "{\"column\": name}: the column that holds what is decided or estimated today, "
+                                   "to compare the model with.")
+        plan["currentPractice"] = {"column": name(practice["column"], "currentPractice.column")}
+        if plan["currentPractice"]["column"] == plan["target"]:
+            bad("currentPractice", "the target itself cannot be what is done today: name the column with today's "
+                                   "answer.")
     used = {plan["target"], *include, *plan["keys"], *([plan["split"].get("column")] if plan["split"].get("column")
-                                                       else [])}
+                                                       else []),
+            *([plan["currentPractice"]["column"]] if plan.get("currentPractice") else [])}
     if len(used) > 1000:
         bad("features", "at most 1000 columns.")
     return plan
@@ -157,10 +169,17 @@ def against_profile(plan, profile):
     columns = {c["name"]: c for c in profile["columns"]}
     for field, names in (("target", [plan["target"]]), ("features.include", plan["features"]["include"]),
                          ("keys", plan["keys"]), ("split.column", [plan["split"].get("column")]),
-                         ("predictionTime", [plan.get("predictionTime")])):
+                         ("predictionTime", [plan.get("predictionTime")]),
+                         ("currentPractice.column", [(plan.get("currentPractice") or {}).get("column")])):
         for column in names:
             if column and column not in columns:
                 problems.append({"field": field, "message": f"The table has no column {column}."})
+    practice = columns.get((plan.get("currentPractice") or {}).get("column"))
+    if practice and practice["kind"] not in PRACTICE_KINDS[plan["problem"]]:
+        wanted = "a number: today's estimate of the target" if plan["problem"] == "regression" else \
+            "the same answers as the target"
+        problems.append({"field": "currentPractice.column", "message":
+                         f"{practice['name']} is a {practice['kind']} column. What is done today needs {wanted}."})
     findings = profile.get("findings") or []
     for finding in findings:
         column = finding.get("column")

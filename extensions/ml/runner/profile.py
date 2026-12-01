@@ -257,7 +257,7 @@ def profile(source, findings: Findings, *, target=None, prediction_time=None, ex
     checked = TABLE_CHECKS + (TARGET_CHECKS if target and (result["target"] or {}).get("problem") else ()) + \
         (("KNOWN_AFTER_PREDICTION_TIME",) if target and prediction_time else ())
     summary["evidence"]["clear"] = findings.clear(checked)
-    result["findings"] = findings.items
+    result["findings"] = findings.read()
     return result
 
 

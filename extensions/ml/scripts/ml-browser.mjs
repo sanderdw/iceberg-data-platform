@@ -41,7 +41,7 @@ try {
   await page.fill("#username", process.env.ML_USER ?? "demo-writer");
   await page.fill("#password", process.env.ML_PASSWORD ?? "");
   await page.click("#kc-login");
-  await page.getByRole("heading", { name: /Ask the teacher/ }).waitFor({ timeout: 30000 });
+  await page.getByRole("heading", { name: /Build a model/ }).waitFor({ timeout: 30000 });
   check(true, "signed in to the chat");
   // A rerun starts clean: the plan this check made last time goes first.
   const headers = { "X-Iceberg-Ml": "1" };

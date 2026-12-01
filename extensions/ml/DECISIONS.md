@@ -150,3 +150,34 @@ mostly on `terms_explained` (46 of 90 conversations) and the judge mostly on `fo
 - **The installer and `LLM_MODEL`.** Setting `LLM_MODEL` alone used to add Conversational BI. With Machine
   Learning it is also the chat's LLM, so it implies Conversational BI only when `ICEBERG_EXTENSIONS` is
   not set.
+
+## An honest verdict (2026-12-01)
+
+A review asked what a person who is new to machine learning would misread without anyone noticing. Three
+answers were built. None of them needs an LLM, so they are tested in `tests/test_verdict.py`; the agent evaluation
+has not been run again, so their effect on the narration and judge pass rates is not measured yet.
+
+- **Readings.** The release run failed `follows` in 23 of 90 conversations, mostly real mistakes such as saying
+  that all three candidates were within the tolerance when one was not. The cause is that a finding held numbers
+  and the LLM drew the conclusion. Now `runner/readings.py` writes the conclusion from fixed sentences per code,
+  and `MODEL_CHOSEN` lists the candidates `within` and `outside` the tolerance. The teacher's instructions and the
+  judge's question changed from "does it follow from the evidence" to "does it say the reading and nothing
+  more". The narration check accepts the figures of a cited finding's reading.
+- **`clear` lists only checks that ran.** A model that was not better than the baseline was listed as "not weak"
+  and "no overfitting", and a run without a learning curve as "more rows would not help". The verdict codes are
+  now clear only for a usable model, and each other check only when it could have found something.
+- **Ranges by redrawing the test rows.** 200 redraws, the 95% range, a fixed seed. Rows of a time split are
+  drawn as runs of n^(1/3) neighbours and rows of a group split as whole groups, because drawing them one by one
+  makes every figure look surer than it is. A model is better than the baseline only when the low end of its
+  lead is above 0. On `weak_signal` (800 test rows, AUC 0.54) the range is 0.50 to 0.58.
+- **Usable with ROC AUC starts at 0.7.** Skill 0.15 on ROC AUC is an AUC of 0.575, because guessing already
+  scores 0.5. Below 0.7 an AUC is commonly read as poor discrimination (Hosmer and Lemeshow), so the bar for ROC
+  AUC is a skill of 0.4. `repeated_entity` (AUC 0.64) and `time_order` (0.62) came out weak; their signal was
+  made stronger, because those traps are about the split, not about a weak model.
+- **Current practice is a column.** The interview asked how it is decided today, and nothing used the answer.
+  A plan names the column (`currentPractice`); the code never guesses it. A number is compared by the plan's
+  metric. A yes or no is compared by the cost of its mistakes at the model's cut-off, with the plan's costs,
+  because today's column is a decision and not a probability. The comparison needs a value in at least half of
+  the test rows and in 30 of them; with fewer the run fails before it trains.
+- **Not changed.** The rule that chooses a candidate still uses the spread of the best one's fold scores, not
+  the difference per fold. The cut-off slider still reads the test part.

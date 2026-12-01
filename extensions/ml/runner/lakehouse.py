@@ -37,15 +37,17 @@ RUNS = pa.schema([
     ("metric", pa.string()), ("chosen", pa.string()), ("test_score", pa.float64()), ("baseline_score", pa.float64()),
     ("skill", pa.float64()), ("verdict", pa.string()), ("approved_by", pa.string()), ("triggered_by", pa.string()),
     ("started_at", UTC_TS), ("finished_at", UTC_TS), ("plan", pa.string()), ("extension_version", pa.string()),
+    ("test_low", pa.float64()), ("test_high", pa.float64()), ("current_practice_score", pa.float64()),
 ])
 METRICS = pa.schema([
     ("run_id", pa.string()), ("model_id", pa.string()), ("candidate", pa.string()), ("part", pa.string()),
     ("metric", pa.string()), ("value", pa.float64()), ("std", pa.float64()), ("finished_at", UTC_TS),
+    ("low", pa.float64()), ("high", pa.float64()),
 ])
 FINDINGS = pa.schema([
     ("run_id", pa.string()), ("finding_id", pa.string()), ("stage", pa.string()), ("code", pa.string()),
     ("severity", pa.string()), ("column_name", pa.string()), ("evidence", pa.string()), ("suggestion", pa.string()),
-    ("finished_at", UTC_TS),
+    ("finished_at", UTC_TS), ("reading", pa.string()),
 ])
 IMPORTANCE = pa.schema([
     ("run_id", pa.string()), ("model_id", pa.string()), ("column_name", pa.string()), ("importance", pa.float64()),
@@ -58,11 +60,13 @@ MODELS = pa.schema([
     ("created_at", UTC_TS),
 ])
 COMMENTS = {
-    "runs": "Training runs of the Machine Learning extension: one row per run, with its verdict.",
+    "runs": "Training runs of the Machine Learning extension: one row per run, with its verdict. test_low and "
+            "test_high are the range the test score would likely land in with other test rows of the same kind.",
     "metrics": "Model metrics of the Machine Learning extension: per run, candidate (baseline, linear, xgboost) and "
-               "data part (cv: cross-validation on the training part, train, test: the held-out part, used once).",
-    "findings": "What the Machine Learning extension's code found in a run: a stable code, a severity and the "
-                "evidence as JSON.",
+               "data part (cv: cross-validation on the training part, train, test: the held-out part, used once). "
+               "low and high are the likely range of the chosen model's test score.",
+    "findings": "What the Machine Learning extension's code found in a run: a stable code, a severity, the "
+                "evidence as JSON and its reading in plain words.",
     "feature_importance": "How much each table column matters to a model, as shares that add up to 1.",
     "models": "Models of the Machine Learning extension. `file` is the model as JSON data (XGBoost's own format or "
               "linear coefficients, with the preprocessing); loading it never runs code.",
@@ -106,10 +110,12 @@ def semantic_model():
         "ai_context": {"instructions": (
             "Grain: RUN has one row per training run; METRIC one row per run, candidate, data part and metric; "
             "FINDING one row per finding.\n"
-            "Verdict: usable, weak, suspicious (too good to be true, usually leakage) or not_better_than_baseline.\n"
+            "Verdict: usable, weak, suspicious (too good to be true, usually leakage), not_better_than_baseline "
+            "(not shown to be better than always guessing) or not_better_than_current_practice (not shown to be "
+            "better than what the team does today).\n"
             "Scores: test_score is the chosen model's score on the held-out test part, in the run's metric; "
-            "compare it with baseline_score, never across metrics. skill is 0 for no better than the baseline and "
-            "1 for perfect.\n"
+            "compare it with baseline_score, never across metrics. With other test rows it would likely land "
+            "between test_low and test_high. skill is 0 for no better than the baseline and 1 for perfect.\n"
             "Owner: the Machine Learning extension writes these tables after every training run.")},
         "datasets": [
             {"name": "RUN", "source": f"{NAMESPACE}.runs", "primary_key": ["run_id"], "description": COMMENTS["runs"],
@@ -117,7 +123,13 @@ def semantic_model():
                         field("plan_version"), field("environment"), field("problem"), field("target"),
                         field("source_table"), field("rows_used"), field("metric", "The metric the plan judges by."),
                         field("chosen", "The candidate the rule chose."), field("test_score"),
-                        field("baseline_score"), field("skill"), field("verdict"), field("approved_by"),
+                        field("test_low", "The low end of the range the test score would likely land in with "
+                                          "other test rows."),
+                        field("test_high", "The high end of that range."),
+                        field("baseline_score"),
+                        field("current_practice_score", "What the team does today, scored on the same test rows; "
+                                                        "empty when the plan names no such column."),
+                        field("skill"), field("verdict"), field("approved_by"),
                         field("finished_at", "When the run finished (UTC).")]},
             {"name": "METRIC", "source": f"{NAMESPACE}.metrics", "primary_key": ["run_id", "candidate", "part",
                                                                                   "metric"],
@@ -127,7 +139,7 @@ def semantic_model():
             {"name": "FINDING", "source": f"{NAMESPACE}.findings", "primary_key": ["run_id", "finding_id"],
              "description": COMMENTS["findings"],
              "fields": [field("run_id"), field("finding_id"), field("stage"), field("code"), field("severity"),
-                        field("column_name")]},
+                        field("column_name"), field("reading", "What was found and what follows, in plain words.")]},
         ],
         "relationships": [
             {"name": "metric_run", "from": "METRIC", "to": "RUN", "from_columns": ["run_id"], "to_columns": ["run_id"]},
@@ -195,7 +207,8 @@ def write(catalog, job, token, *, run_row, metrics, findings, importance, model_
                                   "code": f["code"], "severity": f["severity"], "column_name": f["column"],
                                   "evidence": json.dumps(f["evidence"]),
                                   "suggestion": json.dumps(f["suggestion"]) if f["suggestion"] else None,
-                                  "finished_at": now} for f in findings], job, stamp)
+                                  "finished_at": now, "reading": f.get("reading") or ""} for f in findings], job,
+           stamp)
     if importance:
         append(catalog, "feature_importance", importance, job, stamp)
     return {"namespace": NAMESPACE, "tables": sorted(SCHEMAS), "semanticModel": publish_model(

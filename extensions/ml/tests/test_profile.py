@@ -39,6 +39,12 @@ def test_every_trap_gives_its_findings(trap):
     summary = next(f for f in result["findings"] if f["code"] == "TABLE_SUMMARY")
     assert not set(summary["evidence"]["clear"]) & {code for code, _ in findings}
     assert summary["evidence"]["columnNames"] == trap.table.column_names
+    # Every finding says in words what it found, and saying that word for word passes the narration check.
+    from ml.agent import checks
+
+    unread = [f["code"] for f in result["findings"] if not f["reading"] or not checks.check_answer(
+        f"{f['reading']} [{f['id']}]", {f["id"]: f})["grounded"]]
+    assert unread == []
 
 
 def test_identifiers_and_text_never_show_their_values():

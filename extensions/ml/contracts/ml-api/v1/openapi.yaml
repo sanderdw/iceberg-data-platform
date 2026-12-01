@@ -3,7 +3,7 @@
   "info": {
     "title": "Machine Learning \u00b7 Iceberg Data Platform",
     "description": "Profile a table, plan, train and evaluate a model, read its report and write its predictions to an Iceberg table, in your teams' databases. Authenticate with a Keycloak bearer token for the iceberg-bridge audience (client ext-ml-mcp), or sign in with the browser. Every operation is also an MCP tool at /mcp.",
-    "version": "0.1.0"
+    "version": "0.0.1"
   },
   "paths": {
     "/api/v1/me": {
@@ -3488,6 +3488,11 @@
             "title": "Evidence",
             "description": "The numbers the code computed. Only these may be quoted."
           },
+          "reading": {
+            "type": "string",
+            "title": "Reading",
+            "description": "What was found, which way it points and what follows, written by code from the evidence. Rephrase it; do not draw another conclusion from the numbers."
+          },
           "suggestion": {
             "anyOf": [
               {
@@ -3510,6 +3515,7 @@
           "severity",
           "column",
           "evidence",
+          "reading",
           "suggestion"
         ],
         "title": "Finding"
@@ -3768,7 +3774,8 @@
               "usable",
               "weak",
               "suspicious",
-              "not_better_than_baseline"
+              "not_better_than_baseline",
+              "not_better_than_current_practice"
             ],
             "title": "Verdict"
           },
@@ -3970,7 +3977,8 @@
               "usable",
               "weak",
               "suspicious",
-              "not_better_than_baseline"
+              "not_better_than_baseline",
+              "not_better_than_current_practice"
             ],
             "title": "Verdict"
           },
@@ -4072,7 +4080,7 @@
             "additionalProperties": true,
             "type": "object",
             "title": "Report",
-            "description": "The model report: data (columns, roles, split), metric, candidates with their cross-validated and test scores, choice, verdict, test, importance, calibration, threshold (with the curve for every cut-off), segments and learning curve."
+            "description": "The model report: data (columns, roles, split), metric, candidates with their cross-validated and test scores, choice, verdict, test (with the range of the score and of the lead over the baseline), currentPractice (the comparison with what is done today, when the plan names it), importance, calibration, threshold (with the curve for every cut-off), segments and learning curve."
           },
           "findings": {
             "items": {
@@ -5223,7 +5231,8 @@
                 "enum": [
                   "weak",
                   "suspicious",
-                  "not_better_than_baseline"
+                  "not_better_than_baseline",
+                  "not_better_than_current_practice"
                 ]
               },
               {

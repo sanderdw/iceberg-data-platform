@@ -25,11 +25,11 @@ Open http://localhost:3015 and sign in. A team administrator enables Machine Lea
 ## Use it
 
 1. **Say what you want to predict.** Start the chat with a sentence like "I want to predict churn from `crm.customers`". The agent lists your team's tables and profiles the one you mean. The profile starts at once and is ready while it asks.
-2. **The interview.** One question at a time, each with why it matters: what you want to know in advance and what you will do with it, what one row is, at what moment the prediction is made, which mistake costs more (a false alarm or a miss), and how it is decided today. "I don't know" is a fine answer; the agent then says what it assumes.
-3. **The profile.** The table's findings, most important first: columns that give the answer away (**leakage**), identifiers, mostly empty columns, a rare target, duplicate rows, rows of the same customer. Every finding has an id, its evidence and what it means. Columns that would leak the answer are left out of the plan.
-4. **The plan.** The target, the columns in and out with the reason for each, how the data is split into a training and a test part, the metric that matches your costs, and the candidates. Ask the agent to change anything; it checks every version. **Approve and train** is a button: only you start the training, the agent cannot.
+2. **The interview.** One question at a time, each with why it matters: what you want to know in advance and what you will do with it, what one row is, at what moment the prediction is made, which mistake costs more (a false alarm or a miss), and how it is decided today. When what you do today is a column of the table, such as last year's figure or a flag from a rule you already apply, say so: the model is then [compared with it](#compared-with-what-you-do-today). "I don't know" is a fine answer; the agent then says what it assumes.
+3. **The profile.** The table's findings, most important first: columns that give the answer away (**leakage**), identifiers, mostly empty columns, a rare target, duplicate rows, rows of the same customer. Every finding has an id, its evidence and [a sentence that says what it means for your table](#what-a-finding-says). Columns that would leak the answer are left out of the plan.
+4. **The plan.** The target, the columns in and out with the reason for each, how the data is split into a training and a test part, the metric that matches your costs, the candidates, and the column with what you do today when you named one. Ask the agent to change anything; it checks every version. **Approve and train** is a button: only you start the training, the agent cannot.
 5. **The report.** Three chapters:
-    - **The verdict**: *usable*, *weak*, *not better than the baseline* or *suspicious* (too good to be true, which usually means leakage), with why.
+    - **[The verdict](#the-verdict)**: *usable*, *weak*, *not better than guessing*, *not better than what you do today* or *suspicious* (too good to be true, which usually means leakage), with why and with [how sure the score is](#how-sure-a-figure-is).
     - **Why this model**: a baseline that always guesses the most common answer or the average, a linear model and XGBoost, each tested with cross-validation. The rule picks the simplest candidate within one standard deviation of the best, so a simple model wins when it is about as good.
     - **How to read the results**: in counts of real rows from the test part, which no candidate saw while training. For yes/no models a slider moves the **cut-off** between yes and no and shows how many false alarms and misses each setting gives; the extension suggests one from your costs. Which columns matter most, how the model does per group, and whether more data would help.
 6. **Score a table.** Predictions for every row of a table you name, in a new Iceberg table in your team's database: a `prediction`, its `probability` for a category, and `reason_1` to `reason_3` with how much each column pushed that prediction. The scored table shows **Produced by** Machine Learning with its lineage. A model whose verdict is not *usable* scores only after you read why and choose **Use anyway**; its predictions then carry a quality warning.
@@ -37,15 +37,66 @@ Open http://localhost:3015 and sign in. A team administrator enables Machine Lea
 
 The agent explains every term the first time it uses one, and shows a short card for concepts such as *overfitting*, *precision and recall* or *a pattern is not a cause*.
 
+## Read the report
+
+You do not need to know machine learning to read a report. Three things answer the question "can I use this model?": the verdict, how sure the figures are, and how the model does against what you do today.
+
+### The verdict
+
+Every model is compared with **always guessing**: giving every row the most common answer, or the average. A model that cannot beat that has learned nothing.
+
+| Verdict | It means | What you do |
+| --- | --- | --- |
+| **Usable** | The model beats always guessing by more than chance explains, and beats what you do today when you named that | Score a table |
+| **Weak** | The model beats guessing, but by little | Look for columns that tell more about the target, or add rows |
+| **Not better than guessing** | The model scores no better than guessing, or its lead is so small that it can be chance | Do not use it. Your columns do not predict the target, or not yet |
+| **Not better than what you do today** | The model beats guessing, but not your current way of deciding | Keep your current way. Add columns that it does not use |
+| **Suspicious** | The score is close to perfect, and real data is rarely that predictable | Check the columns the model relies on most: one of them gives the answer away |
+
+Only a *usable* model scores a table without a second look. With any other verdict you read why first and then choose **Use anyway**.
+
+### How sure a figure is
+
+A model is tested on rows it never saw while it learned. Those test rows are one handful out of many possible ones: another handful gives a slightly different score. So the report shows a range next to the test score, such as "0.46, likely 0.36 to 0.54". With other rows of the same kind, the score would land in that range about 95 times in 100.
+
+Read the range like this:
+
+- **A difference smaller than the range can be chance.** A model counts as better than guessing only when its lead stays above zero over the whole range. "A little better on these rows" is not enough, and the verdict then says *not better than guessing*.
+- **A wide range means too few test rows.** More rows narrow it.
+
+The extension finds the range by drawing the test rows again 200 times and scoring the model each time. It draws them the way your rows belong together: runs of neighbouring rows when the split is in time, and all rows of one customer together when the split is by customer.
+
+### Compared with what you do today
+
+Beating a blind guess is easy. The fair question is whether the model beats the way you decide today. When that is a column of your table, name it in the interview:
+
+| What you do today | For example | How the model is compared |
+| --- | --- | --- |
+| An estimate of a number | Last year's sales, a planner's estimate | By the same measure of error, on the same test rows |
+| A yes or no | A flag from a rule, a colleague's call | By what the mistakes cost, with the costs you gave |
+| One of several categories | The segment someone assigned | By the share of rows that is right |
+
+For a yes or no, the report counts real rows on both sides: "what you do today flags 182 rows, 36 rightly and 146 wrongly, and misses 62; the model flags 108 rows, 46 rightly and 62 wrongly, and misses 52". With a false alarm costing 1 and a miss 3, that is 0.55 per row today and 0.36 with the model.
+
+The column needs the same kind of answer as the target: a number for a number, and the target's own categories for a category. When what you do today is not in the table, the report says that it compared with always guessing only. Add the column with [dbt](dbt.md) to make the comparison fair.
+
+### What a finding says
+
+A finding is a fact the extension's code computed, with its evidence. Every finding also says in one or two sentences what it found in your table, which way it points and what follows, such as:
+
+> `cancel_date` alone predicts the target almost perfectly (AUC 1, where 1 is perfect). A column that good is usually filled in after the outcome is known, or computed from it: the model would look excellent in testing and fail in use, because it would not have the column in time. It is left out, unless you know it is available at the moment of prediction.
+
+The code writes that sentence, not the LLM. The agent tells it to you in its own words and in your language, and the citation under a paragraph opens the original. When the two disagree, the finding is right.
+
 ## Results in your lakehouse
 
 Every training run writes to namespace `ml` in the database of its source table:
 
 | Table | One row per |
 | --- | --- |
-| `ml.runs` | training run: plan version, source table and snapshot, verdict, who approved |
+| `ml.runs` | training run: plan version, source table and snapshot, the test score with its range, verdict, who approved |
 | `ml.metrics` | metric per run, candidate and data part (cross-validation, training, test) |
-| `ml.findings` | finding per run |
+| `ml.findings` | finding per run, with its evidence and what it says in words |
 | `ml.feature_importance` | table column per model |
 | `ml.models` | model, with its model file, plan, threshold and verdict |
 
@@ -85,7 +136,8 @@ Every tool returns what its REST operation under `/api/v1` returns; the [OpenAPI
 - A list is an object with one key: `{"plans": [...]}`, `{"runs": [...]}`, `{"models": [...]}`, `{"tables": [...]}`, `{"environments": [...]}`.
 - Times are RFC 3339 strings in UTC, or `null`.
 - A run's `kind` is `profile`, `train`, `score` or `delete`, and its `status` `queued`, `running`, `success`, `failed` (the run reported an error, such as a missing column), `error` (the platform could not run it) or `cancelled`.
-- A finding is `{"id", "code", "severity", "column", "evidence"}`; `get_glossary` explains each code.
+- A finding is `{"id", "code", "stage", "severity", "column", "evidence", "suggestion", "reading"}`. `reading` says what the code found and what follows: rephrase it, and draw no other conclusion from the numbers. `get_glossary` explains each code in general.
+- A plan names what is done today as `"currentPractice": {"column": "<column>"}`. A model's report then holds `currentPractice`, and `test` holds the score's `interval` and its `lead` over always guessing.
 - An error is `{"error": "<text>", "code": "<code>"}`, sometimes with `detail`; a tool reports it as `<text> [<code>]`. REST bodies and query parameters are camelCase; tool parameters are snake_case.
 
 ## Privacy
@@ -98,5 +150,6 @@ The LLM sees the profile and at most five example values per column (`ML_LLM_EXA
 - Views are read with DuckDB, so only views in the DuckDB SQL dialect work.
 - A training run reads at most `ML_MAX_ROWS` (2,000,000) rows and samples above that; a profile looks closely at `ML_PROFILE_ROWS` (200,000) rows. The hyperparameter search takes at most `ML_SEARCH_MINUTES` (10) minutes.
 - Models are retrained by hand or by promoting; there is no schedule yet.
+- A model is compared with what you do today only when that is one column of the table.
 - The logs of each team's newest `ML_RUN_RETENTION` (200) runs are kept. Older runs keep their report and model, but `get_run_logs` returns no lines for them.
 - A model finds patterns that predict, not their causes.

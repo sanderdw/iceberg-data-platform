@@ -551,8 +551,8 @@ class Services:
             earlier = next(iter(self.store.models([model["team"]], plan=plan["promoted_from"])), None)
             if earlier:
                 comparison = self.compare(model, earlier, me)
-        return {**self.public_model(model, me), "report": report, "findings": report.pop("findings", []),
-                "comparison": comparison}
+        return {**self.public_model(model, me), "report": report,
+                "findings": public_findings(report.pop("findings", [])), "comparison": comparison}
 
     def compare(self, model, earlier, me):
         """This model next to the one in the previous environment; a skill difference above 0.1 is clear."""
@@ -684,4 +684,11 @@ def profile_view(result):
     if not result:
         return {"table": None, "columns": [], "target": None, "findings": [], "draft": None}
     return {"table": result["table"], "columns": result["columns"], "target": result.get("target"),
-            "findings": result.get("findings", []), "draft": result.get("draft")}
+            "findings": public_findings(result.get("findings", [])), "draft": result.get("draft")}
+
+
+def public_findings(findings):
+    """Findings as every response shows them."""
+    return [{"id": f["id"], "code": f["code"], "stage": f["stage"], "severity": f["severity"],
+             "column": f.get("column"), "evidence": f.get("evidence") or {}, "suggestion": f.get("suggestion"),
+             "reading": f.get("reading") or ""} for f in findings]

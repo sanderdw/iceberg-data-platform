@@ -12,9 +12,9 @@ const RUN = z.string().regex(/^run-[a-f0-9]{24}$/);
 const MODEL = z.string().regex(/^model-[a-f0-9]{24}$/).describe("The model id get_model returned.");
 const TOPIC = z.enum(["target", "row", "prediction_time", "costs", "current_practice"]);
 // The concept cards of ml/glossary.py; tests/test_glossary.py keeps this list the same.
-export const CONCEPTS = ["target", "row", "holdout", "cross_validation", "baseline", "skill", "leakage", "overfitting",
-  "class_imbalance", "metric", "threshold", "precision_recall", "calibration", "feature_importance", "contribution",
-  "not_causal", "drift"] as const;
+export const CONCEPTS = ["target", "row", "holdout", "cross_validation", "baseline", "skill", "uncertainty",
+  "current_practice", "leakage", "overfitting", "class_imbalance", "metric", "threshold", "precision_recall",
+  "calibration", "feature_importance", "contribution", "not_causal", "drift"] as const;
 
 const TOOL_LABELS: Record<string, string> = {
   list_tables: "Looking up the tables you can use", select_table: "Choosing the table and profiling it",

@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { api, figure, glossary, share, VERDICTS, type Glossary, type Plan, type Run } from "../api";
+import { api, figure, glossary, share, VERDICT_FINDINGS, VERDICTS, type Glossary, type Plan, type Report as ModelReport,
+  type Run } from "../api";
 import { ModelInspectionChart } from "./Charts";
 import { FindingCard } from "./Findings";
 import { RunLine, useRun } from "./PlanCard";
@@ -15,8 +16,10 @@ export function Report({ id }: { id: string }) {
   if (!model) return <p className="eyebrow">[ LOADING ]</p>;
   const { report } = model;
   const data = report.data;
-  const verdictFinding = model.findings.find((f) => ["BEATS_BASELINE", "WEAK_MODEL", "NOT_BETTER_THAN_BASELINE",
-    "TOO_GOOD_TO_BE_TRUE"].includes(f.code));
+  const verdictFinding = model.findings.find((f) => f.code === VERDICT_FINDINGS[model.verdict]);
+  const practiceFinding = model.findings.find((f) => ["BEATS_CURRENT_PRACTICE", "NOT_BETTER_THAN_CURRENT_PRACTICE"]
+    .includes(f.code) && f.id !== verdictFinding?.id);
+  const sure = report.test.interval;
   const used = data.columns.filter((c) => c.used);
   const left = data.columns.filter((c) => !c.used && c.role !== "target");
   const yesNo = !!report.threshold;
@@ -32,11 +35,22 @@ export function Report({ id }: { id: string }) {
         <div className="workspace-context">
           <div className="fact"><span className="eyebrow">Predicts</span><strong>{data.target}</strong></div>
           <div className="fact"><span className="eyebrow">{report.metric.name} on the test part</span>
-            <strong>{figure(report.test.value)}</strong></div>
+            <strong>{figure(report.test.value)}</strong>
+            {sure && <span className="hint">likely {figure(sure.low)} to {figure(sure.high)}</span>}</div>
           <div className="fact"><span className="eyebrow">Always guessing</span><strong>{figure(report.test.baseline)}</strong></div>
+          {report.currentPractice && (
+            <div className="fact"><span className="eyebrow">What you do today · {practiceMeasure(report.currentPractice)}</span>
+              <strong>{figure(report.currentPractice.practice)}</strong>
+              <span className="hint">the model: {figure(report.currentPractice.model)}</span></div>
+          )}
         </div>
       </section>
       {verdictFinding && <FindingCard finding={verdictFinding} />}
+      {practiceFinding && <FindingCard finding={practiceFinding} />}
+      {!report.currentPractice && (
+        <p className="hint">The model is compared with always guessing only. To see whether it beats what you do today,
+          name the column that holds today's answer in the plan.</p>
+      )}
       {model.comparison && (
         <p className={model.comparison.clearDifference ? "notice-error" : "hint"}>
           In {model.comparison.environment} the same plan reached skill {figure(model.comparison.skill, 2)}; here
@@ -76,6 +90,11 @@ export function Report({ id }: { id: string }) {
         <p>On the test part the model is off by {figure(report.test.all.mae)} on average (mean absolute error), against
           {" "}{figure(report.candidates.find((c) => c.candidate === "baseline")?.test.mae)} for always guessing the average.</p>
       )}
+      {sure && report.test.sure && (
+        <p className="hint">How sure: the {report.metric.name} of {figure(report.test.value)} comes from {figure(report.test.rows)} test
+          rows. Other rows of the same kind would give another score, between {figure(sure.low)} and {figure(sure.high)}
+          {" "}about {Math.round(report.test.sure.level * 100)} times in 100. A difference smaller than that range can be chance.</p>
+      )}
       {yesNo && <Threshold model={model.id} />}
       <ModelInspectionChart model={model} />
       {report.calibration && <p className="hint">Calibration error {figure(report.calibration.error)}: when the model says 80%,
@@ -96,6 +115,10 @@ export function Report({ id }: { id: string }) {
       <Promote planId={model.plan} environment={model.environment} />
     </article>
   );
+}
+
+function practiceMeasure(practice: NonNullable<ModelReport["currentPractice"]>) {
+  return practice.measure === "cost" ? "cost per row" : practice.measure === "accuracy" ? "share right" : practice.measure;
 }
 
 function ScoreForm({ modelId, verdict, database, onDone }: { modelId: string; verdict: string; database: string; onDone: () => void }) {

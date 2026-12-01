@@ -234,7 +234,8 @@ def create_mcp(settings, services, verifier):
                           output: Annotated[dict[str, Any], Field(description=(
                               "Where the predictions go, in the model's database: {\"namespace\": [names], "
                               "\"table\": name}. An existing predictions table of this extension is replaced."))],
-                          accept_verdict: Literal["weak", "suspicious", "not_better_than_baseline"] | None = None,
+                          accept_verdict: Literal["weak", "suspicious", "not_better_than_baseline",
+                                                  "not_better_than_current_practice"] | None = None,
                           wait: Wait = 0) -> dict[str, Any]:
         """Write a model's predictions for a table to an Iceberg table in the model's database (writers): the
         prediction, its probability and the three columns that pushed it most. A model whose verdict is not usable

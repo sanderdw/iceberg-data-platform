@@ -23,7 +23,7 @@ def job_for(trap, plan, run="run-" + "e" * 24, model="model-" + "f" * 24, limits
     return {"kind": "train", "runId": run, "modelId": model, "team": "team-" + "a" * 32, "environment": "development",
             "plan": {"id": "plan-" + "1" * 24, "name": trap.name, "version": 1, "document": plan},
             "source": {"database": "db-x", "namespace": [NAMESPACE], "table": trap.name},
-            "output": {"database": "db-x"}, "limits": {**LIMITS, **(limits or {})}, "extensionVersion": "0.1.0",
+            "output": {"database": "db-x"}, "limits": {**LIMITS, **(limits or {})}, "extensionVersion": "0.0.1",
             "url": "http://localhost:3015/#/models/x", "approvedBy": "alice", "triggeredBy": "alice"}
 
 

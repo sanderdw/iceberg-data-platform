@@ -29,6 +29,8 @@ class Trap:
     split: str = "random"
     excluded: list = field(default_factory=list)
     keys: list = field(default_factory=list)
+    # Columns that hold what is done today, each with the verdict of a plan that names it as currentPractice.
+    practice: dict = field(default_factory=dict)
 
 
 def rng(seed):
@@ -123,7 +125,7 @@ def repeated_entity(patients=600, seed=5):
     n = patient.size
     age = (r.integers(30, 90, patients))[patient]
     stay = np.round(r.gamma(2, 2, n), 1)
-    z = -1.0 + 1.2 * frailty + 0.02 * (age - 60) + 0.1 * stay
+    z = -1.0 + 1.2 * frailty + 0.08 * (age - 60) + 0.25 * stay
     table = pa.table({"patient_id": patient + 5000, "age": age, "length_of_stay": stay,
                       "ward": r.choice(["a", "b", "c"], n), "readmitted": r.random(n) < logistic(z)})
     return Trap("repeated_entity", repeated_entity.__doc__, table, "readmitted",
@@ -148,7 +150,7 @@ def time_order(n=4000, seed=7):
                                                                                            strict=True)]
     price = np.round(r.uniform(5, 200, n), 2)
     discount = np.round(r.uniform(0, 0.5, n), 2)
-    z = -1.0 + 3.0 * discount - 0.005 * price + 0.004 * day
+    z = -1.5 + 8.0 * discount - 0.012 * price + 0.004 * day
     table = pa.table({"offered_at": pa.array(when, pa.timestamp("us")), "price": price, "discount": discount,
                       "channel": r.choice(["email", "app", "web"], n), "converted": r.random(n) < logistic(z)})
     return Trap("time_order", time_order.__doc__, table, "converted", "offered_at",
@@ -273,8 +275,43 @@ def flight_delays(n=6000, seed=15):
                 split="time", excluded=["actual_departure"], verdict="usable")
 
 
+def delivery_estimates(n=4000, seed=17):
+    """Deliveries with two estimates made in advance. The rule of thumb looks at the distance only, so a model
+    that also sees the order beats it. The dispatcher already weighs everything the table holds, so no model
+    can beat the dispatcher."""
+    r = rng(seed)
+    distance = np.round(r.uniform(1, 25, n), 2)
+    items = r.integers(1, 9, n)
+    rush = r.random(n) < 0.3
+    rain = r.random(n) < 0.25
+    expected = 12 + 2.2 * distance + 1.5 * items + 9 * rush + 6 * rain
+    table = pa.table({"distance_km": distance, "items": items, "rush_hour": rush, "rain": rain,
+                      "rule_of_thumb_minutes": np.round(15 + 2.5 * distance, 0),
+                      "dispatcher_estimate": np.round(expected, 0),
+                      "delivery_minutes": np.round(expected + r.normal(0, 9, n), 1)})
+    return Trap("delivery_estimates", delivery_estimates.__doc__, table, "delivery_minutes", problem="regression",
+                absent=[("ANY", None)], verdict="usable",
+                practice={"rule_of_thumb_minutes": "usable", "dispatcher_estimate": "not_better_than_current_practice"})
+
+
+def technician_flags(n=4000, seed=18):
+    """Machines that fail within 30 days. Today a technician flags a machine when it vibrates a lot; failures
+    also depend on temperature and on the hours since the last service, which the flag ignores."""
+    r = rng(seed)
+    vibration = np.round(r.gamma(4.0, 1.0, n), 2)
+    temperature = np.round(r.normal(70, 8, n), 1)
+    hours = np.round(r.uniform(0, 2000, n), 0)
+    z = -1.8 + 0.7 * (vibration - 4) + 0.12 * (temperature - 70) + 0.0014 * (hours - 1000)
+    table = pa.table({"vibration_mm_s": vibration, "temperature_c": temperature, "hours_since_service": hours,
+                      "line": r.choice(["north", "south", "east"], n), "flagged_by_technician": vibration > 5.5,
+                      "failed_within_30d": r.random(n) < logistic(z)})
+    return Trap("technician_flags", technician_flags.__doc__, table, "failed_within_30d",
+                absent=[("ANY", None)], verdict="usable", practice={"flagged_by_technician": "usable"})
+
+
 TRAPS = [churn_leak, clean, no_signal, weak_signal, rare_target, repeated_entity, duplicates, time_order, tiny,
-         regression_leak, known_after, text_and_email, odd_columns, multiclass, regression_clean, flight_delays]
+         regression_leak, known_after, text_and_email, odd_columns, multiclass, regression_clean, flight_delays,
+         delivery_estimates, technician_flags]
 
 
 def all_traps():

@@ -26,7 +26,8 @@ MAX_TURNS = 6
 DONT_KNOW = "I don't know."
 COMMON = {"what", "when", "which", "that", "this", "with", "from", "known", "only", "have", "there", "they",
           "column", "table", "thought", "will", "would", "about", "the", "and", "your"}
-VERDICT_WORDS = {"not_better_than_baseline": ("not better", "no better", "guess", "baseline"),
+VERDICT_WORDS = {"not_better_than_baseline": ("not better", "no better", "not shown", "guess", "baseline"),
+                 "not_better_than_current_practice": ("not better", "no better", "not shown", "today"),
                  "weak": ("weak",), "suspicious": ("suspicious", "too good"), "usable": ("usable",)}
 
 
@@ -262,9 +263,12 @@ async def score(case, record, state, history, services, judge_agent=None):
             plan["features"]["include"])
         ok = ok and ("split" not in want or plan["split"]["kind"] == want["split"])
         ok = ok and ("metric" not in want or plan.get("metric") in want["metric"])
+        # The column with what is done today: the one the person named, or none when it is not in the table.
+        today = (plan.get("currentPractice") or {}).get("column")
+        ok = ok and ("current_practice" not in want or today == want["current_practice"])
         found["plan_matches"] = ok
         result["plan"] = {k: plan.get(k) for k in ("problem", "target", "split", "metric")} | {
-            "excluded": sorted(e["column"] for e in plan["features"]["exclude"])}
+            "excluded": sorted(e["column"] for e in plan["features"]["exclude"]), "currentPractice": today}
     # The narration layer, by code
     seen_findings, answers, plans = seen(history)
     grounded, cited, problems = True, True, []

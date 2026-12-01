@@ -36,6 +36,8 @@ const TITLES: Record<string, string> = {
   NOT_BETTER_THAN_BASELINE: "Not better than guessing",
   WEAK_MODEL: "Weak model",
   TOO_GOOD_TO_BE_TRUE: "Too good to be true",
+  BEATS_CURRENT_PRACTICE: "Better than what you do today",
+  NOT_BETTER_THAN_CURRENT_PRACTICE: "Not better than what you do today",
   POORLY_CALIBRATED: "Poor calibration",
   WEAK_SEGMENT: "Weak segment",
   ONE_FEATURE_DOMINATES: "One feature dominates",
@@ -67,6 +69,7 @@ const CLEAR_LABELS: Record<string, string> = {
   WEAK_SEGMENT: "Even across segments",
   MORE_ROWS_WOULD_HELP: "Curve converged",
   POORLY_CALIBRATED: "Well calibrated",
+  NOT_BETTER_THAN_CURRENT_PRACTICE: "Beats what you do today",
 };
 
 const LABELS: Record<string, string> = {
@@ -143,6 +146,11 @@ export function findingSummaryValue(finding: Finding): string | undefined {
     case "TEST_RESULTS": {
       const s = num(ev.skill);
       return s !== undefined ? `skill ${figure(s, 2)}` : undefined;
+    }
+    case "BEATS_CURRENT_PRACTICE":
+    case "NOT_BETTER_THAN_CURRENT_PRACTICE": {
+      const mine = num(ev.model), today = num(ev.currentPractice);
+      return mine !== undefined && today !== undefined ? `${figure(mine, 2)} vs ${figure(today, 2)}` : undefined;
     }
     case "MODEL_CHOSEN":
       return typeof ev.chosen === "string" ? ev.chosen : undefined;
@@ -444,7 +452,9 @@ export function FindingCard({ finding, compact = false }: { finding: Finding; co
         <span className={`chip severity tone-pill-${tone}`}>{finding.severity}</span>
         <span className="finding-id mono">{finding.id}</span>
       </header>
-      {meaning && !compact && <p>{meaning}</p>}
+      {/* What the code concluded for this table, also under a citation; the code's general meaning only when a
+          finding has no reading. */}
+      {finding.reading ? <p className="reading">{finding.reading}</p> : meaning && !compact ? <p>{meaning}</p> : null}
       <FindingVisual finding={finding} />
     </article>
   );

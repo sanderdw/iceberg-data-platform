@@ -103,7 +103,8 @@ class ScoreInput(Input):
     table: Name = Field(description="A table or view with the columns the model was trained on.")
     output: Output = Field(description="Where the predictions go, in the model's database. An existing predictions "
                                        "table of this extension is replaced.")
-    acceptVerdict: Literal["weak", "suspicious", "not_better_than_baseline"] | None = Field(
+    acceptVerdict: Literal["weak", "suspicious", "not_better_than_baseline",
+                           "not_better_than_current_practice"] | None = Field(
         default=None, description="Score with a model that is not usable: the person's choice, after reading why.")
     wait: int = Field(default=0, ge=0, le=600, description=WAIT_HELP)
 
@@ -262,6 +263,8 @@ class Finding(BaseModel):
     severity: Literal["high", "medium", "low", "info"]
     column: str | None
     evidence: dict[str, Any] = Field(description="The numbers the code computed. Only these may be quoted.")
+    reading: str = Field(description="What was found, which way it points and what follows, written by code from "
+                                     "the evidence. Rephrase it; do not draw another conclusion from the numbers.")
     suggestion: dict[str, Any] | None = Field(description="The plan change the finding suggests, such as excluding "
                                                           "the column.")
 
@@ -314,7 +317,7 @@ class Model(BaseModel):
     problem: Literal["classification", "regression"]
     target: str | None
     candidate: str | None = Field(description="baseline, linear or xgboost: the one the rule chose.")
-    verdict: Literal["usable", "weak", "suspicious", "not_better_than_baseline"]
+    verdict: Literal["usable", "weak", "suspicious", "not_better_than_baseline", "not_better_than_current_practice"]
     metric: str | None
     testScore: float | None = Field(description="The chosen model on the held-out test part.")
     baselineScore: float | None
@@ -341,7 +344,10 @@ class ModelDetail(Model):
     comparison: Comparison | None = Field(description="For a promoted plan: its model in the environment it came "
                                                       "from.")
     report: dict[str, Any] = Field(description="The model report: data (columns, roles, split), metric, candidates "
-                                               "with their cross-validated and test scores, choice, verdict, test, "
+                                               "with their cross-validated and test scores, choice, verdict, test "
+                                               "(with the range of the score and of the lead over the baseline), "
+                                               "currentPractice (the comparison with what is done today, when the "
+                                               "plan names it), "
                                                "importance, calibration, threshold (with the curve for every "
                                                "cut-off), segments and learning curve.")
     findings: list[Finding]

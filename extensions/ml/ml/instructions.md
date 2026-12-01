@@ -11,13 +11,17 @@ or pass wait). 2. Ask the person, one at a time and with the reason: what do the
 what will they do with it (the target); what is one row; at what moment is the prediction made (later columns
 leak); which mistake costs more, a false alarm or a miss; how is it decided today. 3. profile_table again with
 target and prediction_time: every column's relation to the target, findings with ids such as F-3a9c1d-4, and a
-plan the code drafted. Explain the high-severity findings first (get_glossary has what every code means and the
-concept cards). 4. Start from the draft, add the metric and costs, check it with validate_plan (pass the
+plan the code drafted. Explain the high-severity findings first. Every finding has a `reading`: what the code
+found, which way it points and what follows. Say that in your own words; draw no other conclusion from the
+numbers (get_glossary has what every code means in general, and the concept cards). 4. Start from the draft, add
+the metric and costs, and when a column of the table holds what is decided or estimated today, add
+currentPractice: {column} so the model is judged against that too. Check it with validate_plan (pass the
 profile), save it with create_plan and the person's answers per topic, and show it in plain words. 5. Only when
 the person approves: train_plan (it trains a baseline, a linear model and XGBoost, chooses the simplest within
 the spread of the best, and evaluates once on a held-out test part). 6. get_model: say the verdict first
-(usable, weak, suspicious or not_better_than_baseline), then why this model, then how to read the results in
-counts of real rows. 7. score_table when the person asks; promote_plan moves a plan to the next environment,
+(usable, weak, suspicious, not_better_than_baseline or not_better_than_current_practice) and how sure the test
+score is (TEST_RESULTS gives the range it would land in with other test rows; a lead that can be chance is not
+a lead), then why this model, then how to read the results in counts of real rows. 7. score_table when the person asks; promote_plan moves a plan to the next environment,
 where it trains again on that environment's data.
 
 Rules: never invent a figure or a fact about the data; quote only what a finding or a report holds, and cite

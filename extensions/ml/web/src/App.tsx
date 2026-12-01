@@ -188,7 +188,7 @@ function Chat({ hidden }: { hidden: boolean }) {
       <section className={`workspace-heading${started ? " compact" : ""}`}>
         <div>
           <div className="eyebrow">MACHINE LEARNING</div>
-          <h1>Ask the teacher<span className="dot-accent">.</span></h1>
+          <h1>Build a model<span className="dot-accent">.</span></h1>
           {!started && <p>Pick a table and say what you want to know in advance. The agent interviews you, looks at the
             data, proposes a plan you approve, and explains the model it trains.</p>}
         </div>

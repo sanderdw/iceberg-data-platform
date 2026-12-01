@@ -24,7 +24,8 @@ describe("citations", () => {
 
   it("shows a cited finding's evidence on request", () => {
     remember([{ id: "F-abc123-4", code: "LEAKAGE_SUSPECT", stage: "data", severity: "high", column: "cancel_date",
-      evidence: { measure: "auc", value: 0.9991 }, suggestion: null }]);
+      evidence: { measure: "auc", value: 0.9991 }, suggestion: null,
+      reading: "cancel_date alone predicts the target almost perfectly. It is left out." }]);
     vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ concepts: [], findings: [] }))));
     const { getByRole, container } = render(<FindingChip id="F-abc123-4" />);
     const chip = getByRole("button");
@@ -32,6 +33,8 @@ describe("citations", () => {
     expect(chip.textContent).toContain("cancel_date");
     fireEvent.click(chip);
     expect(container.textContent).toContain("0.9991");
+    // What the code concluded, in words, under the citation.
+    expect(container.querySelector("p.reading")?.textContent).toContain("It is left out.");
   });
 
   it("opens a unified Bento evidence card for multi-finding citations", () => {

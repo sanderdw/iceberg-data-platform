@@ -1,6 +1,6 @@
 [project]
 name = "iceberg-ml"
-version = "0.1.0"
+version = "0.0.1"
 description = "Machine Learning for the Iceberg Data Platform: an agent that interviews you, investigates a table, trains and evaluates a model and writes predictions to Iceberg, with a chat, API and MCP server"
 readme = "README.md"
 license = "Apache-2.0"

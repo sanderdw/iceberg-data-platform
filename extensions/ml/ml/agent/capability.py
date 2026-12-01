@@ -106,7 +106,7 @@ def profile_for_llm(profile):
                for c in profile["columns"][:MAX_COLUMNS]]
     return {"profile": profile["run"]["id"], "table": profile["table"], "columns": columns,
             "omittedColumns": max(0, len(profile["columns"]) - MAX_COLUMNS), "target": profile["target"],
-            "findings": [{k: f[k] for k in ("id", "code", "severity", "column", "evidence", "suggestion")}
+            "findings": [{k: f[k] for k in ("id", "code", "severity", "column", "reading", "evidence", "suggestion")}
                          for f in profile["findings"]], "draft": profile["draft"]}
 
 
@@ -155,7 +155,9 @@ def model_for_llm(model):
         "calibrationError": (report.get("calibration") or {}).get("error"),
         "learningCurve": report.get("learningCurve"), "segments": report.get("segments", [])[:12],
         "inspection": inspection_summary(report.get("inspection")),
-        "findings": [{k: f[k] for k in ("id", "code", "severity", "column", "evidence")} for f in model["findings"]],
+        "currentPractice": report.get("currentPractice"),
+        "findings": [{k: f[k] for k in ("id", "code", "severity", "column", "reading", "evidence")}
+                     for f in model["findings"]],
         "comparison": model.get("comparison"),
     }
 
@@ -273,7 +275,8 @@ class Teaching(AbstractCapability[MlDeps]):
                              f"{', '.join(envs) or 'no environment yet'}; databases {', '.join(dbs) or 'none'}")
             lines.append("The conversation so far: " + (", ".join(
                 f"{k} {v}" for k, v in state.model_dump(exclude_none=True).items()) or "nothing chosen yet") + ".")
-            lines += ["What each finding code means (use these meanings; never invent others):", meanings(),
+            lines += ["What each finding code means in general. A finding's own `reading` says what it found in "
+                      "this table and what follows; tell the person that, never another conclusion:", meanings(),
                       "Concept cards you can show with show_concept, by key:", concepts(),
                       OPEN_GEN_UI_GUIDE]
             return "\n".join(lines)

@@ -1,7 +1,10 @@
 """Findings: facts the runner's code computed, each with a stable code, a stage, a severity and its evidence.
 
-The LLM never decides a finding. It reads them and explains them, citing their ids. The gateway's
-`ml/findings.py` holds what each code means, for the agent and the judge; tests keep both lists the same.
+The LLM never decides a finding. It reads them and explains them, citing their ids. Every finding also
+carries its `reading` (runner/readings.py): what was found, which way it points and what follows, written
+by code from the evidence, so the LLM rephrases a conclusion instead of drawing one. The gateway's
+`ml/glossary.py` holds what each code means in general, for the agent and the judge; tests keep both lists
+the same.
 """
 
 # code: (stage, default severity)
@@ -42,6 +45,8 @@ CODES = {
     "NOT_BETTER_THAN_BASELINE": ("evaluation", "high"),
     "WEAK_MODEL": ("evaluation", "high"),
     "TOO_GOOD_TO_BE_TRUE": ("evaluation", "high"),
+    "BEATS_CURRENT_PRACTICE": ("evaluation", "info"),
+    "NOT_BETTER_THAN_CURRENT_PRACTICE": ("evaluation", "high"),
     "POORLY_CALIBRATED": ("evaluation", "medium"),
     "WEAK_SEGMENT": ("evaluation", "medium"),
     "ONE_FEATURE_DOMINATES": ("evaluation", "medium"),
@@ -53,6 +58,12 @@ CODES = {
     "DISTRIBUTION_SHIFTED": ("scoring", "medium"),
 }
 SEVERITIES = ("high", "medium", "low", "info")
+
+
+def reading(finding):
+    from runner.readings import reading as read
+
+    return read(finding)
 
 
 def clean(value):
@@ -82,8 +93,16 @@ class Findings:
         finding = {"id": f"{self.prefix}-{len(self.items) + 1}", "code": code, "stage": stage,
                    "severity": severity or default, "column": column, "evidence": clean(evidence or {}),
                    "suggestion": clean(suggestion) if suggestion else None}
+        finding["reading"] = reading(finding)
         self.items.append(finding)
         return finding
+
+    def read(self):
+        """The findings with their readings written again: evidence may have grown since a finding was added
+        (the `clear` lists). Every run returns its findings through this."""
+        for finding in self.items:
+            finding["reading"] = reading(finding)
+        return self.items
 
     def codes(self):
         return [f["code"] for f in self.items]

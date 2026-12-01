@@ -222,7 +222,7 @@ helm install evaluations $chart/iceberg-evaluations --version 0.1.1 $common
 # Machine Learning: its chat's LLM from a Secret too (llm.existingSecret), or none for the API and MCP only.
 kubectl -n iceberg create secret generic ml-llm \
   --from-literal=LLM_MODEL=anthropic:claude-sonnet-5-5 --from-literal=ANTHROPIC_API_KEY="$ANTHROPIC_API_KEY"
-helm install ml $chart/iceberg-ml --version 0.1.0 $common --set llm.existingSecret=ml-llm
+helm install ml $chart/iceberg-ml --version 0.0.1 $common --set llm.existingSecret=ml-llm
 ```
 
 - **dbt and Ingestion** run every build or load as a Kubernetes Job in a namespace of their own

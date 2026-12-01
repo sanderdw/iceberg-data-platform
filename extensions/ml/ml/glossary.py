@@ -49,19 +49,28 @@ FINDINGS = {
     "METRIC_CHOSEN": "The metric the candidates are judged by, and why.",
     "COLUMN_LEFT_OUT": "Columns the plan leaves out, each with the finding that is the reason.",
     "MODEL_CHOSEN": "Which candidate the rule chose: the simplest one within one standard deviation of the best "
-                    "cross-validated score. A simpler model that is about as good is easier to trust.",
+                    "cross-validated score. `within` lists the candidates that count as about as good as the best, "
+                    "`outside` those clearly behind. A simpler model that is about as good is easier to trust.",
     "OVERFIT": "The model scores much better on the rows it learned from than in cross-validation: it learned noise. "
                "A simpler model or more rows help.",
     "SEARCH_BUDGET_REACHED": "The search for XGBoost settings stopped at its time budget; a longer search might do a "
                              "little better.",
     "TEST_RESULTS": "The chosen model and the others on the held-out test part, used once, for the final figures. "
-                    "`clear` lists the codes the training run checked for and did not find, such as OVERFIT or "
-                    "WEAK_SEGMENT.",
-    "BEATS_BASELINE": "The model is clearly better than always guessing: its verdict is usable.",
-    "NOT_BETTER_THAN_BASELINE": "The model is no better than always guessing the most common answer or the average. "
-                                "The data does not predict the target, or not yet.",
-    "WEAK_MODEL": "The model is better than guessing, but by little: skill below 0.15.",
+                    "`interval` is the range the score would likely land in with other test rows of the same kind, "
+                    "and `lead` how much better the model is than always guessing, with its range. `clear` lists "
+                    "the codes the training run checked for and did not find, such as OVERFIT or WEAK_SEGMENT.",
+    "BEATS_BASELINE": "The model is better than always guessing, by more than chance explains.",
+    "NOT_BETTER_THAN_BASELINE": "The model is not shown to be better than always guessing the most common answer or "
+                                "the average: it scores no better, or its lead is small enough to be chance. The "
+                                "data does not predict the target, or not yet.",
+    "WEAK_MODEL": "The model is better than guessing, but by little: skill below 0.15, or for ROC AUC below 0.4 "
+                  "(an AUC of 0.7).",
     "TOO_GOOD_TO_BE_TRUE": "The test score is close to perfect. That almost always means a column leaks the answer.",
+    "BEATS_CURRENT_PRACTICE": "The plan names a column with what is decided or estimated today. On the same test "
+                              "rows the model does better than that, by more than chance explains.",
+    "NOT_BETTER_THAN_CURRENT_PRACTICE": "The plan names a column with what is decided or estimated today. On the "
+                                        "same test rows the model is not shown to do better, so it adds nothing to "
+                                        "what is done today yet, even when it beats always guessing.",
     "POORLY_CALIBRATED": "The probabilities are off: when the model says 80%, the share that is yes differs clearly. "
                          "Read them as a ranking.",
     "WEAK_SEGMENT": "For one group of rows the model is clearly worse than overall.",
@@ -90,6 +99,14 @@ CONCEPTS = {
                                  "something when it beats this.", "TEST_RESULTS"),
     "skill": ("Skill", "How much of the way from the baseline to a perfect score the model goes: 0 is guessing, 1 "
                        "is perfect.", "TEST_RESULTS"),
+    "uncertainty": ("How sure a figure is", "A test score comes from one set of test rows. Other rows of the same "
+                                            "kind would give a slightly different score. The range says where it "
+                                            "would likely land. A difference smaller than that range can be chance, "
+                                            "so it does not count as better.", "TEST_RESULTS"),
+    "current_practice": ("What you do today", "Beating a blind guess is easy. The fair test is whether the model "
+                                              "beats what you do today: a rule of thumb, last year's figure, an "
+                                              "existing score. When that is a column of the table, the model is "
+                                              "compared with it on the same test rows.", "BEATS_CURRENT_PRACTICE"),
     "leakage": ("Leakage", "An input that is only known after the outcome, or is computed from it. The model looks "
                            "excellent in testing and fails in use, because the answer was in the inputs.",
                 "LEAKAGE_SUSPECT"),

@@ -68,8 +68,10 @@ def scripted(messages, info: AgentInfo):
             return call("show_comparison", {"model": model})
         findings = report["findings"]
         chosen = next(f for f in findings if f["code"] == "MODEL_CHOSEN")
-        verdict = next((f for f in findings if f["code"] in ("BEATS_BASELINE", "WEAK_MODEL", "NOT_BETTER_THAN_BASELINE",
-                                                             "TOO_GOOD_TO_BE_TRUE")), None)
+        code = {"usable": "BEATS_BASELINE", "weak": "WEAK_MODEL", "suspicious": "TOO_GOOD_TO_BE_TRUE",
+                "not_better_than_baseline": "NOT_BETTER_THAN_BASELINE",
+                "not_better_than_current_practice": "NOT_BETTER_THAN_CURRENT_PRACTICE"}.get(report["verdict"])
+        verdict = next((f for f in findings if f["code"] == code), None)
         lines = [f"The verdict is {report['verdict']} [{verdict['id']}]." if verdict else
                  f"The verdict is {report['verdict']}.",
                  f"The rule chose {chosen['evidence']['chosen']}: the simplest candidate within the spread of the best "

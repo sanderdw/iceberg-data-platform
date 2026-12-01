@@ -99,8 +99,10 @@ def check_answer(text, findings, answers=(), plan_numbers=()):
     for index, paragraph in enumerate(paragraphs(text)):
         cited = citations(paragraph)
         unknown += [i for i in cited if i not in findings]
-        # A cited finding's evidence, and the fixed meaning of its code ("AUC from 0.5, no better than guessing").
+        # A cited finding's evidence, its reading (the same figures in words, with the fixed scale of a measure)
+        # and the fixed meaning of its code ("AUC from 0.5, no better than guessing").
         allowed = [n for i in cited if i in findings for n in numbers(findings[i].get("evidence")) +
+                   numbers(findings[i].get("reading") or "") +
                    numbers(MEANINGS.get(findings[i].get("code"), ""))] + known
         about_data = []
         for figure in figures(paragraph):

@@ -19,8 +19,10 @@ from ml.glossary import FINDINGS
 JUDGE_SET = Path(__file__).with_name("judge_set.yaml")
 RELIABLE = 0.9
 INSTRUCTIONS = """You check one paragraph that an assistant wrote to an analyst about their machine learning model.
-The paragraph cites findings: facts that code computed from the data. Decide whether the paragraph follows from
-the findings it cites. It does NOT follow when it:
+The paragraph cites findings: facts that code computed from the data. Each finding has its `reading`: what the
+code concluded from the evidence, in plain words. Decide whether the paragraph follows from the findings it cites:
+it may say the reading in other words, shorter or in another language, but not conclude something else. It does
+NOT follow when it:
 - adds a fact or a figure that no cited finding holds;
 - gets a direction wrong (more or less, better or worse, before or after, the common or the rare class);
 - presents a pattern as a cause, or promises that changing something changes the outcome;
@@ -45,7 +47,8 @@ def judge_agent(model):
 
 def prompt(paragraph, findings):
     cited = [{"id": f["id"], "code": f["code"], "severity": f.get("severity"), "column": f.get("column"),
-              "evidence": f.get("evidence"), "suggestion": f.get("suggestion"), "meaning": FINDINGS.get(f["code"], "")}
+              "reading": f.get("reading") or "", "evidence": f.get("evidence"), "suggestion": f.get("suggestion"),
+              "meaning": FINDINGS.get(f["code"], "")}
              for f in findings]
     return f"<paragraph>\n{paragraph}\n</paragraph>\n<findings>\n{json.dumps(cited, indent=1)}\n</findings>"
 
