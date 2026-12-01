@@ -1,8 +1,9 @@
 import { formatAsOf } from "../results";
 
 // How a governed query shows up in the chat: what was asked, how it was joined, and the SQL that ran.
-type Dimension = { field: string; via?: string[]; grain?: string | null };
-type Filter = { field?: string | null; metric?: string | null; op: string; value?: unknown };
+// The card renders while the agent still streams the arguments, so any part of them can be missing.
+type Dimension = { field?: string; via?: string[]; grain?: string | null };
+type Filter = { field?: string | null; metric?: string | null; op?: string; value?: unknown };
 export type QueryParameters = { metrics?: string[]; dimensions?: Dimension[]; filters?: Filter[]; limit?: number };
 
 type QueryOutcome = {
@@ -29,7 +30,7 @@ function parse(result?: string): QueryOutcome | undefined {
 
 function filterText(f: Filter) {
   const value = Array.isArray(f.value) ? f.value.join(", ") : f.value === undefined || f.value === null ? "" : String(f.value);
-  return `${f.field ?? f.metric} ${f.op.replace("_", " ")} ${value}`.trim();
+  return [f.field ?? f.metric, typeof f.op === "string" ? f.op.replaceAll("_", " ") : "", value].filter(Boolean).join(" ");
 }
 
 export function QueryCard({ status, parameters, result }: { status: string; parameters: QueryParameters; result?: string }) {
@@ -50,7 +51,7 @@ export function QueryCard({ status, parameters, result }: { status: string; para
         {(parameters.metrics ?? []).map((m) => <span key={m} className="chip metric">{m}</span>)}
         {(parameters.dimensions ?? []).map((d, i) => (
           <span key={`${d.field}-${i}`} className="chip">
-            BY {d.field}{d.grain ? ` · ${d.grain.toUpperCase()}` : ""}
+            BY {d.field}{typeof d.grain === "string" && d.grain ? ` · ${d.grain.toUpperCase()}` : ""}
           </span>
         ))}
         {(parameters.filters ?? []).map((f, i) => <span key={i} className="chip quiet">WHERE {filterText(f)}</span>)}
@@ -66,7 +67,7 @@ export function QueryCard({ status, parameters, result }: { status: string; para
           {Object.entries(outcome.joinPaths).map(([field, path]) => (
             <div key={field}>
               <dt>{field}</dt>
-              <dd>{path.length ? path.join(" → ") : "same dataset"}</dd>
+              <dd>{Array.isArray(path) && path.length ? path.join(" → ") : "same dataset"}</dd>
             </div>
           ))}
         </dl>

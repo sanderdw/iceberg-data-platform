@@ -1,5 +1,7 @@
 import { useComponent, useDefaultRenderTool, useRenderTool } from "@copilotkit/react-core/v2";
 import { z } from "zod";
+import type { ComponentType } from "react";
+import { Guard } from "./components/Guard";
 import { QueryCard, type QueryParameters } from "./components/QueryCard";
 import { ResultChart } from "./components/ResultChart";
 import { ResultKpi } from "./components/ResultKpi";
@@ -14,6 +16,15 @@ const TOOL_LABELS: Record<string, string> = {
   select_model: "Selecting a model",
   describe_model: "Reading the model's datasets, fields and metrics",
 };
+
+// Each card renders inside a Guard: an argument the card cannot draw shows up in that card alone.
+function guarded<P extends object>(Card: ComponentType<P>) {
+  return (props: P) => <Guard><Card {...props} /></Guard>;
+}
+const Chart = guarded(ResultChart);
+const Table = guarded(ResultTable);
+const Kpi = guarded(ResultKpi);
+const Query = guarded(QueryCard);
 
 // Generative UI: the agent picks a component and a result; the component loads the numbers itself.
 export function useGenerativeUI() {
@@ -35,19 +46,19 @@ export function useGenerativeUI() {
       stacked: z.boolean().optional(),
       title: z.string().max(120).optional().describe("A short title that states what is measured and over what."),
     }),
-    render: ResultChart,
+    render: Chart,
   });
   useComponent({
     name: "show_table",
     description: "Show a query result as a table, for detail or when there are too many categories to chart.",
     parameters: z.object({ resultId, title: z.string().max(120).optional() }),
-    render: ResultTable,
+    render: Table,
   });
   useComponent({
     name: "show_kpi",
     description: "Show one number from a single-row query result, large, with its unit and definition.",
     parameters: z.object({ resultId, column, label: z.string().max(80).optional() }),
-    render: ResultKpi,
+    render: Kpi,
   });
   useRenderTool({
     name: "query",
@@ -58,7 +69,7 @@ export function useGenerativeUI() {
       limit: z.number().optional(),
     }),
     render: ({ status, parameters, result }) => (
-      <QueryCard status={status} parameters={(parameters ?? {}) as QueryParameters} result={result} />
+      <Query status={status} parameters={(parameters ?? {}) as QueryParameters} result={result} />
     ),
   });
   useDefaultRenderTool({

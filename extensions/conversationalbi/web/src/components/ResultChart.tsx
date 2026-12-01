@@ -118,7 +118,7 @@ export function chartConfig(result: Result, props: ChartProps, theme: Theme = "d
 
 export function ResultChart(props: Partial<ChartProps>) {
   // While the agent is still streaming the tool call, its arguments arrive in pieces.
-  if (!props.resultId || !props.kind || !props.x || !props.y?.length) return <Frame eyebrow="CHART" title={props.title} status="loading" />;
+  if (!props.resultId || !props.kind || !props.x || !Array.isArray(props.y) || !props.y.length) return <Frame eyebrow="CHART" title={props.title} status="loading" />;
   return <LoadedChart {...(props as ChartProps)} />;
 }
 
