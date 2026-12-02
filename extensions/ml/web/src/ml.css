@@ -24,6 +24,33 @@ ul.plain code { margin-right: 4px; }
 .finding.compact p { display: none; }
 .finding.compact p.reading { display: block; }
 .finding > p { margin: 0; font-size: .85rem; line-height: 1.5; color: var(--text-secondary); }
+/* The other cards in the chat (profile, plan, report) share the finding card's frame. */
+.gen-card { gap: 14px; border-color: var(--border-visible); border-radius: 14px; }
+/* The finding card (A + D): the conclusion in plain words with its key figure, the picture, why and what next. */
+.finding.finding-card { gap: 14px; padding: 18px; border: 1px solid var(--border-visible); border-radius: 14px; }
+.finding-card .fc-top { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; }
+.finding-card .fc-top .chip { display: inline-flex; align-items: center; gap: 6px; }
+.finding-card .fc-lead { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 16px; align-items: center; }
+.finding-card .fc-figure { font: 700 2rem/1 var(--display); color: var(--text-display); letter-spacing: -.02em;
+  max-width: 14ch; overflow-wrap: anywhere; }
+.finding-card .fc-headline { margin: 0; font: 500 1.05rem/1.4 var(--body); color: var(--text-display); }
+.finding-card .fc-visual:empty { display: none; }
+.finding-card .fc-visual { background: var(--surface-raised); border: 1px solid var(--border); border-radius: 10px;
+  padding: 14px; min-width: 0; }
+.finding-card .fc-meaning { display: grid; gap: 8px; border-top: 1px solid var(--border); padding-top: 12px; }
+.finding-card .fc-meaning p { margin: 0; font-size: .88rem; line-height: 1.55; color: var(--text-secondary); }
+.finding-card .fc-meaning b { color: var(--text-primary); font-weight: 500; }
+.finding-card .fc-numbers summary { font: var(--small)/1.5 var(--mono); letter-spacing: .06em; text-transform: uppercase;
+  color: var(--text-secondary); cursor: pointer; }
+.finding-card .fc-numbers .evidence { margin-top: 10px; }
+.finding-card.compact { padding: 14px; gap: 12px; }
+.finding-card.compact .fc-figure { font-size: 1.5rem; }
+.finding-card.compact .fc-headline { font-size: .95rem; }
+.finding-card.compact p { display: block; }
+@media (max-width: 560px) {
+  .finding-card .fc-lead { grid-template-columns: 1fr; gap: 6px; }
+  .finding-card .fc-headline { font-size: 1rem; }
+}
 .evidence { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 0; padding: 0; font-size: .8rem; }
 .evidence div { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 6px; min-width: 0; }
 .evidence dt, .evidence dd { margin: 0; padding: 0; line-height: 1.5; overflow-wrap: anywhere; }
@@ -96,6 +123,7 @@ button.cite-chip.cite-toggle { background: transparent; border-style: dashed; co
 
 .fv-row { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 4px 10px;
   font: .72rem/1.4 var(--mono); color: var(--text-secondary); }
+.fv-scale { font-size: .62rem; color: var(--text-disabled); }
 .fv-row strong { color: var(--text-display); font-weight: 500; }
 .fv-split-bar { display: flex; height: 9px; border-radius: 999px; overflow: hidden; background: var(--black); border: 1px solid var(--border); }
 .fv-split-train, .fv-seg-0 { background: #3b82f6; }

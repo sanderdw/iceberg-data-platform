@@ -135,7 +135,7 @@ export function findingSummaryValue(finding: Finding): string | undefined {
       const lo = num(ev.min), hi = num(ev.max);
       if (lo !== undefined && hi !== undefined) return `${figure(lo, 2)}..${figure(hi, 2)}`;
       const cls = ev.classes as Record<string, { share: number }> | undefined;
-      if (cls) return `${Object.keys(cls).length} classes`;
+      if (cls) return `${Object.keys(cls).length} answers`;
       return undefined;
     }
     case "RELATIONS": {
@@ -222,8 +222,9 @@ function ClearPills({ codes }: { codes?: unknown }) {
   );
 }
 
-// Tailored visual micro-widget per finding type, grounded strictly in `finding.evidence`.
-function FindingVisual({ finding }: { finding: Finding }) {
+// Tailored visual micro-widget per finding type, grounded strictly in `finding.evidence`. Without one of its own, a
+// finding shows its evidence as key/value pairs, unless `plain` is false (the card then has "Show the numbers").
+function FindingVisual({ finding, plain = true }: { finding: Finding; plain?: boolean }) {
   const ev = finding.evidence ?? {};
 
   if (finding.code === "TABLE_SUMMARY") {
@@ -334,7 +335,7 @@ function FindingVisual({ finding }: { finding: Finding }) {
               <span className="fv-bar-num">{figure(val, 2)}</span>
             </div>
           ))}
-          <span className="eyebrow">{measure} · single-column relation to target</span>
+          <span className="eyebrow">How well each column alone predicts the target ({measure})</span>
         </div>
       );
     }
@@ -344,18 +345,25 @@ function FindingVisual({ finding }: { finding: Finding }) {
     const val = num(ev.value ?? ev.share);
     const measure = typeof ev.measure === "string" ? ev.measure.toUpperCase() : "SHARE";
     if (val !== undefined) {
-      const pct = Math.max(2, Math.min(100, val * 100));
+      // An AUC starts at 0.5 for guessing; R² and a share at 0.
+      const auc = measure === "AUC";
+      const from = auc ? 0.5 : 0;
+      const pct = Math.max(2, Math.min(100, ((val - from) / (1 - from)) * 100));
       const danger = finding.code === "LEAKAGE_SUSPECT";
+      const what = finding.code === "ONE_FEATURE_DOMINATES" ? "Its share of what the model relies on"
+        : "How well this column alone predicts";
       return (
         <div className="fv-stack">
           <div className="fv-row">
-            <span>Single-column {measure}</span>
-            <strong className={danger ? "tone-bad" : "tone-warn"}>{figure(val, 4)}</strong>
+            <span>{what} ({measure})</span>
+            <strong className={danger ? "tone-bad" : "tone-warn"}>{figure(val, 3)}</strong>
           </div>
           <div className="fv-gauge-track" aria-hidden="true">
             <div className={`fv-gauge-fill ${danger ? "fill-bad" : "fill-warn"}`} style={{ width: `${pct}%` }} />
-            {danger && <div className="fv-gauge-mark" style={{ left: "95%" }} />}
           </div>
+          {finding.code !== "ONE_FEATURE_DOMINATES" && (
+            <div className="fv-row fv-scale"><span>{auc ? "guessing" : "nothing"}</span><span>{auc ? "always right" : "everything"}</span></div>
+          )}
         </div>
       );
     }
@@ -370,9 +378,9 @@ function FindingVisual({ finding }: { finding: Finding }) {
     return (
       <div className="fv-stack">
         <div className="fv-kpis">
-          <div className="fv-kpi"><span className="fv-num">{figure(testVal, 3)}</span><span className="fv-lbl">Test {metric}</span></div>
-          <div className="fv-kpi"><span className="fv-num">{figure(baseVal, 3)}</span><span className="fv-lbl">Baseline</span></div>
-          <div className="fv-kpi"><span className="fv-num">{figure(skillVal, 2)}</span><span className="fv-lbl">Skill</span></div>
+          <div className="fv-kpi"><span className="fv-num">{figure(testVal, 3)}</span><span className="fv-lbl">Model on unseen rows ({metric})</span></div>
+          <div className="fv-kpi"><span className="fv-num">{figure(baseVal, 3)}</span><span className="fv-lbl">Always guessing</span></div>
+          <div className="fv-kpi"><span className="fv-num">{figure(skillVal, 2)}</span><span className="fv-lbl">Better than guessing (skill)</span></div>
         </div>
         {skillVal !== undefined && (
           <div className="fv-gauge-track" aria-hidden="true">
@@ -441,7 +449,7 @@ function FindingVisual({ finding }: { finding: Finding }) {
 
   // Fallback for other findings: crisp key/value chips
   const lines = evidenceLines(finding);
-  if (lines.length === 0) return null;
+  if (lines.length === 0 || !plain) return null;
   return (
     <dl className="evidence">
       {lines.map(([label, value]) => (
@@ -451,21 +459,79 @@ function FindingVisual({ finding }: { finding: Finding }) {
   );
 }
 
+// How much a finding asks of the person, in words: the same four steps everywhere.
+const ATTENTION: Record<ReturnType<typeof dotTone>, string> = {
+  bad: "Look at this", warn: "Worth knowing", ok: "Good news", info: "Good to know",
+};
+
+// What follows from a finding, in plain words, from its suggestion (runner/findings.py actions).
+export function nextStep(finding: Finding): string | undefined {
+  const s = finding.suggestion ?? {};
+  const column = typeof s.column === "string" ? s.column : finding.column ?? "the column";
+  switch (s.action) {
+    case "exclude":
+      return s.keep === "key"
+        ? `${column} is not learned from. It travels next to each prediction, so you can tell the rows apart.`
+        : `${column} stays out of what the model learns from. Tell the agent if you know it in advance, and it can go back in.`;
+    case "check_timing": return `Check that ${column} is known at the moment you predict. If it is not, leave it out.`;
+    case "check_leakage": return "Check whether a column is only filled in after the outcome: a score this good usually means one is.";
+    case "time_split": return "Test on the latest rows (a time split), as the model will be used: on what comes next.";
+    case "group_split": return "Keep all rows of one entity on the same side of the test (a group split).";
+    case "metric": return `Judge the model with a metric that looks at the rare answer${typeof s.metric === "string" ? `, such as ${s.metric}` : ""}.`;
+    case "drop_rows": return "Rows without an answer are left out of learning and testing.";
+    case "keep_top_levels": return "The model keeps the most common values and counts the rest as 'other'.";
+    case "choose_target": return "Choose another column to predict, or ask the agent what could work.";
+    case "group_classes": return "Group the answers into fewer, larger ones, then profile the table again.";
+    case "check_grain": return "Check what one row is: the same row twice can make the test look better than it is.";
+    case "more_rows": return "More rows would help: the same plan on more data is likely to do better.";
+    case "more_signal": return "Add columns that say more about the outcome, then train again.";
+    case "simpler_model": return "A simpler model, or more rows, would hold up better on new data.";
+    case "reduce_columns": return "Leave out columns that add little.";
+    case "longer_search": return "A longer search might find better settings.";
+    case "read_as_ranking": return "Read its scores as a ranking (higher means more likely), not as exact chances.";
+    case "keep_current_practice": return "Keep doing what you do today until a model does better.";
+    case "retrain": return "Train the plan again on recent data.";
+    case "add_column": return `Put ${column} back in the table, or change the plan.`;
+    default: return undefined;
+  }
+}
+
+// A finding as a card: the conclusion in plain words with its key figure, the picture, why it matters and what
+// happens next; the other numbers behind "Show the numbers". Built only from the finding and the glossary.
 export function FindingCard({ finding, compact = false }: { finding: Finding; compact?: boolean }) {
   const meaning = useMeaning(finding.code);
   const tone = dotTone(finding);
+  const figureValue = findingSummaryValue(finding);
+  const headline = finding.reading ?? meaning;
+  const next = nextStep(finding);
+  const lines = evidenceLines(finding);
   return (
-    <article className={`finding severity-${finding.severity}${compact ? " compact" : ""}`} data-finding={finding.id}>
-      <header>
-        <span className={`fv-dot dot-${tone}`} aria-hidden="true" />
-        <strong>{findingTitle(finding)}</strong>
-        {finding.column && <code>{finding.column}</code>}
-        <span className={`chip severity tone-pill-${tone}`}>{finding.severity}</span>
+    <article className={`finding finding-card tone-${tone}${compact ? " compact" : ""}`} data-finding={finding.id}>
+      <header className="fc-top">
+        <span className="eyebrow">{findingTitle(finding)}{finding.column ? ` · ${finding.column}` : ""}</span>
+        <span className={`chip tone-pill-${tone}`}><span className={`fv-dot dot-${tone}`} aria-hidden="true" />{ATTENTION[tone]}</span>
       </header>
-      {/* What the code concluded for this table, also under a citation; the code's general meaning only when a
-          finding has no reading. */}
-      {finding.reading ? <p className="reading">{finding.reading}</p> : meaning && !compact ? <p>{meaning}</p> : null}
-      <FindingVisual finding={finding} />
+      {(figureValue || headline) && (
+        <div className="fc-lead">
+          {figureValue && <span className="fc-figure">{figureValue}</span>}
+          {headline && <p className="fc-headline reading">{headline}</p>}
+        </div>
+      )}
+      <div className="fc-visual"><FindingVisual finding={finding} plain={false} /></div>
+      {((meaning && finding.reading) || next) && (
+        <div className="fc-meaning">
+          {meaning && finding.reading && <p><b>Why it matters:</b> {meaning}</p>}
+          {next && <p><b>What happens next:</b> {next}</p>}
+        </div>
+      )}
+      {lines.length > 0 && (
+        <details className="fc-numbers">
+          <summary>Show the numbers</summary>
+          <dl className="evidence">
+            {lines.map(([label, value]) => <div key={label}><dt>{label}</dt><dd className="mono">{value}</dd></div>)}
+          </dl>
+        </details>
+      )}
     </article>
   );
 }
