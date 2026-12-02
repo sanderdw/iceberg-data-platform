@@ -18,13 +18,13 @@ x-otel-env: &otel-env
 
 services:
   postgres:
-    image: postgres:18-alpine
+    image: postgres:19-alpine
     environment:
       POSTGRES_DB: polaris
       POSTGRES_USER: polaris
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
     volumes:
-      - postgres18-data:/var/lib/postgresql
+      - postgres19-data:/var/lib/postgresql
     healthcheck:
       test: [CMD-SHELL, "pg_isready -U polaris -d polaris"]
       interval: 3s
@@ -341,7 +341,7 @@ services:
         condition: service_healthy
 
 volumes:
-  postgres18-data:
+  postgres19-data:
   pgadmin-data:
   rustfs-data:
   keycloak-data:

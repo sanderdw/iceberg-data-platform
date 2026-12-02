@@ -55,7 +55,7 @@ jobs:
           uvx pip-audit==2.10.1 -r "$RUNNER_TEMP/requirements.txt" --no-deps --disable-pip
 
   integration:
-    # The platform from this commit, a local OpenMetadata 2.0.10 and this extension, end to end.
+    # The platform from this commit, a local OpenMetadata 2.1.1 and this extension, end to end.
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     defaults:

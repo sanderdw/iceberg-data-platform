@@ -99,7 +99,7 @@ jobs:
           provider.update_memberships(admin["id"], {**{m["team"]: m["role"] for m in admin["memberships"]}, team: "admin"})
           PY
       - name: A test-only PostgreSQL source on the host
-        run: docker run -d --name rep-e2e-postgres -e POSTGRES_USER=e2e -e POSTGRES_PASSWORD=e2e-password -e POSTGRES_DB=e2e -p 55432:5432 --health-cmd "pg_isready -U e2e" --health-interval 2s postgres:18-alpine -c wal_level=logical
+        run: docker run -d --name rep-e2e-postgres -e POSTGRES_USER=e2e -e POSTGRES_PASSWORD=e2e-password -e POSTGRES_DB=e2e -p 55432:5432 --health-cmd "pg_isready -U e2e" --health-interval 2s postgres:19-alpine -c wal_level=logical
       - name: Start the Replication extension (private sources allowed for the host's test sources)
         working-directory: extensions/replication
         env:
@@ -170,7 +170,7 @@ jobs:
           PY
       - name: A test-only PostgreSQL source with logical replication on the host
         if: steps.core.outputs.tag
-        run: docker run -d --name rep-e2e-postgres -e POSTGRES_USER=e2e -e POSTGRES_PASSWORD=e2e-password -e POSTGRES_DB=e2e -p 55432:5432 --health-cmd "pg_isready -U e2e" --health-interval 2s postgres:18-alpine -c wal_level=logical
+        run: docker run -d --name rep-e2e-postgres -e POSTGRES_USER=e2e -e POSTGRES_PASSWORD=e2e-password -e POSTGRES_DB=e2e -p 55432:5432 --health-cmd "pg_isready -U e2e" --health-interval 2s postgres:19-alpine -c wal_level=logical
       - name: This commit's Replication extension against it
         if: steps.core.outputs.tag
         working-directory: extensions/replication

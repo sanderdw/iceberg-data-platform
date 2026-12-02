@@ -42,7 +42,7 @@ images:
   portal: iceberg-data-platform-portal
   users: iceberg-data-platform-users
   notebook: iceberg-data-platform-notebook
-  postgres: postgres:18-alpine
+  postgres: postgres:19-alpine
   polaris: apache/polaris:1.9.1
   polarisAdminTool: apache/polaris-admin-tool:1.9.1
   rustfs: rustfs/rustfs:1.0.7
