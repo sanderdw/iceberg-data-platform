@@ -13,6 +13,7 @@ def render():
     from evaluations.app import create_app
 
     env = {"OIDC_ISSUER": "http://localhost:8080/realms/iceberg", "BRIDGE_CLIENT_ID": "ext-evaluations",
+           "BRIDGE_MCP_CLIENT_ID": "iceberg-evaluations-mcp",
            "BRIDGE_CLIENT_SECRET": "unused", "EVAL_STATE_DIR": tempfile.mkdtemp()}
     app = create_app(Settings.from_env({**os.environ, **env}))
     return json.dumps(app.openapi(), indent=2) + "\n"
