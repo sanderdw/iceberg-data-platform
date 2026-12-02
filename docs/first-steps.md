@@ -59,7 +59,7 @@ claude mcp add --transport http --client-id iceberg-user-mcp iceberg-user http:/
 
 Start Claude Code and ask: "Which tables are in my sandbox database, and what does neighborhood_electricity hold?"
 
-On the first tool call, Claude Code opens Keycloak in your browser. Sign in as `alex`. The agent lists the database, describes the table and previews its rows, with the same permissions Alex has in the portal. [AI agents](ai-agents.md) shows the same setup for Codex and GitHub Copilot.
+On the first tool call, Claude Code opens Keycloak in your browser. Sign in as `alex`. The agent lists the database, describes the table and previews its rows, with the same permissions Alex has in the portal. [AI agents](ai-agents.md) shows the same setup for Codex, GitHub Copilot and other agents.
 
 ## What you did
 
@@ -78,5 +78,5 @@ Every address, with its sign-in, is listed in the [services reference](reference
 - [Connect your own tools](connect.md), such as Python, the DuckDB CLI or DBeaver.
 - [Build a semantic model](build-a-semantic-model.md), so agents answer from agreed metrics.
 - [Run a class](run-a-class.md) on a Kubernetes installation.
-- Add [extensions](extensions.md): Conversational BI, dbt pipelines, Ingestion (dlt), Replication (OLake, beta), Maintenance, Evaluations, Machine Learning and OpenMetadata.
+- Add [extensions](extensions.md): Conversational BI, dbt pipelines, Ingestion (dlt), Replication (OLake, beta), Maintenance (beta), Evaluations, Machine Learning and OpenMetadata.
 - Stuck on something? Check the [FAQ](faq.md).

@@ -90,7 +90,7 @@ The agent tried to register itself with Keycloak, and the platform has no dynami
 
 ### Does my data go to an LLM?
 
-The core platform sends nothing to an LLM (or anything else). A coding agent you connect sees what its tools return. Conversational BI sends the conversation, the compiled SQL and at most 20 rows of each result (`BI_LLM_ROWS`) to the LLM provider you configure. To keep data on your own hardware, point `OPENAI_BASE_URL` at a local OpenAI-compatible server. See [what goes to the LLM](conversational-bi.md#what-goes-to-the-llm).
+The core platform sends nothing to an LLM (or anything else). A coding agent you connect sees what its tools return. Conversational BI sends the conversation, the compiled SQL and at most 20 rows of each result (`BI_LLM_ROWS`) to the LLM provider you configure. To keep data on your own hardware, point `OPENAI_BASE_URL` at a local OpenAI-compatible server. See [what goes to the LLM](conversational-bi.md#what-goes-to-the-llm). Machine Learning sends the conversation and a table's profile, with at most five example values per column (`ML_LLM_EXAMPLES`) and never rows; see its [privacy](machine-learning.md#privacy).
 
 ## Extensions
 

@@ -86,7 +86,7 @@ Polaris stores [Apache Ossie](https://github.com/apache/ossie) semantic models b
 - **Access:** the Reader role of a new database gets `SEMANTIC_MODEL_LIST` and `SEMANTIC_MODEL_READ`. Writers and administrators already have `CATALOG_MANAGE_CONTENT`, which covers creating, replacing and dropping models.
 - **Deleting a database** removes its semantic models first. Polaris refuses to drop a namespace that still holds one.
 - **Where users find them:** **Catalog** in the user portal (the administration portal's **Catalog** lists their names only), the MCP tools `list_semantic_models`, `describe_semantic_model`, `query_semantic_model` and `list_dimension_values` (writers also `publish_semantic_model` and `delete_semantic_model`), the installation's `semantic-model` agent skill, and the example notebook pairs 06 and 07 (DuckDB) and 09 and 10 (Polars), which publish and read one.
-- **Beta:** the Polaris API may change in a later release. Check the [release notes](https://polaris.apache.org/releases/1.9.0/) before upgrading Polaris.
+- **Beta:** the Polaris API may change in a later release. Check the [release notes](https://polaris.apache.org/releases/1.9.1/) before upgrading Polaris.
 
 ## Infrastructure
 
@@ -148,6 +148,6 @@ Mutations require `Content-Type: application/json` and `X-Portal-Request: 1`, in
 
 - Run one portal replica; see [deployment boundaries](develop/keycloak.md#deployment-boundaries).
 - Creations and moves roll back when Polaris or RustFS fails. Database deletion can always be resumed.
-- Polaris 1.8 does not create the PostgreSQL schema when it bootstraps, so `compose.yaml` and the Helm chart name it (`currentSchema=public` in the JDBC URL). A different schema must exist before the first start.
+- Polaris doesn't create the PostgreSQL schema when it bootstraps, so `compose.yaml` and the Helm chart name it (`currentSchema=public` in the JDBC URL). A different schema must exist before the first start.
 - List calls return pages when a client sends a `pageToken` (`LIST_PAGINATION_ENABLED`). Without a token the answer is complete, as the Iceberg REST specification requires, so DuckDB and PyIceberg see every table.
 - To stop the platform or reset all data, see [stop and preserve data](install.md#stop-and-preserve-data), or on Kubernetes [uninstall](install-kubernetes.md#uninstall).

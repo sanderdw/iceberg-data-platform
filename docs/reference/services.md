@@ -13,7 +13,7 @@ The addresses of a [Compose installation](../install.md). Credentials are in `.e
 | Polaris Iceberg REST API | http://localhost:8181/api/catalog | Keycloak bearer token ([connect from your computer](../connect.md)) or client credentials |
 | RustFS console | http://localhost:9001 | `RUSTFS_ACCESS_KEY` + `RUSTFS_SECRET_KEY` |
 | pgAdmin | http://localhost:5050 | Optional ([pgAdmin](../admin-guide.md#pgadmin)); `PGADMIN_EMAIL` + `PGADMIN_PASSWORD` |
-| Conversational BI | http://localhost:3007 | Optional [extension](../conversational-bi.md); Keycloak account |
+| Conversational BI | http://localhost:3007 | Optional [extension](../conversational-bi.md); Keycloak account, MCP through the `iceberg-conversationalbi-mcp` client |
 | dbt pipelines | http://localhost:3004 | Optional [extension](../dbt.md); Keycloak account, MCP through the `iceberg-dbt-mcp` client |
 | Ingestion (dlt) | http://localhost:3008 | Optional [extension](../ingestion.md); Keycloak account, MCP through the `iceberg-ingestion-mcp` client |
 | Replication (OLake, beta) | http://localhost:3014 | Optional [extension](../replication.md); Keycloak account, MCP through the `iceberg-replication-mcp` client |

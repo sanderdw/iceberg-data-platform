@@ -14,6 +14,7 @@ The top menu has five sections. The bar under it names the page you are on and h
   A table built by a pipeline, such as a dbt project, shows its description and a **Produced by** card: the last run, the source revision, the outcome of its tests, links to its upstream tables and a link back to the pipeline.
 - **Notebooks:** open a database in marimo. One bar on top of the notebook has the notebook picker, with your team's notebooks and the examples, and **New** for a notebook of your own. See [notebooks](notebooks.md).
 - **Data shares:** see [data shares](data-shares.md).
+
 The right end of the header is the same in the administration portal, this portal and every extension:
 
 - **Read-only**, when you have the read role in the active team: you can browse its data and change nothing.

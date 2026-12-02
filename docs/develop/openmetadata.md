@@ -19,7 +19,7 @@ flowchart LR
 
 ## Install from source
 
-You need a running platform (core 0.9.1 or later) and an OpenMetadata 2.0 server.
+You need a running platform (core 1.0.0 or later) and an OpenMetadata 2.0 server.
 
 1. From the platform directory, register the extension as a listing extension and recreate the
    platform services:

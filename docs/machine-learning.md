@@ -2,14 +2,21 @@
 
 Machine Learning takes you from a question, such as "which customers will cancel next month?", to a trained and evaluated model and its predictions in an Iceberg table. It is built for analysts who are new to machine learning: an agent interviews you, investigates one of your team's tables, proposes a plan, and after your approval trains three candidates in an isolated run. It then explains how your data looks to machine learning, why it chose the model, and how to read the results. It is an extension: install it next to the platform.
 
-Release 1 handles two kinds of question:
+It handles two kinds of question:
 
 | Problem | You predict | For example |
 | --- | --- | --- |
 | Classification | A category, usually yes or no | Will this customer cancel? Is this flight more than 15 minutes late? |
 | Regression | A number | How many days until delivery? What price will this house sell for? |
 
-Two rules hold everywhere. **The LLM never writes code**: it fills in a plan that the extension checks against a fixed list of steps. **The LLM never supplies a fact**: the extension's code computes every finding and figure, and the agent cites them. A sentence such as "`cancel_date` is only known after a customer has left, so it is left out [F-3a9c1d-4]" links to the finding with its evidence.
+Two rules hold everywhere. **The LLM never writes the code that profiles, trains or scores**: it fills in a plan that the extension checks against a fixed list of steps. **The LLM never supplies a fact**: the extension's code computes every finding and figure, and the agent cites them. A sentence such as "`cancel_date` is only known after a customer has left, so it is left out [F-3a9c1d-4]" links to the finding with its evidence.
+
+| | |
+| --- | --- |
+| Chat | `http://localhost:3015` (the chat, and **Models** with each model's report), listed under **Apps** in the user portal as **Machine Learning** |
+| LLM | Google Gemini, Anthropic, OpenAI, Amazon Bedrock or OpenRouter, set with `LLM_MODEL` in `ml/llm.env` |
+| API | `http://localhost:3015/api/v1` |
+| MCP | `http://localhost:3015/mcp` (Keycloak sign-in through the `iceberg-ml-mcp` client) |
 
 ## Install
 
@@ -32,6 +39,8 @@ Open http://localhost:3015 and sign in. A team administrator enables Machine Lea
     - **[The verdict](#the-verdict)**: *usable*, *weak*, *not better than guessing*, *not better than what you do today* or *suspicious* (too good to be true, which usually means leakage), with why and with [how sure the score is](#how-sure-a-figure-is).
     - **Why this model**: a baseline that always guesses the most common answer or the average, a linear model and XGBoost, each tested with cross-validation. The rule picks the simplest candidate within one standard deviation of the best, so a simple model wins when it is about as good.
     - **How to read the results**: in counts of real rows from the test part, which no candidate saw while training. For yes/no models a slider moves the **cut-off** between yes and no and shows how many false alarms and misses each setting gives; the extension suggests one from your costs. Which columns matter most, how the model does per group, and whether more data would help.
+
+    The agent also draws a chart of the results, such as predicted against actual values, with the numbers it loads from the report.
 6. **Score a table.** Predictions for every row of a table you name, in a new Iceberg table in your team's database: a `prediction`, its `probability` for a category, and `reason_1` to `reason_3` with how much each column pushed that prediction. The scored table shows **Produced by** Machine Learning with its lineage. A model whose verdict is not *usable* scores only after you read why and choose **Use anyway**; its predictions then carry a quality warning.
 7. **Promote.** Promoting moves the plan to the next environment (acceptance, then production) and trains it there on that environment's data, in the databases of the same name. The report compares the new model with the one it replaces.
 
@@ -108,7 +117,7 @@ Next to them the run publishes the semantic model `ml_results`, so you ask [Conv
 claude mcp add --transport http --client-id iceberg-ml-mcp iceberg-ml http://localhost:3015/mcp
 ```
 
-The `machine-learning` skill tells the agent how to interview, plan and explain. Its tools:
+The `machine-learning` [agent skill](agent-skills.md) tells the agent how to interview, plan and explain. Its tools:
 
 | Tool | What it does |
 | --- | --- |
@@ -127,7 +136,7 @@ The `machine-learning` skill tells the agent how to interview, plan and explain.
 | `promote_plan` | Moves a plan to the next environment and trains it there |
 | `delete_model` | Removes a model file from `ml.models`; its history stays. Needs `confirm_name` |
 
-Readers view profiles, plans, runs and reports. Writers profile tables, write plans, train, score and promote to acceptance. Team administrators enable environments, work in production and delete models. Runs always act as the team's service account for that environment.
+What each role may do is in [roles and permissions](reference/roles.md#extensions). Runs always act as the team's service account for that environment.
 
 ### What the tools and the API return
 
@@ -146,10 +155,12 @@ The LLM sees the profile and at most five example values per column (`ML_LLM_EXA
 
 ## Limits
 
-- This release trains classification and regression on one table or view. Forecasting of time series is planned next, then clustering and anomaly detection. There is no text or image learning and no joining of tables: build the table you need with [dbt](dbt.md) first.
+- Machine Learning trains classification and regression on one table or view. Forecasting of time series is planned next, then clustering and anomaly detection. There is no text or image learning and no joining of tables: build the table you need with [dbt](dbt.md) first.
 - Views are read with DuckDB, so only views in the DuckDB SQL dialect work.
 - A training run reads at most `ML_MAX_ROWS` (2,000,000) rows and samples above that; a profile looks closely at `ML_PROFILE_ROWS` (200,000) rows. The hyperparameter search takes at most `ML_SEARCH_MINUTES` (10) minutes.
 - Models are retrained by hand or by promoting; there is no schedule yet.
 - A model is compared with what you do today only when that is one column of the table.
 - The logs of each team's newest `ML_RUN_RETENTION` (200) runs are kept. Older runs keep their report and model, but `get_run_logs` returns no lines for them.
 - A model finds patterns that predict, not their causes.
+
+How it is built: [Machine Learning internals](develop/machine-learning.md).

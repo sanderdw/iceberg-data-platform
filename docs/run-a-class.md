@@ -15,7 +15,7 @@ For a class, install on Kubernetes. Don't share a Compose installation on your l
 - **Your own machine is exposed.** With Compose, the user portal mounts the Docker socket, which gives host-level access. Quick-share puts that portal on the internet, on the laptop you also use for everything else. The Kubernetes chart has no Docker socket: notebooks run as pods in their own namespace, held to the restricted Pod Security standard and NetworkPolicies.
 - **Anyone with the address reaches the sign-in page.** Cloudflare offers no access control for quick tunnels, and their addresses are random and public.
 - **Quick tunnels are for testing only.** Cloudflare gives no uptime guarantee and a limit of 200 concurrent requests. The address changes whenever the tunnel restarts, so every slip you handed out stops working.
-- **Not everything is shared.** dbt and Ingestion are unreachable through the tunnels, and sign-in on `localhost` stops working until you end the session.
+- **Not everything is shared.** Only Conversational BI is shared: the other extensions are unreachable through the tunnels, and sign-in on `localhost` stops working until you end the session.
 
 A Kubernetes installation has stable HTTPS addresses with trusted certificates for every portal, and keeps the Keycloak administration console and the Polaris management API inside the cluster. See the [security model on Kubernetes](security.md#on-kubernetes).
 
@@ -36,7 +36,7 @@ The archive holds the [`kubernetes-install` skill](agent-skills.md) and the othe
 The prompt covers the two choices that matter for a class:
 
 - **Notebooks.** Each participant who opens a notebook runs one pod, and the chart allows 8 at once. Give the cluster room for one pod per participant, each requesting 512 MiB and using up to 2 GiB, or let its node pool scale out.
-- **Extensions.** Install only the ones the class uses. Conversational BI answers every participant's question on your LLM key, at your cost.
+- **Extensions.** Install only the ones the class uses. Conversational BI and the Machine Learning chat answer every participant on your LLM key, at your cost.
 
 ## 2. Sign in as the platform administrator
 

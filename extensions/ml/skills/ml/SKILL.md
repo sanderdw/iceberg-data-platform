@@ -21,7 +21,8 @@ claude mcp add --transport http --client-id iceberg-ml-mcp iceberg-ml http://loc
 
 On a Kubernetes installation the address is `https://ml.<domain>/mcp`; ask the user for the domain. If the
 address does not answer, the extension is not installed: tell the user to run the installer again with
-`ICEBERG_EXTENSIONS=ml`, or on Kubernetes to register it and install its chart.
+`ICEBERG_EXTENSIONS=ml`, or on Kubernetes to register it and install its chart (`kubernetes-install` skill, or the
+documentation's "Add extensions").
 
 ## Workflow
 

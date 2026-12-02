@@ -7,9 +7,9 @@ looks to machine learning, why it chose the model, and how to read the results. 
 Apache Iceberg table. People use the chat; AI agents and scripts use the same capabilities through MCP and a
 REST API.
 
-Two rules hold everywhere: the LLM never writes code (it fills in a plan the extension checks against an
-allowlist), and it never supplies a fact (the extension's code computes the findings and figures, and the
-agent cites them).
+Two rules hold everywhere: the LLM never writes the code that profiles, trains or scores (it fills in a plan
+the extension checks against an allowlist), and it never supplies a fact (the extension's code computes the
+findings and figures, and the agent cites them).
 
 This is an extension: its own Compose project (`iceberg-ml`) and Helm chart (`deploy/helm/iceberg-ml`,
 published as `oci://ghcr.io/sanderdw/charts/iceberg-ml`), dependencies, images, version and releases. It uses

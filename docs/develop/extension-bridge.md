@@ -15,7 +15,7 @@ flowchart LR
         App[Gateway: UI, API and MCP]
         Worker[Query worker]
     end
-    Person[User or AI agent] -->|Keycloak sign-in: ext-id clients| App
+    Person[User or AI agent] -->|Keycloak sign-in: ext-id and iceberg-id-mcp clients| App
     App -->|User context, automation principals, tokens| Bridge
     Worker -->|Short-lived Iceberg REST token| Polaris
     Worker -->|Vended credentials| RustFS
@@ -46,4 +46,7 @@ On Kubernetes, the platform chart's `extensions` value registers an extension: `
 | dbt pipelines | [`extensions/dbt`](https://github.com/sanderdw/iceberg-data-platform/tree/main/extensions/dbt) | [dbt pipelines](dbt.md) |
 | Ingestion (dlt) | [`extensions/ingestion`](https://github.com/sanderdw/iceberg-data-platform/tree/main/extensions/ingestion) | [Ingestion (dlt)](ingestion.md) |
 | Replication (OLake) | [`extensions/replication`](https://github.com/sanderdw/iceberg-data-platform/tree/main/extensions/replication) | [Replication (OLake)](replication.md) |
+| Maintenance | [`extensions/maintenance`](https://github.com/sanderdw/iceberg-data-platform/tree/main/extensions/maintenance) | [Maintenance](maintenance.md) |
+| Evaluations | [`extensions/evaluations`](https://github.com/sanderdw/iceberg-data-platform/tree/main/extensions/evaluations) | [Evaluations](evaluations.md) |
+| Machine Learning | [`extensions/ml`](https://github.com/sanderdw/iceberg-data-platform/tree/main/extensions/ml) | [Machine Learning](machine-learning.md) |
 | OpenMetadata | [`extensions/openmetadata`](https://github.com/sanderdw/iceberg-data-platform/tree/main/extensions/openmetadata) | [OpenMetadata](openmetadata.md) |

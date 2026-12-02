@@ -94,10 +94,11 @@ platform:
   `data-rustfs-0`;
 - the Secret `iceberg-platform`, and the extensions' Secrets `iceberg-dbt`, `iceberg-ingestion` (its
   `ING_SECRET_KEY` encrypts the stored source passwords), `iceberg-replication` (its `REP_SECRET_KEY`
-  likewise), `iceberg-maintenance` and `iceberg-conversationalbi`;
+  likewise), `iceberg-maintenance`, `iceberg-conversationalbi` and `iceberg-ml`;
 - the extensions' volumes `dbt-state` (projects and their Git repositories), `dbt-artifacts`,
-  `ing-state`, `ing-artifacts`, `rep-state`, `rep-artifacts`, `mnt-state` (policies and table health) and `mnt-artifacts`, and the
-  notebook volumes in `iceberg-notebooks`.
+  `ing-state`, `ing-artifacts`, `rep-state`, `rep-artifacts`, `mnt-state` (policies and table health),
+  `mnt-artifacts`, `cbi-state` (the conversations kept for live evaluation), `evaluations-state`,
+  `ml-state` (plans, runs and models) and `ml-artifacts`, and the notebook volumes in `iceberg-notebooks`.
 
 ### Use a managed PostgreSQL
 
@@ -168,7 +169,7 @@ helm install iceberg oci://ghcr.io/sanderdw/charts/iceberg-data-platform --versi
   --create-namespace --set baseDomain=data.example.com --set tls.clusterIssuer=letsencrypt-prod \
   --set polaris.external.enabled=true --wait --timeout 15m
 kubectl -n iceberg get configmap iceberg-polaris-values -o jsonpath='{.data.values\.yaml}' > polaris-values.yaml
-helm install catalog polaris --repo https://downloads.apache.org/polaris/helm-chart --version 1.9.0 \
+helm install catalog polaris --repo https://downloads.apache.org/polaris/helm-chart --version 1.9.1 \
   -n iceberg -f polaris-values.yaml --wait --timeout 10m
 # Optional, now that Polaris runs: demo accounts and data.
 helm upgrade iceberg oci://ghcr.io/sanderdw/charts/iceberg-data-platform --version 0.9.12 -n iceberg \
@@ -236,7 +237,7 @@ helm install ml $chart/iceberg-ml --version 0.0.1 $common --set llm.existingSecr
   reach only the catalog, storage and the launcher.
 - **Machine Learning** runs every profile, training and scoring run as a Job in `iceberg-ml-runs`,
   with the same isolation as on Docker. Its runs have no internet: they reach only the catalog, storage
-  and the gateway.
+  and the launcher.
 - **Conversational BI** needs an LLM: `LLM_MODEL` is a Pydantic AI model string, next to its
   provider's variables, as in [change the model](conversational-bi.md#change-the-model). To change the
   model, replace the Secret and restart the gateway: `kubectl -n iceberg rollout restart deploy/cbi-gateway`.
@@ -308,7 +309,7 @@ kubectl -n iceberg logs deploy/keycloak
 
 The workloads are the Deployments `portal`, `users`, `bridge`, `keycloak`, `monitor` and `polaris`,
 and the StatefulSets `postgres` and `rustfs`; each extension adds its own (`dbt`, `ingestion`,
-`cbi-gateway`, `cbi-runtime`).
+`replication`, `maintenance`, `cbi-gateway`, `cbi-runtime`, `evaluations`, `ml`, `ml-runtime`).
 
 To collect the logs and traces in your own backend, set `otel.endpoint`; see
 [Send logs and traces to OpenTelemetry](observability.md#kubernetes).
@@ -331,12 +332,12 @@ kubectl -n iceberg logs job/keycloak-bootstrap
 ## Uninstall
 
 ```bash
-helm uninstall conversationalbi dbt ingestion replication maintenance -n iceberg   # the extensions you installed
+helm uninstall ml evaluations conversationalbi dbt ingestion replication maintenance -n iceberg   # the extensions you installed
 helm uninstall iceberg -n iceberg
 ```
 
 This removes the platform and the extensions, but keeps their Secrets (`iceberg-platform`,
-`iceberg-dbt`, `iceberg-ingestion`, `iceberg-replication`, `iceberg-maintenance`, `iceberg-conversationalbi`), the volumes with your data and the
+`iceberg-dbt`, `iceberg-ingestion`, `iceberg-replication`, `iceberg-maintenance`, `iceberg-conversationalbi`, `iceberg-ml`), the volumes with your data and the
 notebooks namespace `iceberg-notebooks` with the notebook files. Installing again with the same
 names finds them. To remove everything, delete the namespaces `iceberg` and `iceberg-notebooks`;
 this cannot be undone. A managed PostgreSQL is not part of the cluster: delete its databases yourself.

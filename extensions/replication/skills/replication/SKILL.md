@@ -21,7 +21,8 @@ claude mcp add --transport http --client-id iceberg-user-mcp iceberg-user http:/
 The user portal's server (`iceberg-user`) reads the replicated tables. On a Kubernetes installation
 the addresses are `https://replicate.<domain>/mcp` and `https://users.<domain>/mcp`; ask the user for
 the domain. If the Replication address does not answer, the extension is not installed: stop and
-tell the user to run the installer again with `ICEBERG_EXTENSIONS=replication`.
+tell the user to run the installer again with `ICEBERG_EXTENSIONS=replication`, or on Kubernetes to
+register it and install its chart (`kubernetes-install` skill, or the documentation's "Add extensions").
 
 ## Replication or Ingestion
 

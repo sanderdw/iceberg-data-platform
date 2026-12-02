@@ -38,7 +38,7 @@ Document formats that are stored keep their own keys: question-set YAML, pipelin
 
 ## Delete and confirmation
 
-A delete needs the resource's exact current name when the resource is addressed by an opaque id and deleting it removes data, history, authored content or other people's access. Databases, data shares, dbt projects, pipelines, replications and question sets need it. `delete_semantic_model` also asks for the name, as a deliberate safeguard.
+A delete needs the resource's exact current name when the resource is addressed by an opaque id and deleting it removes data, history, authored content or other people's access. Databases, data shares, dbt projects, pipelines, replications, question sets, and Machine Learning's plans and models need it. `delete_semantic_model` also asks for the name, as a deliberate safeguard.
 
 Pass it as `?confirmName=` in REST and `confirm_name` in MCP, never as a JSON body on `DELETE`. A wrong name is 422 `confirmation_mismatch`.
 
@@ -93,6 +93,8 @@ dbt, Ingestion, Replication and Maintenance share one run contract.
 Start and get take `wait`: seconds, 0 by default and at most 600. The call returns when the run is final or the time has passed, with the run as it is then.
 
 A run has `id`, its parent under the parent's noun, `environment`, `status`, `triggeredBy`, `agent`, `scheduled`, `createdAt`, `startedAt`, `finishedAt`, `exitCode`, `summary`, `error` and, on start and get, `results`.
+
+Machine Learning's runs have their own kinds and parents, so it keeps get, logs and stop and the statuses (without `incomplete` and `partial`), and starts each run from the action it serves, with 202 and the run: `POST /profiles`, `POST /plans/{plan}/train` and `POST /models/{model}/score`. `POST /plans/{plan}/promote` returns 200 with the promotion, which holds its training run. `GET /runs` lists them across plans, filtered by `team`, `environment`, `plan` or `kind`.
 
 ## Schedules
 

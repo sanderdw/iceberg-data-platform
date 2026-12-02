@@ -12,7 +12,7 @@ OpenMetadata 2.0 has no Iceberg connector of its own: it reaches Iceberg only th
 
 ## Install
 
-OpenMetadata runs with the Compose installation only; it has no Helm chart yet. The platform installer doesn't add this extension, because it needs an OpenMetadata server and a bot token. It has its own installer instead, run on the machine where the platform is installed (in `~/iceberg-data-platform`, version 0.9.1 or later).
+OpenMetadata runs with the Compose installation only; it has no Helm chart yet. The platform installer doesn't add this extension, because it needs an OpenMetadata server and a bot token. It has its own installer instead, run on the machine where the platform is installed (in `~/iceberg-data-platform`, version 1.0.0 or later).
 
 ### Try it with a local OpenMetadata
 
@@ -34,7 +34,7 @@ It asks for:
 
 - **The OpenMetadata API address**, as the extension's container reaches it, such as `https://metadata.example.com/api`.
 - **A bot token**: the JWT of an OpenMetadata bot (**Settings > Bots**, for example `ingestion-bot`). The bot needs to create and delete database services, databases, schemas, tables, metrics, domains, data products, lineage, glossaries, glossary terms, classifications and tags. Without permission to create teams, listings are published without owners.
-- **Where people browse OpenMetadata** (optional), such as `https://metadata.example.com`. The user portal's **OpenMetadata** link opens it.
+- **Where people browse OpenMetadata** (optional), such as `https://metadata.example.com`. **OpenMetadata** in the **Apps** menu opens it.
 
 To install without questions, pass them in the environment:
 
@@ -80,7 +80,7 @@ From a source checkout, see [Install from source](develop/openmetadata.md#instal
 | Database | Database, with the database name as display name |
 | Namespace | Database schema |
 | Listed table or view | Table (type Iceberg or View) with columns, types, descriptions and partitioning |
-| Semantic model metric | Metric with its description, synonyms, AI context, SQL expression and dimensions, and lineage from the tables it reads |
+| Semantic model metric, also a dataset's own | Metric with its description, synonyms, AI context, SQL expression and dimensions, and lineage from the tables it reads |
 | Semantic model, its datasets and described fields | Glossary terms in the `Iceberg Data Platform` glossary. Tables and columns are tagged with the terms of the datasets and fields that read them; a table's description adds what its dataset means and its AI context, and a column without a description gets its field's description, synonyms and AI context (such as examples) |
 | Field label | Tag in the `Iceberg Data Platform labels` classification (named `iceberg__Iceberg Data Platform labels`), on the field's column and glossary term. Ossie calls a label a "label for categorization"; the flights example uses it for the ontology concept a field holds, such as `Delay` or `AirportCode`, so one tag finds every delay column |
 | Owning team | Team, as owner |
@@ -103,6 +103,6 @@ Unlisting a share, revoking it or letting it expire removes it from OpenMetadata
 | `OM_POLL_SECONDS` | `60` | How often new, changed and removed listings are picked up |
 | `OM_FULL_SYNC_SECONDS` | `900` | How often everything is published again, including schema and semantic model edits |
 | `OM_VERIFY_TLS` | `true` | Verify OpenMetadata's certificate |
-| `OM_UI_URL` | | Where people browse OpenMetadata, such as `https://metadata.example.com`. The user portal's **OpenMetadata** link opens it; without it, the link shows the status |
+| `OM_UI_URL` | | Where people browse OpenMetadata, such as `https://metadata.example.com`. **OpenMetadata** in the **Apps** menu opens it; without it, that entry shows the status |
 
 How it is built: [OpenMetadata internals](develop/openmetadata.md).
