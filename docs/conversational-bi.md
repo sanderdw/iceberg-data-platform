@@ -31,7 +31,8 @@ On Kubernetes, install its chart next to the platform's; see [Install on Kuberne
 
 ## Explore a model
 
-Pick a model, then open **Guide** next to the conversation. It shows the model as its owner wrote it:
+Pick a model in the column left of the conversation. It opens there with its guide, which shows the model as
+its owner wrote it:
 
 - **About**: the description, the datasets and their tables, and any table you cannot read.
 - **Try asking**: the owner's example questions (`ai_context.examples`), or questions built from the
@@ -44,7 +45,8 @@ Pick a model, then open **Guide** next to the conversation. It shows the model a
 - **Owner guidance** and **how the datasets join**: the instructions the agent follows, and the relationships.
 
 Questions from the guide name metrics and fields exactly as the model spells them, so the agent does not
-have to guess. On narrow screens the guide covers the chat and closes when you ask.
+have to guess. **Hide the guide** folds it; on a phone it starts folded, and asking scrolls to the chat.
+**New conversation**, at the top of the column, clears the conversation after a confirmation.
 
 ## Connect an AI agent
 

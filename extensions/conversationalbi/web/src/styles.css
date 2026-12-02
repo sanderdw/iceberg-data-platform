@@ -126,12 +126,21 @@ section.chat > .panel-heading { flex: none; padding-top: 24px; }
 #clear, #guide, .confirm button { min-height: 44px; padding: 8px 20px; }
 .chat-actions { display: flex; align-items: center; flex-wrap: wrap; justify-content: flex-end; gap: 8px 12px; }
 
-/* Model guide: a third column next to the chat; on narrower screens it covers the chat from the right. */
-.workbench.with-guide { grid-template-columns: 240px minmax(0, 1fr) 360px; gap: 40px; }
-.guide { min-width: 0; min-height: 0; overflow-y: auto; }
-.guide .panel-heading { position: sticky; top: 0; z-index: 1; background: var(--black); }
-.guide .panel-heading button { min-height: 36px; padding: 8px 16px; }
-.guide-body { display: grid; gap: 32px; padding-bottom: 24px; }
+/* The column left of the chat: New conversation, then the models. The selected model opens into a panel, the one
+   filled surface of the column, with its guide: what to ask of it. The column scrolls on its own, so the chat keeps
+   the full height and width. */
+.workbench { grid-template-columns: 300px minmax(0, 1fr); }
+.catalog { display: flex; flex-direction: column; gap: 16px; }
+.catalog > #clear { align-self: flex-start; }
+.catalog > .confirm { justify-content: flex-start; }
+.catalog > .panel-heading { padding: 8px 0 0; }
+#refresh { min-height: 44px; }
+.model-panel { margin: 8px 0; padding: 0 24px 24px; border-radius: 16px; background: var(--surface); }
+.catalog .model-panel button.db { border-bottom: 0; padding-top: 24px; }
+.catalog .model-panel button.db.selected { color: var(--text-display); }
+.model-panel button.guide-toggle { padding-inline: 0; }
+.guide { min-width: 0; padding-top: 8px; }
+.guide-body { display: grid; gap: 32px; }
 .guide-body section { display: grid; gap: 12px; min-width: 0; }
 .guide .chip { overflow-wrap: anywhere; }
 .guide-questions { display: grid; gap: 8px; }
@@ -222,10 +231,8 @@ th:first-child, td:first-child { padding-left: 0; }
   .intro { padding-left: 0; }
   #workspace-screen { padding-inline: 32px; }
   #settings-screen { padding-inline: 32px; }
-  .workbench, .workbench.with-guide { grid-template-columns: 200px minmax(0, 1fr); gap: 32px; }
-  .guide { position: fixed; inset: 0 0 0 auto; z-index: 20; width: min(420px, 100vw); padding: 0 24px; background: var(--black);
-    border-left: 1px solid var(--border-visible); }
-  .guide .panel-heading { padding-top: 24px; }
+  .workbench { grid-template-columns: 260px minmax(0, 1fr); gap: 32px; }
+  .model-panel { padding: 0 16px 16px; }
 }
 @media (max-width: 700px) {
   :root { --large: 2.25rem; }

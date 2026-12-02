@@ -5,6 +5,11 @@
 The REST API and the MCP tools follow the platform's one set of conventions. Nothing of the old shapes
 is kept: update scripts and agent instructions.
 
+- **The chat keeps its room.** The selected model opens in the column left of the chat, with its guide; the
+  guide is no longer a third column, and the model's details no longer fill the page heading once the
+  conversation starts. **New conversation** (was **Clear**) is at the top of that column.
+- **A reload keeps the conversation.** The chat reconnects to its thread, and the runtime replays every run of
+  it, not only the last 100.
 - **MCP client `iceberg-conversationalbi-mcp`.** The Keycloak client for agents is named after the server
   (`iceberg-conversationalbi`), as on the platform; `ext-conversationalbi-mcp` is disabled. Register the
   server again with the new client ID. The extension reads it from `BRIDGE_MCP_CLIENT_ID` and no longer

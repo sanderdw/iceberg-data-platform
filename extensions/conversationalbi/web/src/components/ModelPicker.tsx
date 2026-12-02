@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { sameRef, type ModelEntry, type ModelRef, type NotEnabled } from "../api";
 import { settingsHref, useEnvironmentChange } from "./Settings";
 import { Icon } from "./Icon";
@@ -9,10 +9,12 @@ type Props = {
   selected?: ModelRef | null;
   onSelect: (entry: ModelEntry) => void;
   onEnabled: () => void;
+  /** Shown under the selected model, in its panel: what to ask of it. */
+  detail?: ReactNode;
 };
 
 // Like the user portal's catalog list: team models first, then those shared with the team.
-export function ModelPicker({ models, notEnabled, selected, onSelect, onEnabled }: Props) {
+export function ModelPicker({ models, notEnabled, selected, onSelect, onEnabled, detail }: Props) {
   const [busy, setBusy] = useState<string>();
   const [error, setError] = useState<string>();
   const groups: [string, ModelEntry[]][] = [
@@ -39,7 +41,7 @@ export function ModelPicker({ models, notEnabled, selected, onSelect, onEnabled 
           <div className="database-group-title">{label}</div>
           {entries.map((m) => {
             const active = sameRef(m.model, selected);
-            return (
+            const button = (
               <button key={m.key} type="button" className={`db${active ? " selected" : ""}`} aria-pressed={active} onClick={() => onSelect(m)}>
                 <Icon kind="semantic-model" />
                 <span className="database-label">
@@ -51,6 +53,8 @@ export function ModelPicker({ models, notEnabled, selected, onSelect, onEnabled 
                 </span>
               </button>
             );
+            // The selected model opens into a panel, the one filled surface of the column.
+            return active ? <div key={m.key} className="model-panel">{button}{detail}</div> : button;
           })}
         </section>
       ))}

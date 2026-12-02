@@ -7,22 +7,18 @@ type Props = {
   error?: string;
   busy: boolean;
   onAsk: (question: string) => void;
-  onClose: () => void;
 };
 
 const GRAINS = "DAY · WEEK · MONTH · QUARTER · YEAR";
 
 // What a person can ask of the selected model, from the owner's own text: its metrics, what each can be
 // split by, the guidance and how the datasets join. Every question it offers names fields as the model does.
-export function ModelGuide({ model, error, busy, onAsk, onClose }: Props) {
+// It opens under the selected model, in the column left of the chat.
+export function ModelGuide({ model, error, busy, onAsk }: Props) {
   const [picked, setPicked] = useState<string | null>(null);
   const metric = model?.metrics.find((m) => m.name === picked);
   return (
-    <aside className="guide" aria-label="Model guide">
-      <div className="panel-heading">
-        <h2>Model guide</h2>
-        <button type="button" className="quiet" onClick={onClose}>Close</button>
-      </div>
+    <div className="guide" role="region" aria-label="Model guide">
       {error && <p className="notice-error" role="alert">{error}</p>}
       {!model && !error && <p className="hint">[ LOADING ]</p>}
       {model && (
@@ -97,7 +93,7 @@ export function ModelGuide({ model, error, busy, onAsk, onClose }: Props) {
           )}
         </div>
       )}
-    </aside>
+    </div>
   );
 }
 

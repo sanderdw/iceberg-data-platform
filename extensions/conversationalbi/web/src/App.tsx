@@ -13,9 +13,9 @@ import { starterQuestions } from "./guide";
 type Session = { authenticated: boolean; user?: string };
 type Models = { semanticModels: ModelEntry[]; notEnabled: NotEnabled[] };
 const RETURN_KEY = "cbi-return-hash";
-const GUIDE_KEY = "cbi-guide";
-// Below this width the guide covers the chat instead of standing next to it.
-const narrow = () => matchMedia("(max-width: 1100px)").matches;
+const THREAD_KEY = "cbi-thread";
+// On a phone the column of models stacks above the chat.
+const phone = () => matchMedia("(max-width: 700px)").matches;
 
 // A catalog link such as #/ask?database=db-…&namespace=["ai_flights"]&model=flights selects that model.
 function deepLink(): ModelRef | null {
@@ -138,36 +138,29 @@ function SignIn() {
   );
 }
 
-function Fact({ label, value }: { label: string; value?: string }) {
-  return (
-    <div className="fact">
-      <span className="eyebrow">{label}</span>
-      <strong>{value || "—"}</strong>
-    </div>
-  );
-}
-
-// The guide stays open on wide screens unless the person closed it; on narrow ones it opens on request.
-function useGuideOpen() {
-  const [open, setOpen] = useState(() => {
-    try {
-      return !narrow() && localStorage.getItem(GUIDE_KEY) !== "closed";
-    } catch {
-      return !narrow();
-    }
-  });
-  const set = useCallback((next: boolean) => {
-    setOpen(next);
-    try {
-      if (!narrow()) localStorage.setItem(GUIDE_KEY, next ? "open" : "closed");
-    } catch {
-      /* Storage can be blocked; the choice then lasts until the page reloads. */
-    }
-  }, []);
-  return [open, set] as const;
-}
-
 type Described = { key: string; model?: ModelDescription; error?: string };
+
+// The chat's thread, one per browser tab and person: after a reload the chat connects to it again and the runtime
+// replays the conversation. Clearing it starts a new thread.
+function useThread(user: string) {
+  const [thread, setThread] = useState(() => {
+    try {
+      const saved = JSON.parse(sessionStorage.getItem(THREAD_KEY) ?? "null") as { user?: string; thread?: string } | null;
+      if (saved?.user === user && typeof saved.thread === "string") return saved.thread;
+    } catch {
+      /* Start a new one. */
+    }
+    return crypto.randomUUID();
+  });
+  useEffect(() => {
+    try {
+      sessionStorage.setItem(THREAD_KEY, JSON.stringify({ user, thread }));
+    } catch {
+      /* Without storage a reload starts a new conversation. */
+    }
+  }, [user, thread]);
+  return [thread, setThread] as const;
+}
 
 function Workspace({ user }: { user: string }) {
   useGenerativeUI();
@@ -177,12 +170,13 @@ function Workspace({ user }: { user: string }) {
   const [apps, setApps] = useState<Me>();
   const settings = useSettingsRoute();
   const [problem, setProblem] = useState<string>();
-  const [threadId, setThreadId] = useState(() => crypto.randomUUID());
+  const [threadId, setThreadId] = useThread(user);
   const selected = (agent.state as { model?: ModelRef } | undefined)?.model ?? null;
   const current = models?.semanticModels.find((m) => sameRef(m.model, selected));
   // The full heading introduces a model; once the conversation starts it shrinks to one line.
   const started = (agent.messages?.length ?? 0) > 0;
-  const [guideOpen, setGuideOpen] = useGuideOpen();
+  // The guide opens under the selected model; on a phone it waits to be asked for, so the chat stays near.
+  const [guideOpen, setGuideOpen] = useState(() => !phone());
   const [described, setDescribed] = useState<Described>();
   const description = described && current && described.key === current.key ? described : undefined;
   const currentKey = current?.key;
@@ -199,7 +193,8 @@ function Workspace({ user }: { user: string }) {
       live = false;
     };
   }, [currentKey, models]);
-  // Before the first question the chat offers the owner's examples, or questions built from the model.
+  // Before the first question the chat offers the owner's examples, or questions built from the model; checked
+  // again when the chat starts, so a conversation replayed after a reload shows none.
   const starters = description?.model ? starterQuestions(description.model) : [];
   useConfigureSuggestions({
     consumerAgentId: "analyst",
@@ -207,14 +202,15 @@ function Workspace({ user }: { user: string }) {
     suggestions: current
       ? starters.map((q) => ({ title: q, message: q }))
       : [{ title: "Which data can I explore?", message: "Which semantic models can I ask about?" }],
-  }, [current ? starters.join("\n") : null]);
-  // A question from the guide goes to the chat as if typed; on a narrow screen the guide makes way for it.
+  }, [current ? starters.join("\n") : null, started]);
+  // A question from the guide goes to the chat as if typed; on a phone the page scrolls to the chat.
+  const chat = useRef<HTMLElement>(null);
   const ask = useCallback((question: string) => {
     if (agent.isRunning) return;
     agent.addMessage({ id: crypto.randomUUID(), role: "user", content: question });
     copilotkit.runAgent({ agent }).catch(() => undefined);
-    if (narrow()) setGuideOpen(false);
-  }, [agent, copilotkit, setGuideOpen]);
+    if (phone()) chat.current?.scrollIntoView({ block: "start" });
+  }, [agent, copilotkit]);
 
   const select = useCallback(
     (entry: ModelEntry) => agent.setState({ ...(agent.state ?? {}), model: entry.model, lastResultId: null }),
@@ -263,8 +259,6 @@ function Workspace({ user }: { user: string }) {
   // On a phone the page scrolls, the models come first and the chat is one screen high. Picking a
   // model scrolls to the chat. While the question field has focus, also after the keyboard resized the
   // page, the chat fills the screen with the field at the bottom.
-  const chat = useRef<HTMLElement>(null);
-  const phone = () => matchMedia("(max-width: 700px)").matches;
   const picked = useRef(false);
   const pick = useCallback((entry: ModelEntry) => {
     picked.current = phone();
@@ -324,65 +318,56 @@ function Workspace({ user }: { user: string }) {
       )}
       {/* Hidden, not removed, on the Settings page: the conversation stays. */}
       <main id="workspace-screen" className={started ? "started" : undefined} hidden={!!settings}>
-        <section className={`workspace-heading${started ? " compact" : ""}`}>
-          <div>
-            <div className="eyebrow">{current ? (current.shared ? "SHARED SEMANTIC MODEL" : "TEAM SEMANTIC MODEL") : "CONVERSATIONAL BI"}</div>
-            <h1>{current ? current.model.name : "Ask"}<span className="dot-accent">.</span></h1>
-            <p>{current
-              ? "Ask about its metrics in plain language. Every answer shows the query, the join path and the metric definitions."
-              : "Pick a semantic model of your team, or one shared with your team, and ask about its metrics."}</p>
-          </div>
-          {current && (
-            <div className="workspace-context">
-              <Fact label="Database" value={`${current.databaseName} · ${current.model.namespace.join(".")}`} />
-              <Fact label="Environment" value={current.environment} />
-              <Fact label="Owner" value={current.teamName} />
+        {/* Before the first question the page introduces the model; after it the chat takes the full height. */}
+        {!started && (
+          <section className="workspace-heading">
+            <div>
+              <div className="eyebrow">{current ? (current.shared ? "SHARED SEMANTIC MODEL" : "TEAM SEMANTIC MODEL") : "CONVERSATIONAL BI"}</div>
+              <h1>{current ? current.model.name : "Ask"}<span className="dot-accent">.</span></h1>
+              <p>{current
+                ? "Ask about its metrics in plain language. Every answer shows the query, the join path and the metric definitions."
+                : "Pick a semantic model of your team, or one shared with your team, and ask about its metrics."}</p>
             </div>
-          )}
-        </section>
-        <div className={`workbench${current && guideOpen ? " with-guide" : ""}`}>
+          </section>
+        )}
+        <div className="workbench">
+          {/* The models, the selected one opened with its guide: the conversation's subject stays in this column. */}
           <aside className="catalog">
+            {confirming && started ? (
+              <div className="confirm" role="group" aria-label="Clear the conversation?">
+                <span className="eyebrow">Clear the conversation?</span>
+                <button type="button" className="quiet" onClick={() => setConfirming(false)} autoFocus>Cancel</button>
+                <button type="button" id="clear-confirm" onClick={clear}>Clear</button>
+              </div>
+            ) : (
+              <button type="button" id="clear" className="quiet" onClick={() => setConfirming(true)} disabled={!started}>New conversation</button>
+            )}
             <div className="panel-heading">
-              <h2>Models</h2>
-              <button type="button" id="refresh" className="quiet" aria-label="Refresh models" onClick={load}><Icon kind="refresh" /></button>
+              <div className="eyebrow">MODELS</div>
+              <button type="button" id="refresh" className="ghost" aria-label="Refresh models" onClick={load}><Icon kind="refresh" /></button>
             </div>
             {models ? (
-              <ModelPicker models={models.semanticModels} notEnabled={models.notEnabled} selected={selected} onSelect={pick} onEnabled={load} />
+              <ModelPicker models={models.semanticModels} notEnabled={models.notEnabled} selected={selected} onSelect={pick} onEnabled={load}
+                detail={current && (
+                  <>
+                    <button type="button" className="ghost guide-toggle" aria-expanded={guideOpen} onClick={() => setGuideOpen(!guideOpen)}>
+                      {guideOpen ? "Hide the guide" : "Guide"}
+                    </button>
+                    {guideOpen && <ModelGuide key={current.key} model={description?.model} error={description?.error} busy={agent.isRunning} onAsk={ask} />}
+                  </>
+                )} />
             ) : (
               <p className="hint">[ LOADING ]</p>
             )}
             {problem && <p className="notice-error" role="alert">{problem}</p>}
           </aside>
           <section className="chat" aria-label="Chat" ref={chat}>
-            <div className="panel-heading">
-              <h2>Conversation</h2>
-              <div className="chat-actions">
-                {current && (
-                  <button type="button" id="guide" className="quiet" aria-expanded={guideOpen} onClick={() => setGuideOpen(!guideOpen)}>
-                    Guide
-                  </button>
-                )}
-                {confirming && started ? (
-                  <div className="confirm" role="group" aria-label="Clear the conversation?">
-                    <span className="eyebrow">Clear the conversation?</span>
-                    <button type="button" className="quiet" onClick={() => setConfirming(false)} autoFocus>Cancel</button>
-                    <button type="button" id="clear-confirm" onClick={clear}>Clear</button>
-                  </div>
-                ) : (
-                  <button type="button" id="clear" className="quiet" onClick={() => setConfirming(true)} disabled={!started}>Clear</button>
-                )}
-              </div>
-            </div>
             <CopilotChat key={threadId} threadId={threadId} agentId="analyst"
               labels={{
                 chatInputPlaceholder: current ? `Ask about ${current.model.name}…` : "Select a model, or ask which data you can explore…",
                 chatDisclaimerText: "Answers come from governed queries on the selected model. Check the query card for definitions and SQL.",
               }} />
           </section>
-          {current && guideOpen && (
-            <ModelGuide key={current.key} model={description?.model} error={description?.error} busy={agent.isRunning}
-              onAsk={ask} onClose={() => setGuideOpen(false)} />
-          )}
         </div>
       </main>
     </>
