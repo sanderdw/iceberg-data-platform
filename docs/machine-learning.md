@@ -29,6 +29,18 @@ The installer asks for the chat's LLM (a [Pydantic AI](https://ai.pydantic.dev/m
 
 Open http://localhost:3015 and sign in. A team administrator enables Machine Learning once per environment, under **Settings** › **Environments**, through an AI agent (`enable_environment`) or with `POST /api/v1/teams/{team}/environments/{environment}`. On Kubernetes, register it as `extensions.ml.host` and install its chart `iceberg-ml` ([add extensions](install-kubernetes.md#add-extensions)).
 
+## Change the LLM
+
+The chat's LLM is in `ml/llm.env` in the installation directory, readable only by you and given only to the gateway container: `LLM_MODEL` with its provider's key, the same model strings and keys as [Conversational BI's](conversational-bi.md#change-the-model). After a change, start the gateway again from the installation directory:
+
+```bash
+docker compose -f ml/compose.yaml up -d --wait
+```
+
+Compose recreates the gateway with the new values; plans, models and runs stay. The health check (`/api/health`) reports `llm: ready` once the chat has its LLM, or what is wrong: `not_configured`, `missing_credentials` (no key for that provider), `unknown_model`, `missing_package` or `misconfigured`.
+
+On Kubernetes, change `llm.model` and `llm.env` with `helm upgrade`, which restarts the gateway. With `llm.existingSecret`, replace the Secret, then restart it with `kubectl -n iceberg rollout restart deploy/ml`.
+
 ## Use it
 
 1. **Say what you want to predict.** Start the chat with a sentence like "I want to predict churn from `crm.customers`". The agent lists your team's tables and profiles the one you mean. The profile starts at once and is ready while it asks.
