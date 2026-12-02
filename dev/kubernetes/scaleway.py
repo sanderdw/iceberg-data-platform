@@ -56,6 +56,12 @@ EXTENSION_IMAGES = {
     "maintenance": [("iceberg-maintenance", "extensions/maintenance/Dockerfile", "extensions/maintenance"),
                     ("iceberg-maintenance-runner", "extensions/maintenance/runner/Dockerfile",
                      "extensions/maintenance/runner")],
+    "replication": [("iceberg-replication", "extensions/replication/Dockerfile", "extensions/replication"),
+                    ("iceberg-replication-runner", "extensions/replication/runner/Dockerfile",
+                     "extensions/replication")],
+    "ml": [("iceberg-ml", "extensions/ml/Dockerfile", "extensions/ml"),
+           ("iceberg-ml-runtime", "extensions/ml/runtime/Dockerfile", "extensions/ml/runtime"),
+           ("iceberg-ml-runner", "extensions/ml/runner/Dockerfile", "extensions/ml")],
 }
 
 
@@ -193,7 +199,7 @@ def hello(args):
         {"apiVersion": "apps/v1", "kind": "Deployment", "metadata": {"name": "hello", "namespace": "hello"},
          "spec": {"selector": {"matchLabels": {"app": "hello"}}, "template": {
              "metadata": {"labels": {"app": "hello"}},
-             "spec": {"containers": [{"name": "whoami", "image": "traefik/whoami:v1.11.0",
+             "spec": {"containers": [{"name": "whoami", "image": "traefik/whoami:v1.12.0",
                                       "ports": [{"containerPort": 80}]}]}}}},
         {"apiVersion": "v1", "kind": "Service", "metadata": {"name": "hello", "namespace": "hello"},
          "spec": {"selector": {"app": "hello"}, "ports": [{"port": 80}]}},
@@ -273,7 +279,7 @@ def deploy(args):
 def extension(args):
     """Register the extension in the platform release, then install its chart next to it."""
     hosts = {"dbt": "dbt", "ingestion": "ingest", "conversationalbi": "cbi", "evaluations": "eval",
-             "maintenance": "maintain"}
+             "maintenance": "maintain", "replication": "replicate", "ml": "ml"}
     args.set = [*(args.set or []), f"extensions.{args.id}.host={hosts[args.id]}"]
     args.image_tag = args.image_tag or "dev"
     deploy(args)

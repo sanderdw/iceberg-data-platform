@@ -1,11 +1,5 @@
 # Changelog
 
-## Unreleased
-
-- **MCP client `iceberg-ml-mcp`.** The Keycloak client for agents is named after the server (`iceberg-ml`), as
-  on the platform; `ext-ml-mcp` is disabled. Register the server again with the new client ID. The extension
-  reads it from `BRIDGE_MCP_CLIENT_ID` and no longer derives it.
-
 ## 0.0.1 - 2026-12-01
 
 The first release: classification and regression on one table or view, for analysts who are new to machine
@@ -42,7 +36,8 @@ learning. Needs the platform 1.0.0 or later (Bridge contract `>=1.0,<2`).
   carries a quality warning.
 - **Promotion.** A plan moves to acceptance and production and is trained there on that environment's data;
   the report compares the new model with the one it replaces.
-- **REST API and MCP server** with 25 tools, and the `machine-learning` agent skill.
+- **REST API and MCP server** with 25 tools (Keycloak client `iceberg-ml-mcp`), and the `machine-learning` agent
+  skill.
 - **Runs** are isolated containers (Kubernetes Jobs on Kubernetes) without internet, as the team's service
   account. Helm chart `iceberg-ml`.
 

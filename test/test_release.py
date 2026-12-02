@@ -306,7 +306,7 @@ def test_known_local_secret_in_public_source_is_rejected(release_tree, env_file)
 @pytest.mark.parametrize("extension,key", [
     ("conversationalbi", "ANTHROPIC_API_KEY"), ("dbt", "LAUNCHER_TOKEN"), ("ingestion", "ING_SECRET_KEY"),
     ("maintenance", "LAUNCHER_TOKEN"), ("replication", "REP_SECRET_KEY"), ("replication", "LAUNCHER_TOKEN"),
-    ("evaluations", "LAUNCHER_TOKEN"),
+    ("evaluations", "LAUNCHER_TOKEN"), ("ml", "LAUNCHER_TOKEN"),
 ])
 def test_install_bundle_refuses_an_extensions_local_secret(release_tree, extension, key):
     secret = secrets.token_hex(24)
