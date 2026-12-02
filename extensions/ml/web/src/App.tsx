@@ -210,8 +210,8 @@ function Chat({ hidden }: { hidden: boolean }) {
           )}
           {failure && <p className="notice-error" role="alert">{failure}</p>}
           {/* The plan and its Approve button stay here, above the conversation, while the agent writes. */}
-          <PlanDock key={conversation} onFinished={tellFinished} />
-          <CopilotChat key={conversation} agentId="teacher"
+          <PlanDock key={`dock-${conversation}`} onFinished={tellFinished} />
+          <CopilotChat key={`chat-${conversation}`} agentId="teacher"
             onError={(event) => {
               // The prop's type also admits a div's onError; the chat only calls it with a run's error.
               if ("error" in event) setFailure(readable(event.error.message));
