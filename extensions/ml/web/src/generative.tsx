@@ -52,7 +52,7 @@ export function useTellFinished() {
   }, []);
 }
 
-// The dock for the conversation's plan, above the chat: the agent's shared state names it (ml/agent/deps.py MlState).
+// The panel for the conversation's plan, left of the chat: the agent's shared state names it (ml/agent/deps.py MlState).
 export function PlanDock({ onFinished }: { onFinished?: (run: Run) => void }) {
   const { agent } = useAgent({ agentId: "teacher" });
   const state = (agent.state ?? {}) as { plan?: string | null; version?: number | null };
@@ -94,7 +94,7 @@ export function useGenerativeUI() {
   });
   useComponent({
     name: "show_plan",
-    description: "Show a saved plan in plain words. The person approves it with the button above the conversation. "
+    description: "Show a saved plan in plain words. The person approves it with the button in the plan panel next to the conversation. "
       + "Pass the plan id and version save_plan returned.",
     parameters: z.object({ plan: z.string().regex(/^plan-[a-f0-9]{24}$/), version: z.number().int().optional() }),
     render: ({ plan, version }: { plan?: string; version?: number }) =>

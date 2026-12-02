@@ -19,7 +19,10 @@ const runtime = new CopilotRuntime({
       headers: { "X-ML-Runtime-Key": key },
     }),
   },
-  runner: new InMemoryAgentRunner(),
+  // A reload reconnects the chat to its thread and the runner replays it from its runs, so it keeps every run of a
+  // thread (0 lifts the default cap of 100, which would replay a long conversation without its start). Its
+  // limits of 1000 threads and 512 MB still apply, and the gateway caps one conversation at 2 MB.
+  runner: new InMemoryAgentRunner({ maxRunsPerThread: 0 }),
   // Open Generative UI: lets the teacher stream sandboxed Chart.js result visualizations into the chat.
   openGenerativeUI: { agents: ["teacher"] },
   // Only the gateway's run ticket travels to the agent: no cookies, no other inbound headers.

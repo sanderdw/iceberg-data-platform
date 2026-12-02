@@ -13,6 +13,7 @@ import { useOpenGenerativeUIConfig } from "./openGenUI";
 type Session = { authenticated: boolean; user?: string };
 export type Me = { apps?: Apps; extension: string; memberships: Membership[] };
 const RETURN_KEY = "ml-return-hash";
+const THREAD_KEY = "ml-thread";
 // Getting started, in the account menu: Machine Learning's page in the platform's documentation.
 const GUIDE = "https://sanderdw.github.io/iceberg-data-platform/machine-learning/";
 
@@ -21,6 +22,28 @@ function route() {
   const [path, query] = location.hash.slice(1).split("?");
   const parts = path.split("/").filter(Boolean);
   return { parts, query: new URLSearchParams(query ?? "") };
+}
+
+// The chat's thread, one per browser tab and person: after a reload the chat connects to it again and the runtime
+// replays the conversation. A new conversation is a new thread.
+function useThread(user: string) {
+  const [thread, setThread] = useState(() => {
+    try {
+      const saved = JSON.parse(sessionStorage.getItem(THREAD_KEY) ?? "null") as { user?: string; thread?: string } | null;
+      if (saved?.user === user && typeof saved.thread === "string") return saved.thread;
+    } catch {
+      /* Start a new one. */
+    }
+    return crypto.randomUUID();
+  });
+  useEffect(() => {
+    try {
+      sessionStorage.setItem(THREAD_KEY, JSON.stringify({ user, thread }));
+    } catch {
+      /* Without storage a reload starts a new conversation. */
+    }
+  }, [user, thread]);
+  return [thread, useCallback(() => setThread(crypto.randomUUID()), [])] as const;
 }
 
 export function useRoute() {
@@ -150,24 +173,25 @@ function Workspace({ user }: { user: string }) {
         <main id="models-screen">{parts[1] ? <Report key={parts[1]} id={parts[1]} /> : <ModelList />}</main>
       )}
       {/* Hidden, not removed, on the other pages: the conversation stays. */}
-      <Chat hidden={page !== "chat"} />
+      <Chat user={user} hidden={page !== "chat"} />
     </>
   );
 }
 
-function Chat({ hidden }: { hidden: boolean }) {
+function Chat({ user, hidden }: { user: string; hidden: boolean }) {
   useGenerativeUI();
   const tellFinished = useTellFinished();
   // The chat and the generative components (the plan card telling the agent a run finished) share the one
-  // "teacher" agent, so CopilotChat gets no threadId of its own; a new conversation is a new thread on it.
+  // "teacher" agent; the chat sets its thread on it.
   const { agent } = useAgent({ agentId: "teacher" });
-  const [conversation, setConversation] = useState(0);
+  const [thread, newThread] = useThread(user);
   // A run that fails ends in RUN_ERROR, with a plain sentence from the agent endpoint; it stays until the next run.
   const [failure, setFailure] = useState<string>();
   const started = (agent.messages?.length ?? 0) > 0;
   useEffect(() => {
     if (agent.isRunning) setFailure(undefined);
   }, [agent.isRunning]);
+  // Checked again when the chat starts: a conversation replayed after a reload has messages, so no suggestions.
   useConfigureSuggestions({
     consumerAgentId: "teacher",
     available: "before-first-message",
@@ -175,43 +199,37 @@ function Chat({ hidden }: { hidden: boolean }) {
       { title: "Predict something from a table", message: "I want to predict something from one of my tables." },
       { title: "How does this work?", message: "How do you build a model with me, step by step?" },
     ],
-  }, []);
+  }, [started]);
   const clear = useCallback(() => {
     agent.abortRun();
     agent.setMessages([]);
     agent.setState({});
-    agent.threadId = crypto.randomUUID();
+    newThread();
     setFailure(undefined);
-    setConversation((n) => n + 1);
-  }, [agent]);
+  }, [agent, newThread]);
   return (
     <main id="workspace-screen" className={started ? "started" : undefined} hidden={hidden}>
-      <section className={`workspace-heading${started ? " compact" : ""}`}>
-        <div>
-          <div className="eyebrow">MACHINE LEARNING</div>
-          <h1>Build a model<span className="dot-accent">.</span></h1>
-          {!started && <p>Pick a table and say what you want to know in advance. The agent interviews you, looks at the
-            data, proposes a plan you approve, and explains the model it trains.</p>}
-        </div>
-        {started && (
-          <div className="chat-actions">
-            <button type="button" className="quiet" onClick={clear}>New conversation</button>
+      {/* Before the first question the page introduces itself; after it the chat takes the full height. */}
+      {!started && (
+        <section className="workspace-heading">
+          <div>
+            <div className="eyebrow">MACHINE LEARNING</div>
+            <h1>Build a model<span className="dot-accent">.</span></h1>
+            <p>Pick a table and say what you want to know in advance. The agent interviews you, looks at the data,
+              proposes a plan you approve, and explains the model it trains.</p>
           </div>
-        )}
-      </section>
+        </section>
+      )}
       <div className="workbench">
-        <aside className="catalog"><Work /></aside>
+        {/* The conversation's plan, its Approve button and its training stay in this column while the agent writes. */}
+        <aside className="catalog" aria-label="Plans">
+          <button type="button" className="quiet new-conversation" onClick={clear} disabled={!started}>New conversation</button>
+          <PlanDock key={`dock-${thread}`} onFinished={tellFinished} />
+          <Work />
+        </aside>
         <section className="chat" aria-label="Chat">
-          {!started && (
-            <div className="panel-heading">
-              <h2>Conversation</h2>
-              <button type="button" className="quiet" onClick={clear} disabled>New conversation</button>
-            </div>
-          )}
           {failure && <p className="notice-error" role="alert">{failure}</p>}
-          {/* The plan and its Approve button stay here, above the conversation, while the agent writes. */}
-          <PlanDock key={`dock-${conversation}`} onFinished={tellFinished} />
-          <CopilotChat key={`chat-${conversation}`} agentId="teacher"
+          <CopilotChat key={`chat-${thread}`} threadId={thread} agentId="teacher"
             onError={(event) => {
               // The prop's type also admits a div's onError; the chat only calls it with a run's error.
               if ("error" in event) setFailure(readable(event.error.message));
@@ -239,7 +257,7 @@ function Work() {
   }, [load]);
   return (
     <>
-      <div className="panel-heading"><h2>Your plans</h2></div>
+      <div className="eyebrow work-title">YOUR PLANS</div>
       {!plans ? <p className="hint">[ LOADING ]</p> : plans.length === 0 ? <p className="hint">No plans yet.</p> : (
         <ul className="plain work">
           {plans.map((plan) => (

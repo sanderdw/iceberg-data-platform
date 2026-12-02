@@ -80,7 +80,7 @@ instructions:
     would make the comparison fair. Check it with validate_plan, save it with
     save_plan with the person's answers per topic, and show it with show_plan. Explain in plain words what is
     predicted, from which columns, how the data is split and why, which models compete and how they are judged.
-    Then tell the person to press Approve and train, above the conversation, when they agree, or to tell you what
+    Then tell the person to press Approve and train, in the plan panel next to the conversation, when they agree, or to tell you what
     to change. While it trains they can follow it there. You cannot
     approve or start training yourself, and you never say that training started before the person told you so.
   - >-

@@ -80,11 +80,17 @@ describe("the plan dock", () => {
   it("follows the run it started and tells the agent once when it finishes", async () => {
     const calls = server(plan(), [run("running"), run("success")]);
     const finished = vi.fn();
-    const { findByRole, findByText, container } = render(<PlanDockView plan={PLAN} version={2} onFinished={finished} />);
+    const { findByRole, container } = render(<PlanDockView plan={PLAN} version={2} onFinished={finished} />);
     fireEvent.click(await findByRole("button", { name: "Approve and train" }));
-    await findByText(/TRAIN · RUNNING/);
+    const status = () => container.querySelector(".run-status")?.textContent ?? "";
+    await waitFor(() => expect(status()).toMatch(/TRAIN · RUNNING/));
+    // A bar and one line with the step it is in; every step opens on request.
+    expect(container.querySelectorAll(".run-bar .seg-done")).toHaveLength(3);
+    expect(container.querySelector(".run-words")?.textContent).toMatch(/gradient boosting settings \(step 4 of 6\)/);
+    expect(container.querySelector(".dock-stages")).toBeNull();
+    fireEvent.click(await findByRole("button", { name: "Steps" }));
     expect(container.querySelector(".stage-active")?.textContent).toContain("gradient boosting");
-    await findByText(/TRAIN · SUCCESS/, undefined, { timeout: 4000 });
+    await waitFor(() => expect(status()).toMatch(/TRAIN · SUCCESS/), { timeout: 4000 });
     expect((await findByRole("link", { name: "Open the report" })).getAttribute("href")).toBe(`#/models/${MODEL}`);
     await new Promise((r) => setTimeout(r, 50));
     expect(finished).toHaveBeenCalledTimes(1);
@@ -122,7 +128,7 @@ describe("the plan card", () => {
     const { findByLabelText, queryByRole } = render(<PlanCard plan={PLAN} version={2} current={{ plan: PLAN, version: 2 }} />);
     const card = await findByLabelText("Plan");
     expect(queryByRole("button")).toBeNull();
-    expect(card.textContent).toContain("Approve it with the button above the conversation");
+    expect(card.textContent).toContain("Approve it with the button next to the conversation");
   });
 
   it("says when it shows an older version than the dock", async () => {

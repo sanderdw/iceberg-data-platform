@@ -219,43 +219,62 @@ td.bar span { display: block; height: 6px; background: var(--text-primary); bord
 /* The chat's typography adds backticks around inline code; names are already set in the code style. */
 :where([data-copilotkit], .cited) code::before, :where([data-copilotkit], .cited) code::after { content: none; }
 
-/* The plan dock: the conversation's plan and its Approve button above the chat, then the training run as it goes.
-   It stays in place while the agent writes; a long run monitor scrolls inside it. */
-section.chat > .plan-dock { flex: none; }
-.plan-dock { display: flex; flex-direction: column; gap: 10px; max-height: 45%; overflow: hidden; margin: 0 0 12px;
-  padding: 14px 18px; border: 1px solid var(--border-visible); border-radius: 12px; background: var(--surface); }
-.plan-dock > * { flex: none; }
-/* The plan's name and the run's status stay in view; the stages and the log scroll. */
-.plan-dock > .run-monitor { flex: 0 1 auto; min-height: 0; overflow-y: auto; }
-.run-monitor > .eyebrow { position: sticky; top: 0; z-index: 1; padding-bottom: 2px; background: var(--surface); }
-.plan-dock .dock-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 16px; min-width: 0; }
-.plan-dock .dock-head .eyebrow { overflow-wrap: anywhere; }
-.plan-dock .dock-summary { margin: 0; color: var(--text-secondary); font-size: .9rem; }
-.plan-dock .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
+/* The left column: New conversation, the conversation's plan, then Your plans. The column scrolls on its own, so
+   the chat keeps the full height and width. */
+.workbench { grid-template-columns: 300px minmax(0, 1fr); }
+.catalog { display: flex; flex-direction: column; gap: 24px; }
+.catalog > .new-conversation { align-self: flex-start; }
+.work-title { margin-bottom: 4px; }
+.started section.chat { border-top: 0; }
+
+/* The plan panel: the one filled surface in the column. Its plan and Approve button, then the training run as it
+   goes: a bar of its six steps and the step it is in; the steps and the log open on request. */
+.plan-dock { flex: none; display: flex; flex-direction: column; gap: 16px; padding: 24px; border-radius: 16px; background: var(--surface); }
 .plan-dock p { margin: 0; }
-.run-monitor { display: grid; align-content: start; gap: 8px; padding-top: 10px; border-top: 1px solid var(--border); }
-.run-monitor .eyebrow { color: var(--text-display); }
-.run-monitor .run-time { color: var(--text-secondary); }
-.run-monitor.status-success .eyebrow { color: var(--success); }
-.run-monitor.status-failed .eyebrow, .run-monitor.status-error .eyebrow { color: var(--fail); }
-.run-monitor .run-words { color: var(--text-secondary); font-size: .9rem; }
-.dock-stages { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; font-size: .9rem; }
-.dock-stages li { display: flex; gap: 10px; align-items: baseline; color: var(--text-disabled); }
-.dock-stages .stage-mark { width: 1em; flex: none; text-align: center; font-family: var(--mono); }
+.plan-dock .dock-title { display: grid; }
+.plan-dock .dock-title strong { color: var(--text-display); overflow-wrap: anywhere; }
+.plan-dock .dock-title .eyebrow { overflow-wrap: anywhere; }
+.plan-dock .dock-summary { color: var(--text-secondary); }
+.plan-dock > button.approve { align-self: stretch; }
+.run-monitor { display: flex; flex-direction: column; gap: 8px; }
+.run-monitor .run-status { display: flex; gap: 8px; }
+.run-monitor .run-time { margin-left: auto; }
+.run-monitor .run-state { color: var(--text-primary); }
+.run-monitor:is(.status-queued, .status-running) .run-state { color: var(--warn); }
+.run-monitor.status-success .run-state { color: var(--success); }
+.run-monitor:is(.status-failed, .status-error) .run-state { color: var(--fail); }
+.run-bar { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 2px; }
+.run-bar i { height: 8px; background: var(--border); }
+.run-bar i.seg-done { background: var(--text-display); }
+.run-bar i.seg-active { background: var(--warn); animation: dock-pulse 1.2s ease-in-out infinite; }
+.run-bar i.seg-failed { background: var(--fail); }
+.run-monitor .run-words { color: var(--text-secondary); }
+.run-actions { display: flex; flex-wrap: wrap; gap: 0 24px; margin-bottom: -12px; }
+.run-actions button.ghost { padding-inline: 0; }
+.run-monitor > a.button { align-self: stretch; margin-top: 8px; }
+.dock-stages { list-style: none; margin: 0; padding: 0; }
+.dock-stages li { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; padding: 8px 0;
+  border-bottom: 1px solid var(--border); color: var(--text-disabled); }
+.dock-stages li:last-child { border-bottom: 0; }
+.dock-stages .stage-detail { display: block; font: var(--small)/1.6 var(--mono); color: var(--text-secondary); }
+.dock-stages .stage-state { flex: none; font: var(--small) var(--mono); text-transform: uppercase; letter-spacing: .06em; }
 .dock-stages li.stage-done { color: var(--text-secondary); }
-.dock-stages li.stage-done .stage-mark { color: var(--success); }
+.dock-stages li.stage-done .stage-state { color: var(--success); }
 .dock-stages li.stage-active { color: var(--text-display); }
-.dock-stages li.stage-active .stage-mark { color: var(--warn); animation: dock-pulse 1.2s ease-in-out infinite; }
-.dock-stages li.stage-failed { color: var(--fail); }
-.dock-stages .stage-detail { font: var(--small) var(--mono); color: var(--text-secondary); }
-.run-log summary { cursor: pointer; font: var(--small) var(--mono); color: var(--text-secondary); text-transform: uppercase; letter-spacing: .06em; }
-.run-log pre { max-height: 180px; overflow: auto; margin: 8px 0 0; padding: 10px 12px; border-radius: 8px;
-  background: var(--black); color: var(--text-secondary); font: var(--small)/1.6 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.dock-stages li.stage-active .stage-state { color: var(--warn); }
+.dock-stages li.stage-failed { color: var(--text-display); }
+.dock-stages li.stage-failed .stage-state { color: var(--fail); }
+.run-log { max-height: 240px; overflow: auto; margin: 0; padding: 12px; border-radius: 8px; background: var(--black);
+  color: var(--text-secondary); font: var(--small)/1.6 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
 .plan-older { color: var(--warn); }
 @keyframes dock-pulse { 50% { opacity: .35; } }
+@media (max-width: 1100px) {
+  .workbench { grid-template-columns: 260px minmax(0, 1fr); }
+}
 @media (max-width: 700px) {
-  .plan-dock { padding: 12px 14px; max-height: 50%; }
+  .catalog { gap: 16px; }
+  .plan-dock { padding: 16px; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .dock-stages li.stage-active .stage-mark { animation: none; }
+  .run-bar i.seg-active { animation: none; }
 }

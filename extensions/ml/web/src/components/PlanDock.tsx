@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, type Plan, type Run } from "../api";
 
-// The plan the conversation is about, docked above the chat so its button never moves while the agent writes.
-// The person approves here, and then watches the training run: its stages in plain words, how long it has run, and
-// the log. The agent cannot approve: only this button starts training.
+// The plan the conversation is about, in the column left of the chat, so the chat keeps its full height and width
+// and the button never moves while the agent writes. The person approves here, and then follows the training run:
+// a bar of its six steps, the step it is in and how long it has run, with every step and the log on request. The
+// agent cannot approve: only this button starts training.
 
 type Stage = { key: string; label: string; starts: RegExp; detail?: (line: string) => string | undefined };
 export type StageState = { key: string; label: string; state: "done" | "active" | "pending" | "failed"; detail?: string };
@@ -101,38 +102,57 @@ export function useRunMonitor(id: string | undefined, onFinished?: (run: Run) =>
   return { run, lines, now };
 }
 
+const STATE_WORD: Record<StageState["state"], string> = { done: "Done", active: "Running", failed: "Stopped", pending: "—" };
+
+// The run in a few lines: its status and time, a bar of its steps and the step it is in. The steps and the log
+// open on request.
 export function RunMonitor({ run, lines, now, writer, onCancel }: {
   run: Run; lines: string[]; now: number; writer: boolean; onCancel?: () => void;
 }) {
+  const [open, setOpen] = useState<"steps" | "log" | null>(null);
   const active = ACTIVE.includes(run.status);
   const steps = stages(lines, run.status);
+  const at = steps.findIndex((s) => s.state === "active" || s.state === "failed");
+  const current = at >= 0 ? steps[at] : undefined;
+  const words = run.status === "queued" ? "Waiting for room to start"
+    : current ? `${current.label} (step ${at + 1} of ${steps.length})` : STATUS[run.status];
+  const toggle = (which: "steps" | "log") => setOpen(open === which ? null : which);
   return (
     <div className={`run-monitor status-${run.status}`}>
-      <p className="eyebrow" role="status">
-        TRAIN · {run.status.toUpperCase()}
-        <span className="run-time"> · {elapsed(run.startedAt ?? run.createdAt, active ? null : run.finishedAt, now)}</span>
+      <p className="eyebrow run-status" role="status">
+        TRAIN · <span className="run-state">{run.status.toUpperCase()}</span>
+        <span className="run-time">{elapsed(run.startedAt ?? run.createdAt, active ? null : run.finishedAt, now)}</span>
       </p>
-      <p className="run-words">{STATUS[run.status]}{run.status === "queued" ? ": the run starts as soon as there is room." : "."}</p>
-      {run.status !== "queued" && (
+      <div className="run-bar" aria-hidden="true">
+        {steps.map((s) => <i key={s.key} className={`seg-${s.state}`} />)}
+      </div>
+      <p className="run-words">{words}</p>
+      {run.error && <p className="notice-error" role="alert">{run.error}</p>}
+      {open === "steps" && (
         <ol className="dock-stages">
           {steps.map((s) => (
             <li key={s.key} className={`stage-${s.state}`}>
-              <span className="stage-mark" aria-hidden="true">{s.state === "done" ? "✓" : s.state === "active" ? "●" : s.state === "failed" ? "×" : "○"}</span>
-              <span>{s.label}{s.detail && <span className="stage-detail"> · {s.detail}</span>}</span>
+              <span>{s.label}{s.detail && <span className="stage-detail">{s.detail}</span>}</span>
+              <span className="stage-state">{STATE_WORD[s.state]}</span>
             </li>
           ))}
         </ol>
       )}
-      {run.error && <p className="notice-error" role="alert">{run.error}</p>}
-      {lines.length > 0 && (
-        <details className="run-log"><summary>Show the log</summary><pre>{lines.map(logText).join("\n")}</pre></details>
-      )}
-      {active && writer && onCancel && (
-        <div className="actions"><button type="button" className="quiet" onClick={onCancel}>Cancel training</button></div>
-      )}
-      {run.status === "success" && run.model && (
-        <div className="actions"><a className="button" href={`#/models/${run.model}`}>Open the report</a></div>
-      )}
+      {open === "log" && <pre className="run-log">{lines.map(logText).join("\n")}</pre>}
+      <div className="run-actions">
+        {run.status !== "queued" && (
+          <button type="button" className="ghost" aria-expanded={open === "steps"} onClick={() => toggle("steps")}>
+            {open === "steps" ? "Hide the steps" : "Steps"}
+          </button>
+        )}
+        {lines.length > 0 && (
+          <button type="button" className="ghost" aria-expanded={open === "log"} onClick={() => toggle("log")}>
+            {open === "log" ? "Hide the log" : "Log"}
+          </button>
+        )}
+        {active && writer && onCancel && <button type="button" className="ghost" onClick={onCancel}>Cancel training</button>}
+      </div>
+      {run.status === "success" && run.model && <a className="button" href={`#/models/${run.model}`}>Open the report</a>}
     </div>
   );
 }
@@ -194,21 +214,20 @@ export function PlanDockView({ plan: id, version, onFinished }: {
   const again = showRun && run && !ACTIVE.includes(run.status);
   return (
     <section className="plan-dock" aria-label="Plan and training">
-      <div className="dock-head">
-        <p className="eyebrow">PLAN · {plan.name} · VERSION {current}</p>
-        <p className="dock-summary">
-          Predict <code>{d.target}</code> from {d.features.include.length} column{d.features.include.length === 1 ? "" : "s"}
-          {d.metric ? <>, judged by {d.metric}</> : null}.
-        </p>
+      <p className="eyebrow">THIS CONVERSATION</p>
+      <div className="dock-title">
+        <strong>{plan.name}</strong>
+        <span className="eyebrow">PLAN · VERSION {current} · {plan.environment}</span>
       </div>
-      {showRun && run && <RunMonitor run={run} lines={lines} now={now} writer={writer} onCancel={cancel} />}
+      <p className="dock-summary">
+        Predicts <code>{d.target}</code> from {d.features.include.length} column{d.features.include.length === 1 ? "" : "s"}
+        {d.metric ? <>, judged by {d.metric}</> : null}.
+      </p>
       {canApprove && (!showRun || (again && run!.status !== "success")) && (
-        <div className="actions">
-          <button type="button" disabled={busy} onClick={approve}>{again ? "Approve and train again" : "Approve and train"}</button>
-          <span className="hint">Or tell the agent what to change.</span>
-        </div>
+        <button type="button" className="approve" disabled={busy} onClick={approve}>{again ? "Approve and train again" : "Approve and train"}</button>
       )}
       {!writer && !showRun && <p className="hint">A writer of the team approves the plan.</p>}
+      {showRun && run && <RunMonitor run={run} lines={lines} now={now} writer={writer} onCancel={cancel} />}
       {error && <p className="notice-error" role="alert">{error}</p>}
     </section>
   );

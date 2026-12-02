@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { api, VERDICTS, type Plan, type Run } from "../api";
 
-// show_plan: the plan in plain words. The person approves it with the button in the plan dock above the
+// show_plan: the plan in plain words. The person approves it with the button in the plan panel next to the
 // conversation (PlanDock), which stays in place while the agent writes; the agent cannot approve.
 const SPLITS: Record<string, string> = {
   time: "the latest rows are the test part, so the model is tested on the future",
@@ -82,10 +82,10 @@ export function PlanCard({ plan: id, version, current }: {
       </ul>
       <details><summary>The plan as a document</summary><pre>{JSON.stringify(d, null, 2)}</pre></details>
       {older
-        ? <p className="hint plan-older">This is an older version. The plan above the conversation is the one you approve.</p>
+        ? <p className="hint plan-older">This is an older version. The plan next to the conversation is the one you approve.</p>
         : writer
-          ? <p className="hint">Approve it with the button above the conversation, or tell the agent what to change.</p>
-          : <p className="hint">A writer of the team approves the plan, above the conversation.</p>}
+          ? <p className="hint">Approve it with the button next to the conversation, or tell the agent what to change.</p>
+          : <p className="hint">A writer of the team approves the plan, next to the conversation.</p>}
     </section>
   );
 }
