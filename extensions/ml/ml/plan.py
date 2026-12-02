@@ -19,6 +19,19 @@ SPLITS = ("random", "group", "time")
 CANDIDATES = ["baseline", "linear", "xgboost"]
 METRICS = {"classification": ("roc_auc", "pr_auc", "log_loss", "accuracy", "f1", "recall", "precision", "macro_f1"),
            "regression": ("mae", "rmse", "r2")}
+# Which metrics can judge which kind of question, as the runner scores them (runner/evaluate.py METRICS;
+# tests/test_plan.py keeps both the same): yes/no (two answers), one of several answers, or a number.
+METRICS_BY_KIND = {"binary": ("roc_auc", "pr_auc", "log_loss", "accuracy", "f1", "recall", "precision"),
+                   "multiclass": ("log_loss", "accuracy", "macro_f1", "roc_auc"),
+                   "regression": ("mae", "rmse", "r2")}
+# What each metric measures, in words for someone new to it.
+METRIC_WORDS = {"accuracy": "accuracy (the share of rows it gets right)",
+                "macro_f1": "macro_f1 (how well it does on every answer, a rare one counting as much as a common one)",
+                "log_loss": "log_loss (how right it is, and how sure)",
+                "roc_auc": "roc_auc (how well it ranks the right answer above the others)",
+                "pr_auc": "pr_auc (how well it finds the rare yes)", "f1": "f1 (a balance of finding yes and being "
+                "right when it says yes)", "recall": "recall (how many yes it finds)",
+                "precision": "precision (how often a yes is right)"}
 TOPICS = ("target", "row", "prediction_time", "costs", "current_practice")
 KEYS = {"problem", "source", "row", "target", "targetRule", "positiveClass", "predictionTime", "features", "keys",
         "split", "candidates", "search", "metric", "costs", "currentPractice"}
@@ -180,6 +193,9 @@ def against_profile(plan, profile):
             "the same answers as the target"
         problems.append({"field": "currentPractice.column", "message":
                          f"{practice['name']} is a {practice['kind']} column. What is done today needs {wanted}."})
+    metric_problem = metric_fit(plan, profile.get("target") or {})
+    if metric_problem:
+        problems.append(metric_problem)
     findings = profile.get("findings") or []
     for finding in findings:
         column = finding.get("column")
@@ -202,3 +218,27 @@ def against_profile(plan, profile):
                          "message": "With a rare class, accuracy rewards never predicting it; pr_auc or recall fit "
                                     "better."})
     return problems, warnings
+
+
+def metric_fit(plan, target):
+    """A problem when the plan's metric cannot judge the target's kind of answer, or None.
+
+    pr_auc, f1, recall and precision score one yes/no answer, macro_f1 several: the profile knows how many answers the
+    target has. A targetRule turns a number into yes/no."""
+    metric = plan.get("metric")
+    if plan["problem"] != "classification" or not metric or target.get("name") != plan["target"] or \
+            not target.get("classes"):
+        return None
+    answers = [c["value"] for c in target["classes"]]
+    kind = "binary" if plan.get("targetRule") or len(answers) == 2 else "multiclass"
+    if metric in METRICS_BY_KIND[kind]:
+        return None
+    fits = ", ".join(METRIC_WORDS[m] for m in METRICS_BY_KIND[kind])
+    if kind == "multiclass":
+        shown = ", ".join(answers[:4]) + (", …" if len(answers) > 4 else "")
+        message = (f"{plan['target']} has {len(answers)} possible answers ({shown}), and {metric} can only judge a "
+                   f"yes/no question. Choose one that judges a choice between several answers: {fits}.")
+    else:
+        message = (f"{plan['target']} has two answers, and {metric} is meant for a choice between several. Choose "
+                   f"one for a yes/no question: {fits}.")
+    return {"field": "metric", "message": message, "code": "metric_does_not_fit"}

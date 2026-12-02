@@ -6,7 +6,7 @@ Start with whoami (teams, roles, databases, where Machine Learning is enabled). 
 a team administrator enabled: enable_environment turns one on (ask the user first: runs act for the whole team
 and write to its databases).
 
-Work in this order. 1. The table: list_tables, then profile_table (it returns a run; read it with get_profile,
+Work in this order. 1. The table: list_source_tables, then profile_table (it returns a run; read it with get_profile,
 or pass wait). 2. Ask the person, one at a time and with the reason: what do they want to know in advance and
 what will they do with it (the target); what is one row; at what moment is the prediction made (later columns
 leak); which mistake costs more, a false alarm or a miss; how is it decided today. 3. profile_table again with

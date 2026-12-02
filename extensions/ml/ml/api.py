@@ -19,7 +19,7 @@ OPERATIONS = {
     "listPlans": "list_plans", "getPlan": "get_plan", "trainPlan": "train_plan", "listModels": "list_models",
     "getModel": "get_model", "setThreshold": "set_threshold", "scoreTable": "score_table",
     "deleteModel": "delete_model", "promotePlan": "promote_plan", "deletePlan": "delete_plan",
-    "listTables": "list_tables", "getGlossary": "get_glossary",
+    "listSourceTables": "list_source_tables", "getGlossary": "get_glossary",
 }
 
 EnvironmentName = Literal["development", "acceptance", "production"]
@@ -474,12 +474,12 @@ def router(services, caller_dependency):
     async def disable(team: TeamId, environment: EnvironmentName, caller: Caller):
         return await services.disable_environment(caller, team, environment)
 
-    @api.get("/tables", operation_id="listTables", response_model=TableList, **shape,
+    @api.get("/source-tables", operation_id="listSourceTables", response_model=TableList, **shape,
              summary="The tables and views of a team database, to pick one to learn from")
-    async def list_tables(caller: Caller, team: Annotated[str, Query(pattern=r"^team-[a-f0-9]{32}$")],
+    async def list_source_tables(caller: Caller, team: Annotated[str, Query(pattern=r"^team-[a-f0-9]{32}$")],
                           database: Annotated[str, Query(max_length=100)],
                           environment: EnvironmentName = "development"):
-        return await services.list_tables(caller, team, environment, database)
+        return await services.list_source_tables(caller, team, environment, database)
 
     @api.get("/glossary", operation_id="getGlossary", response_model=Glossary, **shape,
              summary="What every finding code means, and the concept cards")

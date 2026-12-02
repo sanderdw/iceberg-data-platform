@@ -78,6 +78,42 @@ def test_validation_reads_the_profiles_findings(stack):
     assert kept["valid"] and kept["plan"]["currentPractice"] == {"column": "plan"}
 
 
+def test_a_metric_must_fit_the_targets_answers(stack):
+    """pr_auc, f1, recall and precision judge a yes/no question: three segments need accuracy, macro_f1 or log_loss.
+    The plan is refused when it is checked, saved and trained, in words that say why and what fits."""
+    _, run, profile = ready(stack, "multiclass", "segments")
+    document = {**plan_from(profile, "segments", metric="pr_auc"), "row": "one customer"}
+    document.pop("costs")
+    found = stack.call("POST", "/plans/validate", json={"document": document, "profile": run["id"]}).json()
+    problem = found["problems"][0]
+    assert not found["valid"] and problem["field"] == "metric" and problem["code"] == "metric_does_not_fit"
+    assert "segment has 3 possible answers" in problem["message"] and "accuracy (the share" in problem["message"]
+    refused = stack.call("POST", "/plans", json={"team": TEAM, "name": "Segments", "document": document})
+    assert refused.status_code == 422 and refused.json()["detail"]["field"] == "metric", refused.text
+    plan = stack.call("POST", "/plans", json={"team": TEAM, "name": "Segments",
+                                              "document": {**document, "metric": "macro_f1"}}).json()
+    assert plan["version"] == 1, plan
+    changed = stack.call("PATCH", f"/plans/{plan['id']}", json={"document": document})
+    assert changed.status_code == 422 and "possible answers" in changed.json()["error"], changed.text
+
+
+def test_runner_and_plan_agree_on_the_metrics():
+    from ml import plan
+    from runner import evaluate
+    assert plan.METRICS_BY_KIND == evaluate.METRICS
+    assert set(plan.METRICS["classification"]) == set(evaluate.METRICS["binary"]) | set(evaluate.METRICS["multiclass"])
+    assert set(plan.METRIC_WORDS) >= set(plan.METRICS["classification"])
+
+
+def test_a_version_in_the_plans_name_is_not_repeated(stack):
+    _, _, profile = ready(stack)
+    plan = stack.call("POST", "/plans", json={"team": TEAM, "name": "load_type model v3 v3",
+                                              "document": plan_from(profile)}).json()
+    assert plan["name"] == "load_type model"
+    renamed = stack.call("PATCH", f"/plans/{plan['id']}", json={"name": "Churn version 2"}).json()
+    assert renamed["name"] == "Churn"
+
+
 def test_create_version_train_and_read_the_model(stack):
     _, _, profile = ready(stack)
     document = plan_from(profile)

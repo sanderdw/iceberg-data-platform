@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
-import { api, figure, glossary, share, VERDICT_FINDINGS, VERDICTS, type Glossary, type Plan, type Report as ModelReport,
+import { api, figure, glossary, share, VERDICT_FINDINGS, VERDICTS, type Finding, type Glossary, type Plan, type Report as ModelReport,
   type Run } from "../api";
 import { ModelInspectionChart } from "./Charts";
-import { FindingCard } from "./Findings";
+import { codeTitle, FindingCard, findingTitle } from "./Findings";
 import { RunLine, useRun } from "./PlanCard";
 import { Comparison, Threshold, useModel } from "./Teaching";
 
@@ -65,8 +65,8 @@ export function Report({ id }: { id: string }) {
         <span key={c.value} className="chip">{c.value} · {share(c.share)}</span>)}</div>}
       <p>Used: <span className="code-list">{used.map((c) => <code key={c.name}>{c.name}</code>)}</span></p>
       {left.length > 0 && <ul className="plain">{left.map((c) => (
-        <li key={c.name}><code>{c.name}</code> left out{c.because?.code ? <> — {c.because.code}{c.because.finding &&
-          <span className="mono hint"> ({c.because.finding})</span>}</> : c.because?.reason ? <> — {c.because.reason}</> : null}</li>))}</ul>}
+        <li key={c.name}><code>{c.name}</code> left out{c.because?.code ? <> — {leftOutBecause(c.because, model.findings)}</>
+          : c.because?.reason ? <> — {c.because.reason}</> : null}</li>))}</ul>}
       {model.findings.filter((f) => f.stage === "data" && f.severity === "high").map((f) => <FindingCard key={f.id} finding={f} />)}
 
       <h2>2. Why this model</h2>
@@ -188,4 +188,10 @@ function Promote({ planId, environment }: { planId: string; environment: string 
       {error && <p className="notice-error" role="alert">{error}</p>}
     </section>
   );
+}
+
+// Why a column was left out, in words: the finding's title, never its id or code.
+function leftOutBecause(because: { code: string | null; finding: string | null }, findings: Finding[]): string {
+  const found = because.finding ? findings.find((f) => f.id === because.finding) : undefined;
+  return found ? findingTitle(found) : codeTitle(because.code ?? "");
 }

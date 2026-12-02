@@ -17,7 +17,7 @@ ul.plain code { margin-right: 4px; }
   border-left-width: 3px; border-radius: 10px; background: var(--surface); min-width: 0; max-width: 100%; }
 .finding header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
 .finding header strong { font-size: .9rem; color: var(--text-display); }
-.finding .finding-id { margin-left: auto; font-size: .68rem; color: var(--text-disabled); }
+.finding > header .chip.severity { margin-left: auto; }
 .finding.severity-high { border-left-color: var(--accent); }
 .finding.severity-medium { border-left-color: var(--warn); }
 .finding.severity-low, .finding.severity-info { border-left-color: var(--border-visible); }
@@ -80,7 +80,6 @@ button.cite-chip.cite-toggle { background: transparent; border-style: dashed; co
 .bento-tile.severity-medium { border-left: 3px solid var(--warn); }
 .bento-tile-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
 .bento-tile-head strong { font-size: .84rem; color: var(--text-display); }
-.bento-tile-head .finding-id { margin-left: auto; font-size: .62rem; color: var(--text-disabled); }
 
 /* Visual micro-widgets inside FindingCard & Bento tiles */
 .fv-stack, .fv-timeline, .fv-bars { display: grid; gap: 8px; min-width: 0; }
@@ -191,3 +190,44 @@ td.bar span { display: block; height: 6px; background: var(--text-primary); bord
 }
 /* The chat's typography adds backticks around inline code; names are already set in the code style. */
 :where([data-copilotkit], .cited) code::before, :where([data-copilotkit], .cited) code::after { content: none; }
+
+/* The plan dock: the conversation's plan and its Approve button above the chat, then the training run as it goes.
+   It stays in place while the agent writes; a long run monitor scrolls inside it. */
+section.chat > .plan-dock { flex: none; }
+.plan-dock { display: flex; flex-direction: column; gap: 10px; max-height: 45%; overflow: hidden; margin: 0 0 12px;
+  padding: 14px 18px; border: 1px solid var(--border-visible); border-radius: 12px; background: var(--surface); }
+.plan-dock > * { flex: none; }
+/* The plan's name and the run's status stay in view; the stages and the log scroll. */
+.plan-dock > .run-monitor { flex: 0 1 auto; min-height: 0; overflow-y: auto; }
+.run-monitor > .eyebrow { position: sticky; top: 0; z-index: 1; padding-bottom: 2px; background: var(--surface); }
+.plan-dock .dock-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 16px; min-width: 0; }
+.plan-dock .dock-head .eyebrow { overflow-wrap: anywhere; }
+.plan-dock .dock-summary { margin: 0; color: var(--text-secondary); font-size: .9rem; }
+.plan-dock .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
+.plan-dock p { margin: 0; }
+.run-monitor { display: grid; align-content: start; gap: 8px; padding-top: 10px; border-top: 1px solid var(--border); }
+.run-monitor .eyebrow { color: var(--text-display); }
+.run-monitor .run-time { color: var(--text-secondary); }
+.run-monitor.status-success .eyebrow { color: var(--success); }
+.run-monitor.status-failed .eyebrow, .run-monitor.status-error .eyebrow { color: var(--fail); }
+.run-monitor .run-words { color: var(--text-secondary); font-size: .9rem; }
+.dock-stages { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; font-size: .9rem; }
+.dock-stages li { display: flex; gap: 10px; align-items: baseline; color: var(--text-disabled); }
+.dock-stages .stage-mark { width: 1em; flex: none; text-align: center; font-family: var(--mono); }
+.dock-stages li.stage-done { color: var(--text-secondary); }
+.dock-stages li.stage-done .stage-mark { color: var(--success); }
+.dock-stages li.stage-active { color: var(--text-display); }
+.dock-stages li.stage-active .stage-mark { color: var(--warn); animation: dock-pulse 1.2s ease-in-out infinite; }
+.dock-stages li.stage-failed { color: var(--fail); }
+.dock-stages .stage-detail { font: var(--small) var(--mono); color: var(--text-secondary); }
+.run-log summary { cursor: pointer; font: var(--small) var(--mono); color: var(--text-secondary); text-transform: uppercase; letter-spacing: .06em; }
+.run-log pre { max-height: 180px; overflow: auto; margin: 8px 0 0; padding: 10px 12px; border-radius: 8px;
+  background: var(--black); color: var(--text-secondary); font: var(--small)/1.6 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.plan-older { color: var(--warn); }
+@keyframes dock-pulse { 50% { opacity: .35; } }
+@media (max-width: 700px) {
+  .plan-dock { padding: 12px 14px; max-height: 50%; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .dock-stages li.stage-active .stage-mark { animation: none; }
+}

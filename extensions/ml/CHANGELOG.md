@@ -8,14 +8,16 @@ learning. Needs the platform 1.0.0 or later (Bridge contract `>=1.0,<2`).
 - **The chat.** An agent interviews you one question at a time (target, row, prediction time, costs, current
   practice), profiles the table while it asks, explains the findings with smart citation chips (`[F-…]`) that
   open unified visual Bento evidence cards, proposes a plan and explains it. **Approve and train** and **Use
-  anyway** are buttons only you can press. Cards for the profile, visual findings, the plan, concepts, the
+  anyway** are buttons only you can press; Approve and train stays above the conversation, where you follow the
+  training stage by stage while it runs. Findings are named by what they mean, never by their id. Cards for the profile, visual findings, the plan, concepts, the
   comparison of candidates, the cut-off slider, and interactive Chart.js end-result visualizations (forecast vs
   actuals with a 10%–90% prediction band, residuals and feature importance) via CopilotKit Open Generative UI
   using a locally served Chart.js bundle.
 - **Profiles.** Findings computed by code, each with an id, a severity and its evidence: leakage, strong
   predictors, identifiers, free text, mostly empty and constant columns, rare targets, duplicates, repeated
   entities, time columns, columns known only afterwards, few rows, sampling, and an unusable target. A drafted
-  plan leaves out what would leak or cannot help.
+  plan leaves out what would leak or cannot help. A plan whose metric cannot judge the target, such as recall for a choice between three
+  answers, is refused when it is checked, saved or trained, with the metrics that fit.
 - **Findings say what they mean.** Every finding has a `reading`: what the code found in your table, which way
   it points and what follows, written by code from the evidence. The agent rephrases it and may not add a
   direction, a comparison or a consequence. The finding cards, the API, the MCP tools and `ml.findings` show it.

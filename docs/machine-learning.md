@@ -123,7 +123,7 @@ The `machine-learning` [agent skill](agent-skills.md) tells the agent how to int
 | --- | --- |
 | `whoami` | Your teams, roles and databases, and where Machine Learning is enabled |
 | `list_environments`, `enable_environment`, `disable_environment` | Where Machine Learning is enabled for a team (team administrators enable and disable) |
-| `list_tables` | The tables and views of a team database |
+| `list_source_tables` | The tables and views of a team database |
 | `get_glossary` | What every finding code means, and the concept cards |
 | `profile_table`, `get_profile` | Start a profile, with or without a target, and read its findings and drafted plan |
 | `validate_plan`, `create_plan`, `update_plan`, `list_plans`, `get_plan` | Check, save and read plans; every change is a new version |

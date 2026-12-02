@@ -117,6 +117,7 @@ export type Run = {
   inspection?: ScoreInspection | null;
   error: string | null;
   createdAt: string;
+  startedAt?: string | null;
   finishedAt: string | null;
 };
 

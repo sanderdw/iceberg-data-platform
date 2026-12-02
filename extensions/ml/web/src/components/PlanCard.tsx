@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { api, VERDICTS, type Plan, type Run } from "../api";
 
-// show_plan: the plan in plain words, and the person's Approve and train button. The agent cannot approve: only
-// this button starts training. When the run finishes, `onFinished` tells the agent, which then explains the report.
+// show_plan: the plan in plain words. The person approves it with the button in the plan dock above the
+// conversation (PlanDock), which stays in place while the agent writes; the agent cannot approve.
 const SPLITS: Record<string, string> = {
   time: "the latest rows are the test part, so the model is tested on the future",
   group: "whole groups go to the test part, so no entity is on both sides",
@@ -39,14 +39,13 @@ export function RunLine({ run }: { run?: Run }) {
   );
 }
 
-export function PlanCard({ plan: id, version, onFinished }: {
-  plan?: string; version?: number; onFinished?: (run: Run) => void;
+export function PlanCard({ plan: id, version, current }: {
+  plan?: string; version?: number;
+  // The plan and version the dock shows: when this card is about another one, it says it is older.
+  current?: { plan?: string; version?: number };
 }) {
   const [plan, setPlan] = useState<Plan>();
   const [error, setError] = useState<string>();
-  const [started, setStarted] = useState<string>();
-  const [busy, setBusy] = useState(false);
-  const run = useRun(started, onFinished);
   useEffect(() => {
     if (!id || !/^plan-[a-f0-9]{24}$/.test(id)) return;
     let live = true;
@@ -57,21 +56,13 @@ export function PlanCard({ plan: id, version, onFinished }: {
   if (error) return <section className="gen-card problem"><p>{error}</p></section>;
   if (!plan) return <section className="gen-card"><p className="eyebrow">[ LOADING PLAN ]</p></section>;
   const d = plan.document;
-  const approve = async () => {
-    setBusy(true);
-    setError(undefined);
-    try {
-      const found = await api<Run>(`/api/v1/plans/${plan.id}/train`, { method: "POST", body: JSON.stringify({ version: version ?? plan.version }) });
-      setStarted(found.id);
-    } catch (e) {
-      setError((e as Error).message);
-    }
-    setBusy(false);
-  };
+  const shown = version ?? plan.version;
+  const older = (current?.plan && current.plan !== plan.id) ||
+    (current?.version !== undefined && current.plan === plan.id && current.version > shown);
   const writer = ["writer", "admin", "bucket-admin"].includes(plan.role ?? "");
   return (
     <section className="gen-card plan" aria-label="Plan">
-      <div className="eyebrow">PLAN · {plan.name} · VERSION {version ?? plan.version}</div>
+      <div className="eyebrow">PLAN · {plan.name} · VERSION {shown}</div>
       <ul className="plain">
         <li>Predict <code>{d.target}</code>{d.targetRule ? ` above ${d.targetRule.above}` : ""} ({d.problem}){d.row ? `, for ${d.row}` : ""}.</li>
         <li>From {d.features.include.length} columns:{" "}
@@ -82,7 +73,7 @@ export function PlanCard({ plan: id, version, onFinished }: {
             <span className="code-list">{d.features.exclude.map((e) => <code key={e.column}>{e.column}</code>)}</span>
           </li>
         )}
-        <li>Split: {SPLITS[d.split.kind]}{d.split.column ? <> (by <code>{d.split.column}</code>)</> : null}, {Math.round(d.split.test * 100)}% for testing.</li>
+        <li>Split: {SPLITS[d.split.kind]}{d.split.column ? <> (by <code>{d.split.column}</code>)</> : null}, {Math.round(d.split.test * 100)}% kept apart to test the model on rows it never saw.</li>
         <li>Candidates: always guessing (the baseline), a linear model and gradient boosting, judged by {d.metric ?? "the default metric"}.</li>
         {d.costs && <li>A false alarm costs {d.costs.falsePositive}, a miss {d.costs.falseNegative}.</li>}
         {d.currentPractice
@@ -90,18 +81,11 @@ export function PlanCard({ plan: id, version, onFinished }: {
           : <li>Compared with always guessing only: the plan names no column with what you do today.</li>}
       </ul>
       <details><summary>The plan as a document</summary><pre>{JSON.stringify(d, null, 2)}</pre></details>
-      {run ? <RunLine run={run} /> : writer ? (
-        <div className="actions">
-          <button type="button" disabled={busy} onClick={approve}>Approve and train</button>
-          <span className="hint">Or tell the agent what to change.</span>
-        </div>
-      ) : <p className="hint">A writer of the team approves the plan.</p>}
-      {run?.status === "success" && run.model && (
-        <div className="actions">
-          <a className="button" href={`#/models/${run.model}`}>Open the report</a>
-        </div>
-      )}
-      {error && <p className="notice-error" role="alert">{error}</p>}
+      {older
+        ? <p className="hint plan-older">This is an older version. The plan above the conversation is the one you approve.</p>
+        : writer
+          ? <p className="hint">Approve it with the button above the conversation, or tell the agent what to change.</p>
+          : <p className="hint">A writer of the team approves the plan, above the conversation.</p>}
     </section>
   );
 }

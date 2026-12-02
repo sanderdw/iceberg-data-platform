@@ -99,7 +99,18 @@ function num(value: unknown): number | undefined {
 }
 
 export function findingTitle(finding: Finding): string {
-  return TITLES[finding.code] ?? finding.code.replace(/_/g, " ").toLowerCase();
+  return codeTitle(finding.code);
+}
+
+// A finding code in words, such as "Strong predictor" for STRONG_PREDICTOR.
+export function codeTitle(code: string): string {
+  const title = TITLES[code] ?? code.replace(/_/g, " ").toLowerCase();
+  return title.charAt(0).toUpperCase() + title.slice(1);
+}
+
+// A finding's name for the person, such as "Strong predictor · Usage_kWh": never its id.
+export function findingLabel(finding: Finding): string {
+  return `${findingTitle(finding)}${finding.column ? " · " + finding.column : ""}`;
 }
 
 // Short headline value rendered right on collapsed smart citation chips.
@@ -444,13 +455,12 @@ export function FindingCard({ finding, compact = false }: { finding: Finding; co
   const meaning = useMeaning(finding.code);
   const tone = dotTone(finding);
   return (
-    <article className={`finding severity-${finding.severity}${compact ? " compact" : ""}`}>
+    <article className={`finding severity-${finding.severity}${compact ? " compact" : ""}`} data-finding={finding.id}>
       <header>
         <span className={`fv-dot dot-${tone}`} aria-hidden="true" />
         <strong>{findingTitle(finding)}</strong>
         {finding.column && <code>{finding.column}</code>}
         <span className={`chip severity tone-pill-${tone}`}>{finding.severity}</span>
-        <span className="finding-id mono">{finding.id}</span>
       </header>
       {/* What the code concluded for this table, also under a citation; the code's general meaning only when a
           finding has no reading. */}
@@ -497,10 +507,11 @@ export function EvidenceGroup({ ids }: { ids: string[] }) {
               className={`chip cite-chip${open && (selected === id || (!multi && open)) ? " active" : ""}`}
               aria-expanded={isExpanded}
               onClick={() => toggle(id)}
-              title={f ? `${f.code}${f.column ? " · " + f.column : ""} (${f.id})` : id}
+              title={f ? `${findingTitle(f)}${f.column ? " · " + f.column : ""}` : undefined}
+              data-finding={id}
             >
               <span className={`fv-dot dot-${tone}`} aria-hidden="true" />
-              <span>{f ? findingTitle(f) : id}</span>
+              <span>{f ? findingTitle(f) : "Finding"}</span>
               {f?.column && !val && <span className="chip-meta">{f.column}</span>}
               {val && <span className="chip-meta">{val}</span>}
             </button>
@@ -553,9 +564,9 @@ export function EvidenceGroup({ ids }: { ids: string[] }) {
                       aria-selected={selected === f.id}
                       className={`bento-tab${selected === f.id ? " active" : ""}`}
                       onClick={() => setSelected(f.id)}
-                      title={findingTitle(f)}
+                      data-finding={f.id}
                     >
-                      {f.id}
+                      {findingLabel(f)}
                     </button>
                   ))}
                 </div>
@@ -564,12 +575,11 @@ export function EvidenceGroup({ ids }: { ids: string[] }) {
               {selected === "overview" ? (
                 <div className="bento-grid">
                   {resolved.map((f) => (
-                    <section key={f.id} className={`bento-tile severity-${f.severity}`}>
+                    <section key={f.id} className={`bento-tile severity-${f.severity}`} data-finding={f.id}>
                       <div className="bento-tile-head">
                         <span className={`fv-dot dot-${dotTone(f)}`} aria-hidden="true" />
                         <strong>{findingTitle(f)}</strong>
                         {f.column && <code>{f.column}</code>}
-                        <span className="finding-id mono">{f.id}</span>
                       </div>
                       <FindingVisual finding={f} />
                     </section>
@@ -596,9 +606,9 @@ export function FindingChip({ id }: { id: string }) {
   return (
     <span className="cite">
       <button type="button" className="chip cite-chip" aria-expanded={open} onClick={() => setOpen(!open)}
-        title={finding ? `${finding.code}${finding.column ? " · " + finding.column : ""}` : id}>
+        data-finding={id}>
         {finding && <span className={`fv-dot dot-${dotTone(finding)}`} aria-hidden="true" />}
-        {finding ? `${findingTitle(finding)}${finding.column ? " · " + finding.column : ""}` : id}
+        {finding ? findingLabel(finding) : "Finding"}
         {val && <span className="chip-meta">{val}</span>}
       </button>
       {open && (finding ? <FindingCard finding={finding} compact /> :
@@ -609,5 +619,5 @@ export function FindingChip({ id }: { id: string }) {
 
 export function FindingById({ id }: { id: string }) {
   const finding = useFinding(id);
-  return finding ? <FindingCard finding={finding} /> : <p className="hint">[ LOADING {id} ]</p>;
+  return finding ? <FindingCard finding={finding} /> : <p className="hint" data-finding={id}>[ LOADING THE FINDING ]</p>;
 }

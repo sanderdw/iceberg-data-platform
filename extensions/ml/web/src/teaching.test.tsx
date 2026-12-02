@@ -35,6 +35,8 @@ describe("citations", () => {
     expect(container.textContent).toContain("0.9991");
     // What the code concluded, in words, under the citation.
     expect(container.querySelector("p.reading")?.textContent).toContain("It is left out.");
+    // The person sees the finding's name, never its id.
+    expect(container.textContent).not.toContain("F-abc123-4");
   });
 
   it("opens a unified Bento evidence card for multi-finding citations", () => {
@@ -59,7 +61,9 @@ describe("citations", () => {
     expect(container.textContent).toContain("No leakage");
     expect(container.textContent).toContain("45 days");
     // Switch to individual finding tab
-    fireEvent.click(getByRole("tab", { name: "F-aaa111-2" }));
+    // Tabs name the finding, never its id.
+    expect(container.textContent).not.toMatch(/F-aaa111/);
+    fireEvent.click(getByRole("tab", { name: "Time order · timestamp" }));
     expect(container.querySelector(".bento-tile")).toBeNull();
     expect(container.textContent).toContain("Time order");
   });

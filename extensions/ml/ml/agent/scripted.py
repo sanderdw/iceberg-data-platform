@@ -82,14 +82,14 @@ def scripted(messages, info: AgentInfo):
     first_prompt = next((p.content for m in messages if isinstance(m, ModelRequest) for p in m.parts
                          if isinstance(p, UserPromptPart) and isinstance(p.content, str)), "")
     named = re.search(r"([A-Za-z0-9_]+)\.([A-Za-z0-9_]+) in ([A-Za-z0-9_-]+)", first_prompt)
-    if "list_tables" not in everything:
+    if "list_source_tables" not in everything:
         team = re.search(r"\(team (team-[a-f0-9]{32})\)", context)
         database = re.search(r"databases ([^;\n(]+?) \((development|acceptance|production)\)", context)
         if not team or not database:
             return ModelResponse(parts=[TextPart("Machine Learning is not enabled for your teams yet.")])
-        return call("list_tables", {"team": team.group(1), "database": named.group(3) if named else
+        return call("list_source_tables", {"team": team.group(1), "database": named.group(3) if named else
                                     database.group(1).strip(), "environment": database.group(2)})
-    tables = everything["list_tables"][-1]
+    tables = everything["list_source_tables"][-1]
     if "select_table" not in everything:
         if not tables.get("tables"):
             return ModelResponse(parts=[TextPart("That database has no tables yet.")])

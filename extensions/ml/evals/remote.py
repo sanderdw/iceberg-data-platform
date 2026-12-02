@@ -41,8 +41,8 @@ class RemoteServices:
         me = await self.me()
         return {e["team"]: e["environments"] for e in me["enabledEnvironments"] if e["team"] in teams}
 
-    async def list_tables(self, caller, team, environment, database):
-        return await self.request("GET", "/tables", params={"team": team, "environment": environment,
+    async def list_source_tables(self, caller, team, environment, database):
+        return await self.request("GET", "/source-tables", params={"team": team, "environment": environment,
                                                             "database": database})
 
     async def profile_table(self, caller, team, environment, database, namespace, table, target=None,

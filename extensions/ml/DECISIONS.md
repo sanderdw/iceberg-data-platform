@@ -138,7 +138,7 @@ mostly on `terms_explained` (46 of 90 conversations) and the judge mostly on `fo
   needs at least 5% of the rows repeated (`ENTITY_SHARE`). The column the person names as the moment of
   prediction is the `TIME_COLUMN` when it spans at least a day, even though a column found by itself needs 30
   days and 10 values: the demo flights span less than 30 days. Leakage is AUC ≥ 0.98 or R² ≥ 0.97.
-- **Operations not in the design.** `list_tables` (the tables and views of a team database, from Polaris),
+- **Operations not in the design.** `list_source_tables` (the tables and views of a team database, from Polaris),
   `get_glossary` (the meaning of every code and the concept cards, for outside agents), `delete_plan`
   (tests and the agent evaluation clean up after themselves) and the run kind `delete`, which removes a
   model's row from `ml.models` as the team's service account.

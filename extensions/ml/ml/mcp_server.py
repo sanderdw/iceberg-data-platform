@@ -110,10 +110,10 @@ def create_mcp(settings, services, verifier):
         return await call(services.disable_environment, team, environment)
 
     @mcp.tool(annotations=READ)
-    async def list_tables(team: TeamId, database: Annotated[str, Field(max_length=100)],
-                          environment: Environment = "development") -> dict[str, Any]:
+    async def list_source_tables(team: TeamId, database: Annotated[str, Field(max_length=100)],
+                                 environment: Environment = "development") -> dict[str, Any]:
         """The tables and views of one of the team's databases (or one shared with it), to pick one to learn from."""
-        return await call(services.list_tables, team, environment, database)
+        return await call(services.list_source_tables, team, environment, database)
 
     @mcp.tool(annotations=READ)
     async def get_glossary() -> dict[str, Any]:

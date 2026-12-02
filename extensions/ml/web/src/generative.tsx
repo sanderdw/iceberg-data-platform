@@ -5,6 +5,7 @@ import type { Run } from "./api";
 import { FindingById } from "./components/Findings";
 import { AskPerson } from "./components/Interview";
 import { PlanCard } from "./components/PlanCard";
+import { PlanDockView } from "./components/PlanDock";
 import { ProfileCard } from "./components/ProfileCard";
 import { Comparison, ConceptCard, Threshold } from "./components/Teaching";
 
@@ -17,28 +18,57 @@ export const CONCEPTS = ["target", "row", "holdout", "cross_validation", "baseli
   "calibration", "feature_importance", "contribution", "not_causal", "drift"] as const;
 
 const TOOL_LABELS: Record<string, string> = {
-  list_tables: "Looking up the tables you can use", select_table: "Choosing the table and profiling it",
+  list_source_tables: "Looking up the tables you can use", select_table: "Choosing the table and profiling it",
   profile_with_target: "Profiling the table against the target", get_profile: "Reading the profile",
   validate_plan: "Checking the plan", save_plan: "Saving the plan", get_run: "Checking the run",
   get_model: "Reading the model report", score_table: "Scoring the table",
 };
 
-// Generative UI: the agent picks a component and an id; the component loads its numbers from the API itself.
-export function useGenerativeUI() {
+// The training runs the agent was told about, so it hears of each once, however often a run is watched.
+const told = new Set<string>();
+
+// A training run the person approved has finished: tell the agent, which reads and explains the report. When the
+// agent is still answering, wait until it is done rather than lose the news.
+export function useTellFinished() {
   const { agent } = useAgent({ agentId: "teacher" });
   const { copilotkit } = useCopilotKit();
-  // The tool renderers keep the callback they were registered with, so it reads the agent as it is now.
+  // Callbacks keep the agent as it was when they were made, so this reads it as it is now.
   const current = useRef({ agent, copilotkit });
   current.current = { agent, copilotkit };
-  // A training run the person approved has finished: tell the agent, which reads and explains the report.
-  const finished = useCallback((run: Run) => {
-    const { agent: now, copilotkit: kit } = current.current;
-    if (run.status !== "success" || !run.model || now.isRunning) return;
-    now.addMessage({ id: crypto.randomUUID(), role: "user",
-      content: `The training run ${run.id} finished: model ${run.model}. Explain the report.` });
-    kit.runAgent({ agent: now }).catch(() => undefined);
+  return useCallback((run: Run) => {
+    if (run.status !== "success" || !run.model || told.has(run.id)) return;
+    told.add(run.id);
+    const tell = (attempts: number) => {
+      const { agent: now, copilotkit: kit } = current.current;
+      if (now.isRunning) {
+        if (attempts > 0) setTimeout(() => tell(attempts - 1), 2000);
+        return;
+      }
+      now.addMessage({ id: crypto.randomUUID(), role: "user",
+        content: `The training run ${run.id} finished: model ${run.model}. Explain the report.` });
+      kit.runAgent({ agent: now }).catch(() => undefined);
+    };
+    tell(150);
   }, []);
+}
 
+// The dock for the conversation's plan, above the chat: the agent's shared state names it (ml/agent/deps.py MlState).
+export function PlanDock({ onFinished }: { onFinished?: (run: Run) => void }) {
+  const { agent } = useAgent({ agentId: "teacher" });
+  const state = (agent.state ?? {}) as { plan?: string | null; version?: number | null };
+  return <PlanDockView plan={state.plan ?? undefined} version={state.version ?? undefined} onFinished={onFinished} />;
+}
+
+// The plan card in the conversation, knowing which plan and version the dock shows.
+function LivePlanCard({ plan, version }: { plan?: string; version?: number }) {
+  const { agent } = useAgent({ agentId: "teacher" });
+  const state = (agent.state ?? {}) as { plan?: string | null; version?: number | null };
+  return <PlanCard plan={plan} version={version}
+    current={{ plan: state.plan ?? undefined, version: state.version ?? undefined }} />;
+}
+
+// Generative UI: the agent picks a component and an id; the component loads its numbers from the API itself.
+export function useGenerativeUI() {
   useHumanInTheLoop({
     name: "ask_person",
     description: "Ask the person one interview question as a form, with the reason it matters. Topics, in order: " +
@@ -64,11 +94,11 @@ export function useGenerativeUI() {
   });
   useComponent({
     name: "show_plan",
-    description: "Show a saved plan in plain words, with the person's Approve and train button. Pass the plan id and "
-      + "version save_plan returned.",
+    description: "Show a saved plan in plain words. The person approves it with the button above the conversation. "
+      + "Pass the plan id and version save_plan returned.",
     parameters: z.object({ plan: z.string().regex(/^plan-[a-f0-9]{24}$/), version: z.number().int().optional() }),
     render: ({ plan, version }: { plan?: string; version?: number }) =>
-      <PlanCard plan={plan} version={version} onFinished={finished} />,
+      <LivePlanCard plan={plan} version={version} />,
   });
   useComponent({
     name: "show_concept",

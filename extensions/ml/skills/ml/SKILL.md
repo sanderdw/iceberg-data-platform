@@ -28,7 +28,7 @@ documentation's "Add extensions").
 
 1. `whoami`. Nothing runs where Machine Learning is not enabled; a team administrator enables it with
    `enable_environment` (ask the user first).
-2. The table: `list_tables` for a team database, then `profile_table`. It starts at once, so the profile is
+2. The table: `list_source_tables` for a team database, then `profile_table`. It starts at once, so the profile is
    ready while you ask.
 3. The interview, one question at a time, each with its reason:
    - **target**: what do you want to know in advance, and what will you do with it?

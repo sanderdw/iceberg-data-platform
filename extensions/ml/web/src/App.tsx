@@ -7,7 +7,7 @@ import { AppsMenu, type Apps } from "./components/AppsMenu";
 import { Cited } from "./components/Cited";
 import { Report } from "./components/Report";
 import { SettingsLink, SettingsPage, type Membership } from "./components/Settings";
-import { useGenerativeUI } from "./generative";
+import { PlanDock, useGenerativeUI, useTellFinished } from "./generative";
 import { useOpenGenerativeUIConfig } from "./openGenUI";
 
 type Session = { authenticated: boolean; user?: string };
@@ -157,6 +157,7 @@ function Workspace({ user }: { user: string }) {
 
 function Chat({ hidden }: { hidden: boolean }) {
   useGenerativeUI();
+  const tellFinished = useTellFinished();
   // The chat and the generative components (the plan card telling the agent a run finished) share the one
   // "teacher" agent, so CopilotChat gets no threadId of its own; a new conversation is a new thread on it.
   const { agent } = useAgent({ agentId: "teacher" });
@@ -208,6 +209,8 @@ function Chat({ hidden }: { hidden: boolean }) {
             </div>
           )}
           {failure && <p className="notice-error" role="alert">{failure}</p>}
+          {/* The plan and its Approve button stay here, above the conversation, while the agent writes. */}
+          <PlanDock key={conversation} onFinished={tellFinished} />
           <CopilotChat key={conversation} agentId="teacher"
             onError={(event) => {
               // The prop's type also admits a div's onError; the chat only calls it with a run's error.

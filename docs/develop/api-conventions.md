@@ -122,7 +122,7 @@ On the page, every extension enables and disables itself the same way, with the 
 
 - **Tools** are `verb_noun`: `list_pipelines`, `get_run`, `run_project`. `update_` merges, `set_` replaces a singleton or writes write-only values such as secrets. `whoami` is the one name without a noun.
 - **The same concept has the same name on every server**: `whoami`, `list_environments`, `list_runs`, `get_run`, `get_run_logs`, `cancel_run`, `list_semantic_models`, `describe_semantic_model`, `query_semantic_model`, `delete_share`.
-- **A name never means two things.** `list_tables` is the user portal's catalog listing, so Maintenance has `list_table_health`. `get_pipeline` is an Ingestion pipeline, so dbt has `get_pipeline_graph`.
+- **A name never means two things.** `list_tables` is the user portal's catalog listing, so Maintenance has `list_table_health` and Machine Learning `list_source_tables`. `get_pipeline` is an Ingestion pipeline, so dbt has `get_pipeline_graph`.
 - **Parameters name the resource**: `project`, `pipeline`, `run`, `schedule`, `question_set`. Never a bare `id`.
 - **Semantic models:** the name is `model` and the document is `definition`. An LLM is `llm_model`, never `model`.
 

@@ -460,10 +460,10 @@
         }
       }
     },
-    "/api/v1/tables": {
+    "/api/v1/source-tables": {
       "get": {
         "summary": "The tables and views of a team database, to pick one to learn from",
-        "operationId": "listTables",
+        "operationId": "listSourceTables",
         "parameters": [
           {
             "name": "team",

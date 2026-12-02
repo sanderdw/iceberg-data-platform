@@ -155,17 +155,17 @@ def test_times_are_rfc3339():
     assert TIMESTAMP.match(timestamp(1764300000.5)) and timestamp(None) is None
 
 
-def test_tables_and_the_glossary(stack):
+def test_source_tables_and_the_glossary(stack):
     from evals.traps import by_name
     from tests.lakehouse import put
 
     put(stack.catalog, "marts", "customers", by_name("clean").table)
     put(stack.catalog, "ml", "runs", by_name("clean").table)
     stack.call("POST", f"/teams/{TEAM}/environments/development")
-    found = stack.call("GET", f"/tables?team={TEAM}&database=sales", "carol").json()
+    found = stack.call("GET", f"/source-tables?team={TEAM}&database=sales", "carol").json()
     assert found["databaseName"] == "sales" and found["shared"] is False
     assert found["tables"] == [{"namespace": ["marts"], "name": "customers", "kind": "table"}]  # never ml itself
-    assert stack.call("GET", f"/tables?team={TEAM}&database=nope").json()["code"] == "invalid_database"
+    assert stack.call("GET", f"/source-tables?team={TEAM}&database=nope").json()["code"] == "invalid_database"
     glossary = stack.call("GET", "/glossary", "carol").json()
     assert {c["concept"] for c in glossary["concepts"]} >= {"leakage", "baseline", "holdout", "threshold"}
     assert stack.tool("get_glossary", "carol") == glossary

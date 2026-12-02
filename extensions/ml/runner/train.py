@@ -313,7 +313,10 @@ def train(job, token, catalogs, log):
     kind = evaluate.task(problem, classes)
     metric, reason = metric_for(plan, kind, classes, y)
     if metric not in evaluate.METRICS[kind]:
-        raise TrainError(f"The metric {metric} does not fit a {kind} problem.", "invalid_plan")
+        question = {"binary": "a yes/no question", "multiclass": f"a choice between {len(classes)} answers",
+                    "regression": "a number"}[kind]
+        raise TrainError(f"{metric} cannot judge {question}, which is what {plan['target']} is. Change the plan's "
+                         f"metric to one of {', '.join(evaluate.METRICS[kind])}.", "invalid_plan")
     features = [c for c in plan["features"]["include"] if c != plan["target"]]
     if not features:
         raise TrainError("The plan uses no columns to predict from.", "invalid_plan")

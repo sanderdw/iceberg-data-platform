@@ -62,7 +62,9 @@ try {
   await page.getByRole("button", { name: "Answer" }).click();
   await page.getByRole("region", { name: "Profile" }).waitFor({ timeout: 120000 });
   check(await page.getByText("YOUR DATA AS MACHINE LEARNING SEES IT").isVisible(), "the profile card loads its numbers by id");
-  const approve = page.getByRole("button", { name: "Approve and train" });
+  // The Approve button is in the plan dock above the conversation, never in a message that scrolls away.
+  const dock = page.getByRole("region", { name: "Plan and training" });
+  const approve = dock.getByRole("button", { name: "Approve and train" });
   await approve.waitFor({ timeout: 60000 });
   await page.getByText("Press Approve and train when you agree").waitFor({ timeout: 60000 });
   const chips = page.locator(".based-on .cite-chip");
@@ -71,6 +73,8 @@ try {
   check(await page.locator(".cite .finding").first().isVisible(), "a citation opens its evidence");
   await page.screenshot({ path: `${out}/plan.png`, fullPage: true });
   await approve.click();
+  await dock.getByText(/TRAIN · (QUEUED|RUNNING|SUCCESS)/).waitFor({ timeout: 60000 });
+  check(await dock.locator(".dock-stages, .run-words").first().isVisible(), "the dock shows the training run as it goes");
   await page.getByText("A model finds patterns").waitFor({ timeout: 300000 });
   check(await page.getByRole("region", { name: "Why this model" }).isVisible(), "the agent explains the report after training");
   await page.screenshot({ path: `${out}/report-in-chat.png`, fullPage: true });

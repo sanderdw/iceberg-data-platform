@@ -97,7 +97,7 @@ def test_the_scripted_teacher_walks_the_conversation(chat):
     talk = Conversation(app)
     names, pending, _, found = talk.say("Help me predict which customers cancel.")
     assert found[0]["type"] == "RUN_STARTED" and found[-1]["type"] == "RUN_FINISHED"
-    assert names == ["list_tables", "select_table", "ask_person"]
+    assert names == ["list_source_tables", "select_table", "ask_person"]
     assert talk.state["source"]["table"] == "customers" and talk.state["profile"].startswith("run-")
     assert json.loads(pending["function"]["arguments"])["topic"] == "target"
     names, pending, _, _ = talk.answer(pending["id"], {"topic": "target", "answer": "churned"})

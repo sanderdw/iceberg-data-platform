@@ -26,6 +26,7 @@ WRITERS = ("writer", "admin", "bucket-admin")
 ADMINS = ("admin", "bucket-admin")
 NAME = re.compile(r"^[A-Za-z0-9_\-]{1,128}$")
 PLAN_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 ._\-]{0,63}$")
+VERSION_SUFFIX = re.compile(r"[\s_-]+v(?:ersion)?[\s_-]*\d+$", re.IGNORECASE)
 NEXT = {"development": "acceptance", "acceptance": "production"}
 
 
@@ -151,7 +152,7 @@ class Services:
         await self.bridge.revoke(caller.token, enabled[environment]["id"])
         return self.public_environment(me, team, environment, None)
 
-    async def list_tables(self, caller, team, environment, database):
+    async def list_source_tables(self, caller, team, environment, database):
         """The tables and views of one of the team's databases, or of one shared with it, in an environment."""
         self.environment(environment)
         me = await self.me(caller)
@@ -352,6 +353,23 @@ class Services:
             warnings += warned
         return {"valid": not problems, "problems": problems, "warnings": warnings, "plan": plan}
 
+    def latest_profile(self, team, environment, plan):
+        """The newest successful profile of the plan's table with its target, as the runner stored it, or None."""
+        source = plan.get("source") or {}
+        wanted = (source.get("database"), tuple(source.get("namespace") or ()), source.get("table"))
+        for run in self.store.runs([team], kind="profile", environment=environment, limit=50):
+            found = run.get("source") or {}
+            if run["status"] == "success" and (run.get("summary") or {}).get("target") == plan["target"] and \
+                    (found.get("database"), tuple(found.get("namespace") or ()), found.get("table")) == wanted:
+                return self.store.result(run["id"])
+        return None
+
+    def fits_profile(self, team, environment, plan):
+        """Refuse a plan whose metric cannot judge its target, before it is saved or trained."""
+        problem = plans.metric_fit(plan, (self.latest_profile(team, environment, plan) or {}).get("target") or {})
+        if problem:
+            raise MlError(422, problem["message"], "invalid_plan", {"field": "metric"})
+
     def plan_for_view(self, plan, me, role, versions=False):
         version = self.store.version(plan["id"], plan["version"])
         runs = self.store.runs([plan["team"]], plan=plan["id"], kind="train", limit=1)
@@ -393,7 +411,11 @@ class Services:
     def plan_name(self, value):
         if not isinstance(value, str) or not PLAN_NAME.fullmatch(value.strip()):
             raise MlError(422, "A plan's name is up to 64 letters, digits, spaces, '.', '_' or '-'.", "invalid_request")
-        return value.strip()
+        # A model is named "<plan> v<version>", so a version at the end of the plan's name would show twice.
+        name = value.strip()
+        while (shorter := VERSION_SUFFIX.sub("", name)) != name and shorter:
+            name = shorter
+        return name
 
     async def create_plan(self, caller, team, environment, name, document, interview=None, database=None):
         self.environment(environment)
@@ -405,6 +427,7 @@ class Services:
         source, me = await self.fresh_source(caller, me, team, environment, plan["source"]["database"],
                                              plan["source"]["namespace"], plan["source"]["table"])
         plan["source"]["database"] = source["database"]
+        self.fits_profile(team, environment, plan)
         output = database or (None if source["shared"] else source["database"])
         found = self.own_database(me, team, environment, output) if output else None
         if not found:
@@ -432,6 +455,7 @@ class Services:
             source = self.source_for(me, current["team"], current["environment"], checked["source"]["database"],
                                      checked["source"]["namespace"], checked["source"]["table"])
             checked["source"]["database"] = source["database"]
+            self.fits_profile(current["team"], current["environment"], checked)
             if checked == self.store.version(plan_id, current["version"])["document"]:
                 checked = None  # the same plan: no new version
         updated = self.store.update_plan(plan_id, me["user"]["name"], checked, expected_version, **fields)
@@ -478,6 +502,7 @@ class Services:
         if not self.own_database(me, plan["team"], plan["environment"], plan["database"]):
             raise MlError(409, "The plan's database is not one of the team's in this environment any more.",
                           "database_gone")
+        self.fits_profile(plan["team"], plan["environment"], document)
         model_id = new_id("model")
         job = {"source": {k: source[k] for k in ("database", "namespace", "table")}, "modelId": model_id,
                "team": plan["team"], "plan": {"id": plan["id"], "name": plan["name"], "version": version,

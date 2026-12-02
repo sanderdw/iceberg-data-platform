@@ -290,17 +290,18 @@ class Teaching(AbstractCapability[MlDeps]):
         def team_of(ctx):
             state = ctx.deps.state
             if not state.team or not state.environment:
-                raise MlError(409, "Choose a team and environment first: call list_tables with them.", "no_team")
+                raise MlError(409, "Choose a team and environment first: call list_source_tables with them.", "no_team")
             return state.team, state.environment
 
         @toolset.tool
-        async def list_tables(ctx: RunContext[MlDeps], team: Annotated[str, Field(pattern=r"^team-[a-f0-9]{32}$")],
-                              database: Annotated[str, Field(max_length=100)],
-                              environment: str = "development") -> Any:
+        async def list_source_tables(ctx: RunContext[MlDeps],
+                                     team: Annotated[str, Field(pattern=r"^team-[a-f0-9]{32}$")],
+                                     database: Annotated[str, Field(max_length=100)],
+                                     environment: str = "development") -> Any:
             """The tables and views of one of the person's team databases, to pick one to learn from. Sets the team
             and environment of the conversation."""
             try:
-                found = await ctx.deps.services.list_tables(ctx.deps.caller, team, environment, database)
+                found = await ctx.deps.services.list_source_tables(ctx.deps.caller, team, environment, database)
             except MlError as exc:
                 return failure(exc)
             ctx.deps.state.team, ctx.deps.state.environment = team, environment
