@@ -43,9 +43,9 @@ images:
   users: iceberg-data-platform-users
   notebook: iceberg-data-platform-notebook
   postgres: postgres:18-alpine
-  polaris: apache/polaris:1.9.0
-  polarisAdminTool: apache/polaris-admin-tool:1.9.0
-  rustfs: rustfs/rustfs:1.0.6
+  polaris: apache/polaris:1.9.1
+  polarisAdminTool: apache/polaris-admin-tool:1.9.1
+  rustfs: rustfs/rustfs:1.0.7
   keycloak: quay.io/keycloak/keycloak:26.8.2
 
 # A Secret with the platform credentials, for GitOps tools that cannot use Helm's lookup.

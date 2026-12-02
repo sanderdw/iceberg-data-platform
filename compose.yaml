@@ -57,7 +57,7 @@ services:
     restart: unless-stopped
 
   polaris-bootstrap:
-    image: apache/polaris-admin-tool:1.9.0
+    image: apache/polaris-admin-tool:1.9.1
     environment: *polaris-env
     command: ["bootstrap", "--realm=POLARIS", "--credential=POLARIS,${POLARIS_CLIENT_ID},${POLARIS_CLIENT_SECRET}"]
     depends_on:
@@ -65,7 +65,7 @@ services:
         condition: service_healthy
 
   rustfs:
-    image: rustfs/rustfs:1.0.6
+    image: rustfs/rustfs:1.0.7
     labels:
       io.iceberg-platform.role: storage
     environment:
@@ -89,7 +89,7 @@ services:
     restart: unless-stopped
 
   polaris:
-    image: apache/polaris:1.9.0
+    image: apache/polaris:1.9.1
     labels:
       io.iceberg-platform.role: catalog
     networks:

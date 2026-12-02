@@ -15,7 +15,7 @@ import sys
 import time
 
 MIN_VERSION = (1, 32)
-PROBE_IMAGE = "busybox:1.37.0"
+PROBE_IMAGE = "busybox:1.38.0"
 
 
 def kubectl(*args, stdin=None, check=False):
