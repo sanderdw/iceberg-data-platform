@@ -13,7 +13,7 @@
 <link rel="stylesheet" href="/account-menu.css">
 <script src="/apps-menu.js" defer></script>
 <script src="/settings.js" defer></script>
-<script src="/account-menu.js" defer></script>
+<script src="/account-menu.js"></script>
 <script src="/app.js" defer></script>
 </head>
 <body>
@@ -51,7 +51,8 @@
 </main>
 
 <main id="page" hidden>
-  <div id="notice" class="notice" role="status" aria-live="polite" hidden></div>
+  <div id="notice" class="notice" role="status"></div>
+  <div id="alert" class="notice error" role="alert"></div>
   <div id="content"></div>
 </main>
 

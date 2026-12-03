@@ -8,6 +8,11 @@ is kept: update scripts and agent instructions.
 - **The chat keeps its room.** The selected model opens in the column left of the chat, with its guide; the
   guide is no longer a third column, and the model's details no longer fill the page heading once the
   conversation starts. **New conversation** (was **Clear**) is at the top of that column.
+- **Charts and exports.** Up to six series stay apart without colour: three greys, each at least 3:1 against
+  the card in both themes, then the same greys hatched. A CSV keeps negative numbers as numbers (they were
+  exported as text). A table the model cannot read is a grey note, not a red error.
+- **Light without a flash.** A page opens in the saved theme; a light page no longer shows dark first. Buttons
+  in the chat's cards and the guide's questions are 44px high, for touch.
 - **A reload keeps the conversation.** The chat reconnects to its thread, and the runtime replays every run of
   it, not only the last 100.
 - **MCP client `iceberg-conversationalbi-mcp`.** The Keycloak client for agents is named after the server

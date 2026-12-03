@@ -63,7 +63,7 @@ describe("citations", () => {
     // Switch to individual finding tab
     // Tabs name the finding, never its id.
     expect(container.textContent).not.toMatch(/F-aaa111/);
-    fireEvent.click(getByRole("tab", { name: "Time order · timestamp" }));
+    fireEvent.click(getByRole("button", { name: "Time order · timestamp" }));
     expect(container.querySelector(".bento-tile")).toBeNull();
     expect(container.textContent).toContain("Time order");
   });
@@ -98,6 +98,21 @@ describe("the threshold slider", () => {
     expect(container.querySelector(".counts")?.textContent).toContain("40");
     fireEvent.click(getByRole("button", { name: "Use this threshold" }));
     await waitFor(() => expect(calls.some((c) => c.method === "PUT" && c.url.endsWith("/threshold"))).toBe(true));
+  });
+
+  it("says so when saving fails, and never that it saved", async () => {
+    const points = [0.3, 0.6].map((threshold) => ({ threshold, flagged: 10, correct: 5, wrong: 5, missed: 5 }));
+    const model = { id: "model-" + "a".repeat(24), verdict: "usable", threshold: 0.3, findings: [],
+      report: { threshold: { suggested: 0.3, costs: { falsePositive: 1, falseNegative: 4 }, curve: { rows: 100, positives: 50, points } } } };
+    vi.stubGlobal("fetch", vi.fn(async (_url: string, init: RequestInit = {}) => init.method === "PUT"
+      ? new Response(JSON.stringify({ error: "Only a writer of the team can change this." }), { status: 403 })
+      : new Response(JSON.stringify(model), { status: 200 })));
+    const { findByText, findByRole, getByLabelText, getByRole, container } = render(<Threshold model={model.id} />);
+    await findByText("flagged");
+    fireEvent.change(getByLabelText("Cut-off"), { target: { value: "0.6" } });
+    fireEvent.click(getByRole("button", { name: "Use this threshold" }));
+    expect((await findByRole("alert")).textContent).toBe("Only a writer of the team can change this.");
+    expect(container.textContent).not.toContain("Saved");
   });
 });
 

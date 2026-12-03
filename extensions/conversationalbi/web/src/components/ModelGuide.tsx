@@ -30,7 +30,7 @@ export function ModelGuide({ model, error, busy, onAsk }: Props) {
               {model.datasets.map((d) => <span key={d.name} className="chip" title={d.description}>{d.name} · {d.table}</span>)}
             </div>
             {model.unreadableTables.length > 0 && (
-              <p className="notice-error">Not readable, so not answerable: {model.unreadableTables.join(", ")}.</p>
+              <p className="notice">Not readable, so not answerable: {model.unreadableTables.join(", ")}.</p>
             )}
             {model.problems.map((p) => <p key={p.metric} className="notice-error">{p.error}</p>)}
           </section>

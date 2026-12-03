@@ -13,6 +13,7 @@ const RUN_ID = z.object({
 
 const EMPTY = z.object({});
 
+// The palette of Charts.tsx and the page's tokens: every grey at least 3:1 against bg in its theme.
 function currentTheme() {
   const light = document.documentElement.dataset.theme === "light";
   return {
@@ -20,34 +21,34 @@ function currentTheme() {
     colors: light
       ? {
           bg: "#ffffff",
-          surface: "#f5f5f5",
-          border: "#e5e5e5",
+          surface: "#f0f0f0",
+          border: "#e8e8e8",
           textDisplay: "#000000",
           textPrimary: "#1a1a1a",
           textSecondary: "#666666",
           grid: "rgba(0, 0, 0, 0.08)",
-          actual: "#d71921",
-          predicted: "#2563eb",
-          band: "rgba(37, 99, 235, 0.16)",
+          actual: "#666666",
+          predicted: "#000000",
+          band: "rgba(0, 0, 0, 0.1)",
           baseline: "#888888",
-          positive: "#d71921",
-          negative: "#52525b",
-          success: "#2e7d45",
+          positive: "#000000",
+          negative: "#888888",
+          success: "#2a7340",
         }
       : {
           bg: "#111111",
           surface: "#1a1a1a",
-          border: "#262626",
+          border: "#222222",
           textDisplay: "#ffffff",
           textPrimary: "#e8e8e8",
           textSecondary: "#999999",
           grid: "rgba(255, 255, 255, 0.08)",
-          actual: "#ef4444",
-          predicted: "#3b82f6",
-          band: "rgba(59, 130, 246, 0.22)",
-          baseline: "#737373",
-          positive: "#ef4444",
-          negative: "#60a5fa",
+          actual: "#999999",
+          predicted: "#ffffff",
+          band: "rgba(255, 255, 255, 0.12)",
+          baseline: "#777777",
+          positive: "#ffffff",
+          negative: "#777777",
           success: "#4a9e5c",
         },
   };
@@ -126,7 +127,8 @@ function buildDesignSkill(origin: string): string {
 - Never invent, approximate, or paste synthetic series arrays into HTML/JS. Every plotted point and KPI must come from the returned object.
 
 3. VISUAL STYLE (NOTHING DESIGN SYSTEM):
-- Read theme colors from the returned data.theme.colors (supports both dark and light mode automatically).
+- Read theme colors from the returned data.theme.colors (supports both dark and light mode automatically). Use no other colours.
+- Monochrome: series are told apart by brightness and dash pattern, never by hue. No coloured boxes, borders, backgrounds or left bars; colors.success colours a value's text only.
 - On init, set document.documentElement.style.colorScheme = data.theme.mode, document.documentElement.style.background = data.theme.colors.bg, and document.body.style.background = data.theme.colors.bg so there are no white corner slivers around the card.
 - Flat, crisp surface: 1px solid border, 8px border-radius, zero drop shadows, clean sans-serif body + monospace uppercase eyebrows/KPI figures.
 - Give every chart wrapper a fixed pixel height in CSS (e.g., .chart-wrap { position: relative; height: 320px; width: 100%; }) so the iframe measures its final height cleanly and Chart.js renders with { responsive: true, maintainAspectRatio: false }.
@@ -138,7 +140,8 @@ function buildDesignSkill(origin: string): string {
     1. Low bound (series.map(p => p.low)): borderWidth: 0, pointRadius: 0, fill: false, label hidden from legend.
     2. High bound (series.map(p => p.high)): borderWidth: 0, pointRadius: 0, fill: '-1', backgroundColor: colors.band, label: inspection.bandLabel || '10%–90% band'.
     3. Predicted / Forecast (series.map(p => p.predicted)): borderColor: colors.predicted, borderWidth: 2, pointRadius: 0, tension: 0.15.
-    4. Realized / Actual (series.map(p => p.actual), when present): borderColor: colors.actual, borderWidth: 1.75, pointRadius: 0, tension: 0.1.
+    4. Realized / Actual (series.map(p => p.actual), when present): borderColor: colors.actual, borderDash: [6, 4], borderWidth: 1.75, pointRadius: 0, tension: 0.1.
+    5. Baseline (series.map(p => p.baseline), optional): borderColor: colors.baseline, borderDash: [2, 3], borderWidth: 1.25, pointRadius: 0.
   - Provide compact interactive view tabs (e.g. "Forecast vs actuals", "Residuals", "Feature importance") that destroy the previous Chart instance and redraw on the same canvas.
 - Classification (Binary / Multiclass):
   - Default view: Predicted probability distribution split by actual class (grouped bars from inspection.probabilityHistogram) or time trend (inspection.timeSeries) when available, plus interactive tabs for "Calibration" (report.calibration.bins vs ideal y=x) and "Feature importance" (report.importance).

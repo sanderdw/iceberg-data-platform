@@ -59,11 +59,64 @@ function showSignin() {
   $('signin-link').href = `/auth/login?return_to=${encodeURIComponent('/' + location.hash)}`;
 }
 
-function notice(text, error = false) {
-  const box = $('notice');
-  box.textContent = text;
-  box.className = 'notice' + (error ? ' error' : '');
-  box.hidden = !text;
+// Each page has two live regions that are always there, so a screen reader reads what is set in them:
+// one for messages and one, an alert, for errors.
+function tell(statusId, alertId, text, error) {
+  $(statusId).textContent = error ? '' : text || '';
+  $(alertId).textContent = error ? text || '' : '';
+}
+function notice(text, error = false) { tell('notice', 'alert', text, error); }
+
+const SAID = { queued: 'is queued', running: 'is running', success: 'succeeded', failed: 'failed', error: 'failed', cancelled: 'was stopped' };
+const runSaid = (status) => SAID[status] || `is ${status}`;
+
+// One timer for the page. A hidden tab polls nothing: it catches up as soon as it is shown again.
+let poller = null;
+let pollLater = null;
+function schedulePoll(fn, ms) {
+  stopPoll();
+  poller = setTimeout(() => { poller = null; if (document.hidden) pollLater = fn; else fn(); }, ms);
+}
+function stopPoll() { clearTimeout(poller); poller = null; pollLater = null; }
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden || !pollLater) return;
+  const fn = pollLater;
+  pollLater = null;
+  fn();
+});
+
+// Draw a part of the page again in place: open answers stay open and the focused control keeps focus.
+function redraw(node, ...children) {
+  const open = new Set([...node.querySelectorAll('details[open][data-key]')].map((d) => d.dataset.key));
+  const active = document.activeElement;
+  let key = null;
+  if (active && active !== node && node.contains(active)) {
+    if (active.id) key = `#${CSS.escape(active.id)}`;
+    else if (active.tagName === 'SUMMARY' && active.parentElement.dataset.key) key = `details[data-key="${CSS.escape(active.parentElement.dataset.key)}"] > summary`;
+    else if (active.getAttribute('href')) key = `[href="${CSS.escape(active.getAttribute('href'))}"]`;
+  }
+  node.replaceChildren(...children);
+  for (const details of node.querySelectorAll('details[data-key]')) if (open.has(details.dataset.key)) details.open = true;
+  if (key) node.querySelector(key)?.focus({ preventScroll: true });
+}
+
+// A confirmation in a modal dialog; Escape or Cancel says no. With a name, the button waits until it is typed.
+function confirmDialog(title, text, action, name = null) {
+  const dialog = $('dialog');
+  return new Promise((resolve) => {
+    const typed = name ? el('input', { type: 'text', autocomplete: 'off', spellcheck: 'false' }) : null;
+    const yes = el('button', { type: 'submit', class: 'danger', disabled: Boolean(name) }, action);
+    const no = el('button', { type: 'button', class: 'quiet', onclick: () => dialog.close('cancel') }, 'Cancel');
+    if (typed) typed.addEventListener('input', () => { yes.disabled = typed.value !== name; });
+    dialog.replaceChildren(el('form', { method: 'dialog', class: 'stack', onsubmit: (event) => { event.preventDefault(); if (!yes.disabled) dialog.close('ok'); } },
+      el('h2', { id: 'dialog-title' }, title), el('p', {}, text),
+      typed ? el('label', { class: 'field' }, el('span', { class: 'eyebrow' }, `Type ${name} to confirm`), typed) : null,
+      el('div', { class: 'actions' }, yes, no)));
+    dialog.onclose = () => resolve(dialog.returnValue === 'ok');
+    dialog.returnValue = '';
+    dialog.showModal();
+    (typed || no).focus();
+  });
 }
 
 function crumbs(...items) {
@@ -129,7 +182,7 @@ async function newSetForm() {
   const name = el('input', { type: 'text', name: 'name', placeholder: 'flights_checks', required: true });
   const target = el('select', { name: 'target' });
   const yaml = el('textarea', { class: 'code editor', name: 'yaml', spellcheck: 'false' }, TEMPLATE);
-  const error = el('p', { class: 'small error' });
+  const error = el('p', { class: 'small error', role: 'alert' });
   const off = el('div');
   let models = [];
   async function loadModels() {
@@ -208,8 +261,8 @@ async function questionSet(id, view) {
   $('set-team').textContent = `${teamName(set.team)} · ${set.environment} · version ${set.version}`;
   $('set-name').textContent = set.name;
   const mayRun = set.role && (set.environment === 'development' ? WRITERS : ADMINS).includes(set.role);
-  const model = el('input', { type: 'text', placeholder: 'LLM: the agent\'s default', size: 28 });
-  $('set-actions').replaceChildren(...(mayRun ? [model, el('button', { type: 'button', onclick: async () => {
+  const model = el('input', { type: 'text', placeholder: 'The agent\'s default', size: 28 });
+  $('set-actions').replaceChildren(...(mayRun ? [el('label', { class: 'field' }, el('span', { class: 'eyebrow' }, 'LLM'), model), el('button', { type: 'button', onclick: async () => {
     try {
       const run = await api('POST', `/question-sets/${id}/runs`, { llmModel: model.value.trim() });
       state.view = 'runs';
@@ -225,7 +278,7 @@ async function questionSet(id, view) {
     } catch (e) { notice(e.message, true); }
   } }, 'Measure the semantic model')] : []));
   for (const button of $('set-views').querySelectorAll('button')) {
-    button.setAttribute('aria-selected', String(button.dataset.view === state.view));
+    button.setAttribute('aria-pressed', String(button.dataset.view === state.view));
     button.onclick = () => { state.view = button.dataset.view; renderSetView(); };
   }
   renderSetView();
@@ -233,38 +286,50 @@ async function questionSet(id, view) {
 
 function renderSetView() {
   for (const button of $('set-views').querySelectorAll('button')) {
-    button.setAttribute('aria-selected', String(button.dataset.view === state.view));
+    button.setAttribute('aria-pressed', String(button.dataset.view === state.view));
   }
   const views = { runs: runsView, cases: casesView, schedules: schedulesView, settings: settingsView };
   $('view').replaceChildren(...views[state.view](state.set));
   watchRuns();
 }
 
-// While a run is going the list keeps itself current, and leaves a page someone has moved on from alone.
-let runsTimer;
+// While a run is going only the table of runs is drawn again: what is picked, focus and open pages stay.
+// A status that changes is read out. It leaves a page someone has moved on from alone.
 function watchRuns() {
-  clearTimeout(runsTimer);
+  stopPoll();
   const { id, runs } = state.set;
   if (state.view !== 'runs' || !runs.some((r) => ['queued', 'running'].includes(r.status))) return;
   const current = () => !$('set').hidden && state.set?.id === id && state.view === 'runs';
-  runsTimer = setTimeout(async () => {
+  schedulePoll(async () => {
     if (!current()) return;
     const set = await api('GET', `/question-sets/${id}`).catch(() => null);
     if (!current()) return;
-    if (set) { state.set = set; renderSetView(); } else watchRuns();
+    if (set) {
+      const was = new Map(state.set.runs.map((r) => [r.id, r.status]));
+      const said = set.runs.filter((r) => was.get(r.id) !== r.status).map((r) => `The run of ${when(r.createdAt)} ${runSaid(r.status)}.`);
+      state.set = set;
+      if ($('runs-table') && set.runs.length) redraw($('runs-table'), runsTable(set));
+      else return renderSetView();
+      if (said.length) notice(said.join(' '));
+    }
+    watchRuns();
   }, 3000);
 }
 
 function runsView(set) {
   if (!set.runs.length) return [el('p', {}, 'No runs yet. Run the question set to see how the agent does.')];
-  const compare = el('button', { type: 'button', class: 'quiet', disabled: state.picked.length !== 2, onclick: () => {
+  const compare = el('button', { type: 'button', class: 'quiet', id: 'compare-runs', disabled: state.picked.length !== 2, onclick: () => {
     const [a, b] = state.picked;
     location.hash = `#/compare/${a}/${b}`;
   } }, 'Compare two runs');
+  return [el('div', { class: 'actions' }, compare), el('div', { id: 'runs-table' }, runsTable(set))];
+}
+
+function runsTable(set) {
   const rows = set.runs.map((run) => {
-    const pick = el('input', { type: 'checkbox', 'aria-label': 'Pick for comparison', checked: state.picked.includes(run.id), onchange: (event) => {
+    const pick = el('input', { type: 'checkbox', id: `pick-${run.id}`, 'aria-label': `Pick the run of ${when(run.createdAt)} for comparison`, checked: state.picked.includes(run.id), onchange: (event) => {
       state.picked = event.target.checked ? [...state.picked, run.id].slice(-2) : state.picked.filter((r) => r !== run.id);
-      compare.disabled = state.picked.length !== 2;
+      $('compare-runs').disabled = state.picked.length !== 2;
     } });
     const s = run.summary || {};
     const partner = run.pair && set.runs.find((r) => r.pair === run.pair && r.arm !== run.arm);
@@ -281,15 +346,14 @@ function runsView(set) {
       el('td', { class: 'nowrap' }, s.inputTokens !== undefined ? `${s.inputTokens + s.outputTokens} tokens` : ''),
       el('td', {}, startedBy(run)));
   });
-  return [el('div', { class: 'actions' }, compare),
-    el('table', {}, el('thead', {}, el('tr', {}, ['', 'Started', 'Status', 'Passed', 'LLM', 'Usage', 'By'].map((h) => el('th', {}, h)))),
-      el('tbody', {}, rows))];
+  return el('table', {}, el('thead', {}, el('tr', {}, ['', 'Started', 'Status', 'Passed', 'LLM', 'Usage', 'By'].map((h) => el('th', {}, h)))),
+    el('tbody', {}, rows));
 }
 
 function casesView(set) {
   const editable = set.role && (set.environment === 'development' ? WRITERS : ADMINS).includes(set.role);
   const yaml = el('textarea', { class: 'code editor', spellcheck: 'false', readonly: !editable }, set.yaml);
-  const note = el('input', { type: 'text', placeholder: 'What changed (for the version history)' });
+  const note = el('input', { type: 'text', placeholder: 'For the version history' });
   const sql = el('textarea', { class: 'code editor', spellcheck: 'false', placeholder: '-- Q: …\n-- query_semantic_model: {…}' });
   const save = async () => {
     try {
@@ -310,10 +374,13 @@ function casesView(set) {
   return [
     el('section', { class: 'card' }, el('h2', {}, 'Cases'),
       el('p', { class: 'small' }, 'Each case has a question and one expected outcome: query (the governed query that answers it), refusal (an error code the agent must explain), clarify (ask back) or decline (no answer from this model).'),
-      yaml, editable ? el('div', { class: 'actions' }, note, el('button', { type: 'button', onclick: save }, 'Save')) : null),
+      el('label', { class: 'field' }, el('span', { class: 'eyebrow' }, 'Cases (YAML)'), yaml),
+      editable ? el('div', { class: 'actions' }, el('label', { class: 'field' }, el('span', { class: 'eyebrow' }, 'What changed'), note),
+        el('button', { type: 'button', onclick: save }, 'Save')) : null),
     editable ? el('section', { class: 'card' }, el('h2', {}, 'Import questions'),
       el('p', { class: 'small' }, 'Paste a semantic model\'s <name>.questions.sql. Questions with the same name are replaced.'),
-      sql, el('div', { class: 'actions' }, el('button', { type: 'button', class: 'quiet', onclick: importSql }, 'Import'))) : null,
+      el('label', { class: 'field' }, el('span', { class: 'eyebrow' }, 'Questions (SQL)'), sql),
+      el('div', { class: 'actions' }, el('button', { type: 'button', class: 'quiet', onclick: importSql }, 'Import'))) : null,
     el('section', { class: 'card' }, el('h2', {}, 'Versions'),
       el('table', {}, el('tbody', {}, set.versions.map((v) => el('tr', {},
         el('td', { class: 'nowrap' }, `v${v.version}`), el('td', {}, `${v.cases} cases`), el('td', {}, v.note),
@@ -323,8 +390,8 @@ function casesView(set) {
 
 function schedulesView(set) {
   const admin = ADMINS.includes(set.role);
-  const cron = el('input', { type: 'text', placeholder: '0 6 * * 1 (UTC)' });
-  const model = el('input', { type: 'text', placeholder: 'LLM: default' });
+  const cron = el('input', { type: 'text', placeholder: '0 6 * * 1', autocomplete: 'off', spellcheck: 'false' });
+  const model = el('input', { type: 'text', placeholder: 'The agent\'s default' });
   const change = async (call) => {
     try {
       await call();
@@ -342,7 +409,9 @@ function schedulesView(set) {
   return [
     rows.length ? el('table', {}, el('tbody', {}, rows)) : el('p', {}, 'No schedules.'),
     admin ? el('section', { class: 'card' }, el('h2', {}, 'Add a schedule'),
-      el('div', { class: 'form-grid' }, cron, model),
+      el('div', { class: 'form-grid' },
+        el('label', { class: 'field' }, el('span', { class: 'eyebrow' }, 'Cron (UTC)'), cron),
+        el('label', { class: 'field' }, el('span', { class: 'eyebrow' }, 'LLM'), model)),
       el('div', { class: 'actions' }, el('button', { type: 'button', onclick: async () => {
         try {
           await api('POST', `/question-sets/${set.id}/schedules`, { cron: cron.value.trim(), llmModel: model.value.trim() });
@@ -378,9 +447,8 @@ function settingsView(set) {
       } }, 'Save'),
       el('button', { type: 'button', class: 'danger', onclick: async () => {
         // The API wants the exact name back, so a slip of the hand deletes nothing.
-        const typed = prompt(`Delete ${set.name} with its versions, runs and schedules? Results in Iceberg stay. Type the question set's name to confirm.`);
-        if (typed === null) return;
-        try { await api('DELETE', `/question-sets/${set.id}?confirmName=${encodeURIComponent(typed)}`); location.hash = '#/'; } catch (e) { notice(e.message, true); }
+        if (!await confirmDialog(`Delete ${set.name}?`, 'Its versions, runs and schedules go. The results in Iceberg stay.', 'Delete question set', set.name)) return;
+        try { await api('DELETE', `/question-sets/${set.id}?confirmName=${encodeURIComponent(set.name)}`); location.hash = '#/'; } catch (e) { notice(e.message, true); }
       } }, 'Delete')) : null)];
 }
 
@@ -391,9 +459,14 @@ function scoreChips(scores) {
     el('span', { class: `chip ${s.value ? 'pass' : 'fail'}`, title: s.reason }, name)));
 }
 
-async function runPage(id) {
-  show('run');
+// While the run is going it is drawn again in place every few seconds: open answers stay open, focus
+// stays, and a status that changes is read out.
+async function runPage(id, refresh = false) {
+  const page = location.hash;
+  if (!refresh) { show('run'); $('run-notice').textContent = ''; }
   const run = await api('GET', `/runs/${id}`);
+  if (location.hash !== page) return;
+  const before = $('run-view').dataset.status;
   crumbs({ label: 'Question sets', href: '#/' }, { label: run.questionSetName, href: `#/sets/${run.questionSet}` },
     { label: 'Run' });
   $('run-eyebrow').textContent = `${run.questionSetName} · version ${run.version} · ${run.llmModel || 'default LLM'}`;
@@ -401,7 +474,7 @@ async function runPage(id) {
     : run.status === 'success' ? `${pct(run.summary.passRate)} passed` : run.status;
   const s = run.summary || {};
   const view = $('run-view');
-  view.replaceChildren(
+  (refresh ? redraw : (node, ...children) => node.replaceChildren(...children))(view,
     el('section', { class: 'summary' },
       el('div', {}, el('span', { class: 'eyebrow' }, 'Cases'), `${s.passed ?? '–'} / ${s.cases ?? '–'}`),
       el('div', {}, el('span', { class: 'eyebrow' }, 'Median'), s.medianSeconds !== undefined ? `${s.medianSeconds} s` : '–'),
@@ -417,15 +490,19 @@ async function runPage(id) {
         el('td', { 'data-label': 'Result' }, el('span', { class: `chip ${c.passed ? 'pass' : 'fail'}` }, c.passed ? 'pass' : 'fail')),
         el('td', { 'data-label': 'Scores' }, scoreChips(c.scores), ...Object.entries(c.scores || {}).filter(([, v]) => !v.value)
           .map(([k, v]) => el('div', { class: 'reason' }, `${k}: ${v.reason}`))),
-        el('td', { 'data-label': 'Answer' }, c.error ? el('span', { class: 'small error' }, c.error) : el('details', {},
+        el('td', { 'data-label': 'Answer' }, c.error ? el('span', { class: 'small error' }, c.error) : el('details', { 'data-key': c.name },
           el('summary', {}, `${(c.durationMs / 1000).toFixed(1)} s · ${c.inputTokens + c.outputTokens} tokens`),
           el('p', { class: 'answer' }, c.answer),
           c.traceId ? el('p', { class: 'reason' }, `trace ${c.traceId}`) : null)))))));
-  if (run.status === 'queued' || run.status === 'running') setTimeout(() => route(), 3000);
+  view.dataset.status = run.status;
+  if (refresh && before !== run.status) $('run-notice').textContent = `The run ${runSaid(run.status)}.`;
+  if (run.status === 'queued' || run.status === 'running') schedulePoll(() => runPage(id, true), 3000);
 }
 
 async function comparePage(a, b) {
   show('run');
+  $('run-notice').textContent = '';
+  delete $('run-view').dataset.status;
   const result = await api('GET', `/runs/${a}/compare/${b}`);
   crumbs({ label: 'Question sets', href: '#/' }, { label: 'Compare' });
   $('run-eyebrow').textContent = `${result.baseline.llmModel || 'default'} → ${result.candidate.llmModel || 'default'}`;
@@ -457,10 +534,7 @@ async function livePage(team, environment) {
   show('live');
   crumbs({ label: 'Question sets', href: '#/' }, { label: 'Settings', href: IcebergSettings.href(team) }, { label: 'Live' });
   $('live-eyebrow').textContent = `${teamName(team)} · ${environment}`;
-  const say = (text, error = false) => {
-    const box = $('live-notice');
-    box.textContent = text; box.className = 'notice' + (error ? ' error' : ''); box.hidden = !text;
-  };
+  const say = (text, error = false) => tell('live-notice', 'live-alert', text, error);
   const setting = await api('GET', `/teams/${team}/environments/${environment}/live`);
   const { reviews } = await api('GET', `/teams/${team}/environments/${environment}/reviews?status=open`);
   const sets = state.sets.length ? state.sets : (await api('GET', '/question-sets')).questionSets;
@@ -494,6 +568,7 @@ async function livePage(team, environment) {
     el('section', { class: 'card' }, el('h2', {}, `To review (${reviews.length})`),
       reviews.length ? el('table', {}, el('tbody', {}, reviews.map((r) => {
         const into = el('select', {}, targets.map((s) => el('option', { value: s.id }, s.name)));
+        const intoField = el('label', { class: 'field' }, el('span', { class: 'eyebrow' }, 'Into question set'), into);
         return el('tr', {},
           el('td', {}, el('strong', {}, r.question), el('p', { class: 'answer' }, r.answer),
             el('div', { class: 'reason' }, `${when(r.askedAt)} · ${r.llmModel || 'default LLM'}`)),
@@ -501,10 +576,13 @@ async function livePage(team, environment) {
             .map(([k, v]) => el('div', { class: 'reason' }, `${k}: ${v.reason}`))),
           el('td', {}, writer ? el('div', { class: 'actions' },
             el('button', { type: 'button', class: 'quiet', onclick: async () => {
-              await api('PATCH', `/reviews/${r.id}`, { status: 'dismissed' });
-              await livePage(team, environment);
+              try {
+                await api('PATCH', `/reviews/${r.id}`, { status: 'dismissed' });
+                await livePage(team, environment);
+                say('Dismissed.');
+              } catch (e) { say(e.message, true); }
             } }, 'Dismiss'),
-            targets.length ? into : null,
+            targets.length ? intoField : null,
             targets.length ? el('button', { type: 'button', onclick: async () => {
               try {
                 const done = await api('POST', `/reviews/${r.id}/promote`, { questionSet: into.value });
@@ -526,6 +604,7 @@ function settingsPage(section, team) {
 // Routing, session and theme
 
 async function route() {
+  stopPoll();
   state.afterEnable = null;
   const [path, query = ''] = location.hash.replace(/^#\/?/, '').split('?');
   const parts = path.split('/');
@@ -538,7 +617,7 @@ async function route() {
     else await home();
   } catch (e) {
     show('home');
-    $('set-list').replaceChildren(el('p', { class: 'small error' }, e.message));
+    $('set-list').replaceChildren(el('p', { class: 'small error', role: 'alert' }, e.message));
   }
 }
 

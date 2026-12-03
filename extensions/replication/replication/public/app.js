@@ -25,6 +25,9 @@ const number = new Intl.NumberFormat();
 let me = null, templates = null, route = {}, poller = null, flash = null, renderToken = 0;
 // What a page redraws after an environment is enabled or disabled from a notice; by default the whole page.
 let environmentChanged = null;
+// Polling: whether this render is a poll, whether a poll waits for a hidden tab, whether a form on the page was edited,
+// the last run status seen, and whether the page has been drawn once.
+let polling = false, pollDue = false, edited = false, watched = {}, arrived = false;
 
 function h(tag, props = {}, ...children) {
   const node = document.createElement(tag);
@@ -95,6 +98,23 @@ function notice(message, kind = 'ok') {
   n.classList.toggle('error', kind === 'error'); n.classList.toggle('ok', kind === 'ok');
 }
 function failure(error) { if (!error.signin) notice(error.message + (error.detail?.field ? ` (${error.detail.field})` : ''), 'error'); }
+// An error shown beside the form it belongs to (role="alert"), with the field it names marked invalid and focused.
+// fields maps an error's detail.field, or its code, to the control.
+function formError(box, error, fields = {}) {
+  if (error.signin) return;
+  const name = error.detail?.field, control = fields[name] || fields[error.code];
+  for (const c of Object.values(fields)) c.removeAttribute('aria-invalid');
+  fill(box, h('p', {class: 'error-text', text: error.message + (name && !control ? ` (${name})` : '')}));
+  if (!control) return;
+  control.setAttribute('aria-invalid', 'true');
+  control.addEventListener('input', () => control.removeAttribute('aria-invalid'), {once: true});
+  control.focus();
+}
+// Says a run's new status once, in a polite live region; the status seen first is on the page already.
+function watchStatus(run, text) {
+  if (run && watched.id === run.id && watched.status !== run.status) $('#run-status').textContent = text;
+  watched = run ? {id: run.id, status: run.status} : {};
+}
 
 // Screens and routes
 function show(section) { for (const id of ['loading', 'signin', 'page']) $(`#${id}`).hidden = id !== section; }
@@ -118,13 +138,74 @@ function crumbs(...items) {
 function heading(eyebrow, title, text, ...actions) {
   return h('section', {class: 'page-heading'},
     h('div', {}, h('p', {class: 'eyebrow', text: eyebrow}), title, text && h('p', {text})),
-    actions.length ? h('div', {class: 'actions'}, actions) : null);
+    live('actions', actions.filter(Boolean).length ? h('div', {class: 'actions'}, actions) : null));
 }
-function schedulePoll(fn, ms) { clearTimeout(poller); poller = setTimeout(fn, ms); }
+// Phones stack a table's rows; each cell then shows its column's name (td::before).
+function labelCells(table) {
+  const names = [...table.tHead.rows[0].cells].map(th => th.textContent);
+  for (const row of table.tBodies[0].rows) [...row.cells].forEach((td, i) => { if (names[i]) td.dataset.label = names[i]; });
+  return table;
+}
 
-async function render(keep = false) {
+// Polling. A poll redraws only the parts of a page marked live(): forms, focus, selections and scroll positions stay.
+// The whole page is drawn again only when its runs have ended and nothing on it is being worked on.
+function live(name, node) {
+  const element = node || h('div', {hidden: true});
+  element.dataset.live = name;
+  return element;
+}
+function holds(node) {
+  const selection = getSelection();
+  return node.contains(document.activeElement) || Boolean(selection && !selection.isCollapsed && node.contains(selection.anchorNode));
+}
+function busy() {
+  const content = $('#content'), focus = document.activeElement, selection = getSelection();
+  return edited || (content.contains(focus) && focus.tagName !== 'H1')
+    || Boolean(selection && !selection.isCollapsed && content.contains(selection.anchorNode));
+}
+function paint(active, ...children) {
+  const content = $('#content');
+  if (!polling || (!active && !busy())) {
+    const heading = polling && document.activeElement?.tagName === 'H1' && content.contains(document.activeElement);
+    fill(content, ...children);
+    edited = false;
+    if (heading) focusHeading();
+    return;
+  }
+  const next = h('div', {}, ...children);
+  for (const part of next.querySelectorAll('[data-live]')) {
+    const old = content.querySelector(`[data-live="${part.dataset.live}"]`);
+    if (old && !holds(old)) old.replaceWith(part);
+  }
+}
+// A hidden tab doesn't poll; it catches up when it is shown again.
+function schedulePoll(ms) {
   clearTimeout(poller);
-  environmentChanged = null;
+  poller = setTimeout(() => { if (document.hidden) pollDue = true; else render(true, true); }, ms);
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden && pollDue) { pollDue = false; render(true, true); } });
+$('#content').addEventListener('input', () => { edited = true; });
+
+function focusHeading() {
+  const title = $('#content h1');
+  if (title) { title.tabIndex = -1; title.focus({preventScroll: true}); }
+}
+// After a page is drawn: the tab's title names it, and a new page (or one whose focused control is gone) moves
+// focus to its heading, as a page load would.
+function arrive(keep) {
+  const title = $('#content h1');
+  const name = title ? title.textContent.replace(/\.$/, '').trim() : '';
+  document.title = name && name !== 'Replication' ? `${name} · Replication` : 'Replication · Iceberg Data Platform';
+  if (arrived && (!keep || document.activeElement === document.body)) focusHeading();
+  if (!keep) window.scrollTo(0, 0);
+  arrived = true;
+}
+
+async function render(keep = false, poll = false) {
+  clearTimeout(poller);
+  pollDue = false;
+  polling = poll;
+  if (!poll) { environmentChanged = null; watched = {}; }
   route = parseRoute();
   const token = ++renderToken;
   try {
@@ -147,11 +228,12 @@ async function render(keep = false) {
       IcebergSettings.link($('#settings-link'));
     }
     show('page');
-    if (flash) { notice(...flash); flash = null; } else notice('');
+    // A poll leaves the notice alone.
+    if (!poll) { if (flash) { notice(...flash); flash = null; } else notice(''); }
     const pages = {list: renderList, new: renderEditor, edit: renderEditor, replication: renderReplication, run: renderRun,
                    settings: renderSettings};
     await pages[route.page](token);
-    if (token === renderToken && !keep) window.scrollTo(0, 0);
+    if (token === renderToken && !poll) arrive(keep);
   } catch (error) {
     if (error.signin) return;
     if (!me) { show('loading'); $('#loading p').textContent = error.message; return; }
@@ -161,12 +243,13 @@ async function render(keep = false) {
 function go(hash, message) { if (message) flash = message; if (location.hash === hash) render(true); else location.hash = hash; }
 
 // Replications
-async function renderList() {
+async function renderList(token) {
   crumbs();
   const query = new URLSearchParams();
   if (route.team) query.set('team', route.team);
   if (route.environment) query.set('environment', route.environment);
   const {replications} = await api(`/replications?${query}`);
+  if (token !== renderToken) return;
   const adminTeams = me.memberships.filter(m => isAdmin(m.role));
   const setFilter = changes => {
     const next = new URLSearchParams({team: route.team, environment: route.environment, ...changes});
@@ -182,12 +265,13 @@ async function renderList() {
       [['', 'All'], ...ENVIRONMENTS.map(e => [e, LABELS[e]])].map(([value, label]) =>
         h('button', {type: 'button', 'aria-pressed': String(route.environment === value), text: label, onclick: () => setFilter({environment: value})}))));
   const body = replications.length ? replicationTable(replications) : emptyState(adminTeams.length > 0);
-  fill($('#content'),
+  const active = replications.some(p => ACTIVE.has(p.lastRun?.status));
+  paint(active,
     heading('REPLICATION', h('h1', {}, 'Replication', h('span', {class: 'dot-accent', text: '.'})),
       'Keep operational databases in step with your teams\' Iceberg databases. Each run reads the changes since the last one, writes them as the team\'s service account and stops. For APIs, files and one-time loads, use Ingestion (dlt).',
       adminTeams.length ? h('a', {class: 'button', href: '#/new', text: 'New replication'}) : null),
-    filters, body, h('div', {class: 'columns even'}, deletedRowsCard(), agentCard()));
-  if (replications.some(p => ACTIVE.has(p.lastRun?.status))) schedulePoll(() => render(true), 4000);
+    live('filters', filters), live('list', body), h('div', {class: 'columns even'}, deletedRowsCard(), agentCard()));
+  if (active) schedulePoll(4000);
 }
 
 function lastRunCell(run) {
@@ -200,7 +284,7 @@ function lastRunCell(run) {
 }
 
 function replicationTable(replications) {
-  return h('div', {class: 'card table-wrap'}, h('table', {class: 'responsive'},
+  return h('div', {class: 'card table-wrap'}, labelCells(h('table', {class: 'responsive'},
     h('thead', {}, h('tr', {}, ['Replication', 'Source', 'Into', 'Read up to', 'Schedule', 'Last run'].map(t => h('th', {scope: 'col', text: t})))),
     h('tbody', {}, replications.map(p => h('tr', {},
       h('td', {class: 'name-cell wide'}, h('a', {href: `#/replications/${p.id}`, text: p.name}),
@@ -212,7 +296,7 @@ function replicationTable(replications) {
       h('td', {class: 'mono nowrap', text: p.lastRun?.summary?.readUpTo || '—'}),
       h('td', {class: 'mono nowrap'}, p.schedule ? h('span', {title: p.schedule.nextRunAt ? `Next run ${new Date(p.schedule.nextRunAt).toLocaleString()}` : null},
         p.schedule.enabled ? p.schedule.cron : `${p.schedule.cron} (paused)`) : h('span', {class: 'muted', text: '—'})),
-      h('td', {class: 'wide'}, lastRunCell(p.lastRun)))))));
+      h('td', {class: 'wide'}, lastRunCell(p.lastRun))))))));
 }
 
 function emptyState(admin) {
@@ -306,11 +390,11 @@ async function renderEditor(token) {
   };
   const modes = Object.entries(DELETE_MODES).map(([value, [title, text]]) => h('label', {class: 'mode'},
     h('input', {type: 'radio', name: 'delete-mode', value, checked: (start.options.deleteMode || 'pos') === value}),
-    h('span', {}, h('span', {class: 'title'}, h('strong', {text: title}), value === 'pos' && h('span', {class: 'chip success', text: 'Recommended'})), h('small', {text}))));
+    h('span', {}, h('span', {class: 'title'}, h('strong', {text: title}), value === 'pos' && h('span', {class: 'chip', text: 'Recommended'})), h('small', {text}))));
   modes.push(h('label', {class: 'mode off'}, h('input', {type: 'radio', name: 'delete-mode', disabled: true}),
-    h('span', {}, h('span', {class: 'title'}, h('strong', {text: 'Equality deletes'}), h('span', {class: 'chip failed', text: 'Not offered'})),
+    h('span', {}, h('span', {class: 'title'}, h('strong', {text: 'Equality deletes'}), h('span', {class: 'chip', text: 'Not offered'})),
       h('small', {text: 'PyIceberg and Polars refuse tables with equality deletes, so notebooks and semantic models would fail.'}))));
-  const result = h('div', {class: 'result', 'aria-live': 'polite'});
+  const result = h('div', {class: 'result', role: 'alert'});
   const field = (label, control, help) => h('label', {class: 'field'}, h('span', {text: label}), control, help && h('span', {class: 'help', text: help}));
   f.ca.value = src.caCertificate || '';
   const caField = field('CA certificate (optional)', f.ca,
@@ -327,10 +411,14 @@ async function renderEditor(token) {
     return {source: sourceValue, options: {deleteMode, firstRun: f.firstRun.value}, name: f.name.value.trim(),
             description: f.description.value.trim(), namespace: f.namespace.value.trim(), database: dbSelect.value};
   }
+  // The controls an error's detail.field names.
+  const fields = {name: f.name, description: f.description, namespace: f.namespace, database: dbSelect,
+    'source.host': f.host, 'source.port': f.port, 'source.database': f.database, 'source.username': f.username,
+    'source.tls': f.tls, 'source.caCertificate': f.ca, 'source.slot': f.slot, 'source.publication': f.publication};
   async function save(event) {
     event.preventDefault();
     const data = body();
-    if (!data.name) { notice('Give the replication a name.', 'error'); return f.name.focus(); }
+    if (!data.name) return formError(result, {message: 'Give the replication a name.', detail: {field: 'name'}}, fields);
     const button = event.submitter; if (button) button.disabled = true;
     try {
       if (editing) {
@@ -341,8 +429,7 @@ async function renderEditor(token) {
         go(`#/replications/${created.id}`, ['Created. Set the password, then check the source.']);
       }
     } catch (error) {
-      failure(error);
-      fill(result, h('div', {class: 'notice error', text: error.message + (error.detail?.field ? ` (${error.detail.field})` : '')}));
+      formError(result, error, fields);
     } finally { if (button) button.disabled = false; }
   }
   const form = h('form', {class: 'stack', onsubmit: save, novalidate: true},
@@ -403,29 +490,33 @@ async function renderReplication(token) {
     try { await send(`/replications/${p.id}/${path}`, 'POST', body); go(location.hash, [message]); }
     catch (error) { failure(error); event.target.disabled = false; }
   };
+  // Why Run now is off, in words beside the buttons.
+  const noTables = writer && !hasTables ? 'Choose tables first: check the source, then pick them under Tables.' : '';
   const runButton = writer && h('button', {type: 'button', text: active?.kind === 'sync' ? 'Running…' : 'Run now',
-    disabled: Boolean(blocked) || !hasTables, title: blocked || (!hasTables ? 'Choose tables first.' : null),
+    disabled: Boolean(blocked || noTables), 'aria-describedby': blocked || noTables ? 'blocked-reason' : null,
     onclick: e => start(e, 'runs', {}, 'Run started.')});
   const checkButton = writer && h('button', {type: 'button', class: 'quiet', text: active?.kind === 'check' ? 'Checking…' : 'Check source',
-    disabled: Boolean(blocked), title: blocked || null, onclick: e => start(e, 'check', undefined, 'Checking the source…')});
-  fill($('#content'),
+    disabled: Boolean(blocked), 'aria-describedby': blocked ? 'blocked-reason' : null, onclick: e => start(e, 'check', undefined, 'Checking the source…')});
+  watchStatus(p.recentRuns[0], p.recentRuns[0] && `${p.recentRuns[0].kind === 'check' ? 'Source check' : 'Run'}: ${p.recentRuns[0].status}.`);
+  paint(Boolean(active),
     heading(`${teamName(p.team)} · ${LABELS[p.environment]}`.toUpperCase(),
       h('h1', {class: 'compact'}, p.name, h('span', {class: 'dot-accent', text: '.'})), p.description,
       admin && h('a', {class: 'button quiet', href: `#/replications/${p.id}/edit`, text: 'Edit'}), checkButton, runButton),
     enabled ? null : IcebergSettings.notice(membership(p.team), p.environment),
-    h('div', {class: 'status-line spaced'}, p.lastRun ? chip(p.lastRun.status, `Last run ${p.lastRun.status}`) : chip('idle', 'Never run'),
+    live('status', h('div', {class: 'status-line spaced'}, p.lastRun ? chip(p.lastRun.status, `Last run ${p.lastRun.status}`) : chip('idle', 'Never run'),
       typeChip(p.sourceType), h('span', {class: 'chip', text: p.options.deleteMode === 'dv' ? 'Deletion vectors' : 'Positional deletes'}),
       p.schedule && h('span', {class: 'chip', text: p.schedule.enabled ? `${p.schedule.cron} UTC` : 'Schedule paused'}),
-      blocked && !active ? h('span', {class: 'small-print', text: blocked}) : null),
-    p.warnings.length ? h('div', {class: 'notice error'}, h('ul', {class: 'plain'}, p.warnings.map(w => h('li', {text: w})))) : null,
+      (blocked || noTables) && h('span', {id: 'blocked-reason', class: 'small-print', text: blocked || noTables}))),
+    // Advice about the source, not an error: a grey note.
+    live('warnings', p.warnings.length && h('div', {class: 'notice'}, h('ul', {class: 'plain'}, p.warnings.map(w => h('li', {text: w}))))),
     h('div', {class: 'columns'},
       h('div', {class: 'stack'},
-        hasTables ? lastRunCard(p, last) : null,
+        live('last', hasTables && lastRunCard(p, last)),
         tablesCard(p),
         h('section', {class: 'card'}, h('div', {class: 'section-title'}, h('h2', {text: 'Runs'}), h('span', {class: 'small-print', text: 'Newest first'})),
-          runsTable(p.recentRuns))),
-      h('div', {class: 'stack'}, settingsCard(p), secretsCard(p), checkCard(p), scheduleCard(p), admin && deleteCard(p))));
-  if (active) schedulePoll(() => render(true), 3000);
+          live('runs', runsTable(p.recentRuns)))),
+      h('div', {class: 'stack'}, live('settings', settingsCard(p)), secretsCard(p), live('checks', checkCard(p)), scheduleCard(p), admin && deleteCard(p))));
+  if (active) schedulePoll(3000);
 }
 
 function stat(label, value) { return h('div', {class: 'stat'}, h('span', {class: 'eyebrow', text: label}), h('b', {text: value})); }
@@ -445,13 +536,13 @@ function lastRunCard(p, run) {
 }
 
 function tableCounts(p, tables) {
-  return h('div', {class: 'table-wrap'}, h('table', {class: 'responsive'},
+  return h('div', {class: 'table-wrap'}, labelCells(h('table', {class: 'responsive'},
     h('thead', {}, h('tr', {}, h('th', {scope: 'col', text: 'Iceberg table'}), h('th', {scope: 'col', class: 'num', text: 'Rows written'}),
       h('th', {scope: 'col', class: 'num', text: 'Replaced or deleted'}), h('th', {scope: 'col', class: 'num', text: 'Delete files'}))),
     h('tbody', {}, tables.map(t => h('tr', {},
       h('td', {class: 'mono'}, `${p.namespace}.${t.table}`, h('p', {class: 'small-print', text: `from ${t.name}`})),
       h('td', {class: 'num', text: number.format(t.records)}), h('td', {class: 'num', text: number.format(t.replaced)}),
-      h('td', {class: 'num', text: number.format(t.deleteFiles)}))))));
+      h('td', {class: 'num', text: number.format(t.deleteFiles)})))))));
 }
 
 // The tables a replication keeps in step, chosen from the last source check.
@@ -463,7 +554,8 @@ function tablesCard(p) {
     return h('section', {class: 'card'}, h('h2', {text: 'Tables'}),
       h('p', {class: 'small', text: p.lastCheck ? 'The last source check found no tables the account can read.' : 'Check the source to list the tables it can replicate.'}));
   }
-  const choice = {};
+  // The controls an error's detail.field names: tables.<name> is the row's sync mode.
+  const choice = {}, fields = {};
   const rowsFor = names.map(name => {
     const info = discovered.find(t => t.name === name) || {primaryKey: [], cursorFields: [], modes: Object.keys(MODES)};
     const spec = p.tables[name];
@@ -472,17 +564,20 @@ function tablesCard(p) {
     const modes = Object.keys(MODES).filter(m => (info.modes || []).includes(m) && (m !== 'cdc' || cdc));
     const cursor = h('select', {'aria-label': `Cursor column of ${name}`, disabled: !admin || c.mode !== 'incremental', onchange: e => { c.cursor = e.target.value; }},
       h('option', {value: '', text: '—'}), (info.cursorFields || []).map(col => h('option', {value: col, text: col, selected: col === c.cursor})));
+    const mode = h('select', {'aria-label': `How ${name} is kept in step`, disabled: !admin, onchange: e => { c.mode = e.target.value; cursor.disabled = c.mode !== 'incremental'; }},
+      modes.map(m => h('option', {value: m, text: MODES[m], selected: m === c.mode})));
+    const table = h('input', {class: 'inline', value: c.table, disabled: !admin, 'aria-label': `Iceberg table for ${name}`, oninput: e => { c.table = e.target.value.trim(); }});
+    const partition = h('input', {class: 'inline', value: c.partition, disabled: !admin, placeholder: '/{created_at,month}', 'aria-label': `Partition of ${name}`,
+      oninput: e => { c.partition = e.target.value.trim(); }});
+    Object.assign(fields, {[`tables.${name}`]: mode, [`tables.${name}.mode`]: mode, [`tables.${name}.cursor`]: cursor,
+      [`tables.${name}.table`]: table, [`tables.${name}.partition`]: partition});
     return h('tr', {},
       h('td', {}, h('input', {type: 'checkbox', checked: c.selected, disabled: !admin, 'aria-label': `Replicate ${name}`, onchange: e => { c.selected = e.target.checked; }})),
       h('td', {class: 'mono'}, name, !discovered.find(t => t.name === name) && p.lastCheck ? h('p', {class: 'error-text', text: 'Not found in the last check'}) : null),
       h('td', {class: 'mono'}, info.primaryKey?.length ? info.primaryKey.join(', ') : h('span', {class: 'chip warn', text: 'No key'})),
-      h('td', {}, h('select', {'aria-label': `How ${name} is kept in step`, disabled: !admin, onchange: e => { c.mode = e.target.value; cursor.disabled = c.mode !== 'incremental'; }},
-        modes.map(m => h('option', {value: m, text: MODES[m], selected: m === c.mode})))),
-      h('td', {}, cursor),
-      h('td', {}, h('input', {class: 'inline', value: c.table, disabled: !admin, 'aria-label': `Iceberg table for ${name}`, oninput: e => { c.table = e.target.value.trim(); }})),
-      h('td', {}, h('input', {class: 'inline', value: c.partition, disabled: !admin, placeholder: '/{created_at,month}', 'aria-label': `Partition of ${name}`,
-        oninput: e => { c.partition = e.target.value.trim(); }})));
+      h('td', {}, mode), h('td', {}, cursor), h('td', {}, table), h('td', {}, partition));
   });
+  const result = h('div', {class: 'result', role: 'alert'});
   async function save(event) {
     event.preventDefault();
     const tables = {};
@@ -494,7 +589,7 @@ function tablesCard(p) {
     try {
       const changed = await send(`/replications/${p.id}`, 'PATCH', {tables, expectedRevision: p.revision});
       go(location.hash, [changed.hint || `${Object.keys(tables).length} tables chosen.`]);
-    } catch (error) { failure(error); }
+    } catch (error) { formError(result, error, fields); }
   }
   return h('section', {class: 'card'},
     h('div', {class: 'section-title'}, h('h2', {text: `Tables`}), h('span', {class: 'small-print', text: `${Object.keys(p.tables).length} of ${names.length} chosen`})),
@@ -504,7 +599,7 @@ function tablesCard(p) {
           ['Source table', 'Primary key', 'Sync', 'Cursor', 'Iceberg table', 'Partition'].map(t => h('th', {scope: 'col', text: t})))),
         h('tbody', {}, rowsFor))),
       h('p', {class: 'small-print', text: `Tables land in ${p.databaseName || p.database} › ${p.namespace}. A table without a primary key is appended to. Partitioned change-capture tables need REPLICA IDENTITY FULL at the source.`}),
-      admin && h('div', {class: 'actions'}, h('button', {type: 'submit', class: 'small', text: 'Save tables'}))));
+      admin && h('div', {class: 'actions'}, h('button', {type: 'submit', class: 'small', text: 'Save tables'})), result));
 }
 
 function checkCard(p) {
@@ -513,7 +608,9 @@ function checkCard(p) {
     h('i', {class: `status ${item.passed ? 'success' : item.required ? 'failed' : 'warn'}`, 'aria-hidden': 'true'}),
     h('div', {}, h('div', {text: item.name.replaceAll('_', ' ')}),
       h('p', {class: 'small-print', text: item.passed ? item.currentValue : `${item.currentValue} · wanted: ${item.recommendedValue}`})),
-    h('span', {class: `chip ${item.passed ? 'success' : item.required ? 'failed' : 'warn'}`, text: item.required ? 'Required' : 'Advised'})));
+    // The result in words, not only in the dot's colour.
+    h('span', {class: `chip ${item.passed ? 'success' : item.required ? 'failed' : 'warn'}`,
+      text: item.passed ? 'Passed' : item.required ? 'Failed · required' : 'Failed · advised'})));
   return h('section', {class: 'card'},
     h('div', {class: 'section-title'}, h('h2', {text: 'Source checks'}), c && h('span', {class: 'small-print'}, 'checked ', time(c.checkedAt))),
     !c ? h('p', {class: 'small', text: 'Not checked yet. Set the password, then Check source.'})
@@ -541,7 +638,7 @@ function settingsCard(p) {
 
 function runsTable(runs) {
   if (!runs.length) return h('p', {class: 'muted small', text: 'No runs yet.'});
-  return h('div', {class: 'table-wrap'}, h('table', {class: 'responsive'},
+  return h('div', {class: 'table-wrap'}, labelCells(h('table', {class: 'responsive'},
     h('thead', {}, h('tr', {}, h('th', {scope: 'col', text: 'Status'}), h('th', {scope: 'col', text: 'Started'}),
       h('th', {scope: 'col', text: 'Duration'}), h('th', {scope: 'col', class: 'num', text: 'Rows written'}), h('th', {scope: 'col', text: 'Read up to'}),
       h('th', {scope: 'col', text: 'By'}))),
@@ -553,7 +650,7 @@ function runsTable(runs) {
       h('td', {class: 'num', text: r.kind === 'check' ? '—' : written(r)}),
       h('td', {class: 'mono nowrap', text: r.summary?.readUpTo || '—'}),
       h('td', {class: 'wide small'}, r.scheduled ? 'schedule' : r.triggeredBy, r.agent && h('span', {class: 'agent', text: 'agent'}),
-        r.fullRefresh && h('span', {class: 'agent', text: 'copy again'})))))));
+        r.fullRefresh && h('span', {class: 'agent', text: 'copy again'}))))))));
 }
 
 function secretsCard(p) {
@@ -561,13 +658,15 @@ function secretsCard(p) {
   const set = p.secretsSet.includes('password');
   const field = h('input', {type: 'password', class: 'inline', autocomplete: 'new-password', 'aria-label': 'Database password',
     placeholder: set ? 'Replace password' : 'Password', required: true});
+  const result = h('div', {class: 'result', role: 'alert'});
   return h('section', {class: 'card'}, h('div', {class: 'section-title'}, h('h2', {text: 'Password'}), chip(set ? 'set' : 'missing', set ? 'set' : 'missing')),
     admin && h('form', {class: 'secret-row', onsubmit: async event => {
       event.preventDefault();
       if (!field.value) return field.focus();
       try { await send(`/replications/${p.id}/secrets`, 'PATCH', {secrets: {password: field.value}}); field.value = ''; go(location.hash, [set ? 'Password replaced.' : 'Password set. Check the source next.']); }
-      catch (error) { failure(error); }
+      catch (error) { formError(result, error, {secrets: field, 'secrets.password': field}); }
     }}, field, h('button', {type: 'submit', class: 'small', text: set ? 'Replace' : 'Set'})),
+    result,
     h('p', {class: 'small-print', text: `For ${p.source.username}@${p.source.host}. Stored encrypted and write-only: nobody can read it back, and runs mask it in logs.`}),
     !admin ? h('p', {class: 'small-print', text: 'A team administrator sets the password.'}) : null);
 }
@@ -576,6 +675,7 @@ function scheduleCard(p) {
   const admin = isAdmin(p.role), s = p.schedule;
   const cron = h('input', {class: 'inline', value: s?.cron || '*/15 * * * *', 'aria-label': 'Cron expression in UTC', autocomplete: 'off', spellcheck: 'false'});
   const enabled = h('input', {type: 'checkbox', checked: s ? s.enabled : true});
+  const result = h('div', {class: 'result', role: 'alert'});
   return h('section', {class: 'card'}, h('h2', {text: 'Schedule'}),
     s ? h('dl', {class: 'facts'},
       h('dt', {text: 'Cron (UTC)'}), h('dd', {text: s.cron + (s.enabled ? '' : ' · paused')}),
@@ -585,7 +685,7 @@ function scheduleCard(p) {
     admin && h('form', {class: 'stack', onsubmit: async event => {
       event.preventDefault();
       try { await send(`/replications/${p.id}/schedule`, 'PUT', {cron: cron.value.trim(), enabled: enabled.checked}); go(location.hash, ['Schedule saved.']); }
-      catch (error) { failure(error); }
+      catch (error) { formError(result, error, {invalid_cron: cron, cron}); }
     }},
       h('div', {class: 'presets', role: 'group', 'aria-label': 'Presets'}, CRON_PRESETS.map(([label, value]) =>
         h('button', {type: 'button', class: 'quiet', text: label, onclick: () => { cron.value = value; cron.focus(); }}))),
@@ -593,8 +693,8 @@ function scheduleCard(p) {
       h('p', {class: 'small-print', text: 'Five fields in UTC, at most every 5 minutes. A due run is skipped while the previous one still runs; the next run reads everything since.'}),
       h('div', {class: 'actions'}, h('button', {type: 'submit', class: 'small', text: s ? 'Save schedule' : 'Schedule'}),
         s && h('button', {type: 'button', class: 'quiet small', text: 'Remove', onclick: async () => {
-          try { await send(`/replications/${p.id}/schedule`, 'DELETE'); go(location.hash, ['Schedule removed.']); } catch (error) { failure(error); }
-        }}))));
+          try { await send(`/replications/${p.id}/schedule`, 'DELETE'); go(location.hash, ['Schedule removed.']); } catch (error) { formError(result, error); }
+        }})), result));
 }
 
 function deleteCard(p) {
@@ -634,10 +734,11 @@ async function renderRun(token) {
   const active = ACTIVE.has(run.status), summary = run.summary || {};
   const previous = $('#run-log');
   const stick = !previous || previous.scrollTop + previous.clientHeight >= previous.scrollHeight - 24;
-  const log = h('pre', {id: 'run-log', class: 'log', tabindex: '0', 'aria-label': 'Run log',
-    text: logs.lines.length ? logs.lines.join('\n') : active ? 'Waiting for output…' : 'No log for this run.'});
+  const text = logs.lines.length ? logs.lines.join('\n') : active ? 'Waiting for output…' : 'No log for this run.';
+  const log = h('pre', {id: 'run-log', class: 'log', tabindex: '0', 'aria-label': 'Run log', text});
   const tables = run.results || [];
-  fill($('#content'),
+  watchStatus(run, `${run.kind === 'check' ? 'Source check' : 'Run'}: ${run.status}${STATUS_LABELS[run.status] ? `, ${STATUS_LABELS[run.status]}` : ''}.`);
+  paint(active,
     heading(`${run.kind === 'check' ? 'SOURCE CHECK' : 'RUN'} · ${LABELS[run.environment]}`.toUpperCase(), h('h1', {class: 'compact'}, p.name), null,
       active && isWriter(p.role) && h('button', {type: 'button', class: 'danger', text: 'Stop run', onclick: async event => {
         event.target.disabled = true;
@@ -647,13 +748,13 @@ async function renderRun(token) {
     h('div', {class: 'columns'},
       h('div', {class: 'stack'},
         h('section', {class: 'card'}, h('div', {class: 'section-title'}, h('h2', {text: 'Log'}),
-          h('span', {class: 'small-print', text: active ? 'Updates every 2 seconds' : 'Secrets are masked'})), log),
-        run.kind === 'sync' && h('section', {class: 'card'}, h('h2', {text: 'Tables'}),
+          live('log-note', h('span', {class: 'small-print', text: active ? 'Updates every 2 seconds' : 'Secrets are masked'}))), log),
+        live('tables', run.kind === 'sync' && h('section', {class: 'card'}, h('h2', {text: 'Tables'}),
           tables.length ? tableCounts(p, tables) : h('p', {class: 'small muted', text: active ? 'Tables appear when the run finishes.' : 'No tables were written.'}),
           summary.published?.errors?.length ? h('div', {class: 'notice error'}, 'Table properties could not be set:',
-            h('ul', {class: 'plain'}, summary.published.errors.map(e => h('li', {text: typeof e === 'string' ? e : JSON.stringify(e)})))) : null)),
+            h('ul', {class: 'plain'}, summary.published.errors.map(e => h('li', {text: typeof e === 'string' ? e : JSON.stringify(e)})))) : null))),
       h('div', {class: 'stack'},
-        h('section', {class: 'card'}, h('div', {class: 'status-line'}, chip(run.status, STATUS_LABELS[run.status] ? `${run.status} · ${STATUS_LABELS[run.status]}` : run.status),
+        live('facts', h('section', {class: 'card'}, h('div', {class: 'status-line'}, chip(run.status, STATUS_LABELS[run.status] ? `${run.status} · ${STATUS_LABELS[run.status]}` : run.status),
           run.fullRefresh && h('span', {class: 'chip', text: 'copy again'})),
           run.error && h('p', {class: 'error-text', text: run.error}),
           h('dl', {class: 'facts'},
@@ -668,12 +769,23 @@ async function renderRun(token) {
             summary.firstCopyComplete !== undefined && summary.firstCopyComplete !== null && h('dd', {text: summary.firstCopyComplete ? 'complete' : 'continues next run'}),
             summary.olakeVersion && h('dt', {text: 'OLake'}), summary.olakeVersion && h('dd', {text: summary.olakeVersion}),
             run.exitCode !== null && run.exitCode !== undefined && h('dt', {text: 'Exit code'}),
-            run.exitCode !== null && run.exitCode !== undefined && h('dd', {text: String(run.exitCode)}))),
+            run.exitCode !== null && run.exitCode !== undefined && h('dd', {text: String(run.exitCode)})))),
         h('section', {class: 'card'}, h('h2', {text: 'Where the data is'}),
           h('p', {class: 'small'}, 'Tables land in ', target(p), '. They show "Produced by olake" in the catalog of the user portal.'),
           me.userPortalUrl && h('a', {class: 'button quiet small', href: me.userPortalUrl, target: '_blank', rel: 'noopener', text: 'Open the catalog ↗'})))));
-  if (stick) log.scrollTop = log.scrollHeight; else log.scrollTop = previous.scrollTop;
-  if (active) schedulePoll(() => render(true), 2000);
+  // A poll keeps the log on the page and adds its new lines; it follows them only for a reader already at the bottom.
+  const shown = $('#run-log') || log;
+  if (shown !== log) appendLog(shown, text);
+  else if (previous && !stick) log.scrollTop = previous.scrollTop;
+  if (stick) shown.scrollTop = shown.scrollHeight;
+  if (active) schedulePoll(2000);
+}
+
+// New lines are appended, so a reader's selection stays; a log that changed otherwise is replaced.
+function appendLog(log, text) {
+  const old = log.textContent;
+  if (!text.startsWith(old)) log.textContent = text;
+  else if (text.length > old.length) log.append(text.slice(old.length));
 }
 
 // Dialog

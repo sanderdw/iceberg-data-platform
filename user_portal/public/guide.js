@@ -138,7 +138,7 @@ function renderGuide() {
   index.append(...ways.map(([id, number, label, title, text]) => {
     const button = element('button'); button.type = 'button';
     button.append(element('span', `${number} / ${label}`), element('strong', title), element('small', text));
-    button.addEventListener('click', () => $(`#guide-${id}`).scrollIntoView({behavior: 'smooth', block: 'start'}));
+    button.addEventListener('click', () => $(`#guide-${id}`).scrollIntoView({behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start'}));
     return button;
   }));
 

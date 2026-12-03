@@ -65,11 +65,7 @@ async function openFile(pane, listing, editable) {
   }
   const text = h('textarea', {class: 'code editor', spellcheck: 'false', rows: '24', 'aria-label': `Contents of ${path}`});
   text.value = file.content;
-  text.addEventListener('keydown', event => {
-    if (event.key !== 'Tab' || event.shiftKey) return;
-    event.preventDefault();
-    text.setRangeText('  ', text.selectionStart, text.selectionEnd, 'end');
-  });
+  const hint = tabIndents(text);
   const message = h('input', {type: 'text', value: `Edit ${path.split('/').at(-1)}`, autocomplete: 'off'});
   const after = h('div', {class: 'tabs'});
   const save = h('button', {type: 'button', text: 'Save'});
@@ -87,14 +83,14 @@ async function openFile(pane, listing, editable) {
   };
   const remove = h('button', {type: 'button', class: 'danger', text: 'Delete file'});
   remove.onclick = async () => {
-    if (!confirm(`Delete ${path} on ${ref}?`)) return;
+    if (!await confirmDialog(`Delete ${path}?`, `A commit on ${ref} removes it. main keeps it until ${ref} is merged.`, 'Delete file', true)) return;
     try {
       await api(`/projects/${id}/commits`, {method: 'POST', body: JSON.stringify({
         branch: ref, files: {[path]: null}, message: `Delete ${path}`, expectedRevision: filesAt.revision})});
       go({file: null}, true);
     } catch (error) { say(error.message, true); }
   };
-  fill(pane, heading, text,
+  fill(pane, heading, text, hint,
     h('label', {class: 'field'}, h('span', {class: 'eyebrow', text: 'Commit message'}), message),
     h('div', {class: 'tabs'}, save, remove), status, after);
 }
@@ -131,8 +127,9 @@ function branchActions(box, ref, say) {
     } catch (error) { say(error.message, true); }
   };
   const merge = async event => {
-    if (!confirm(`Merge ${ref} into main? Acceptance and production build main.`)) return;
-    event.currentTarget.disabled = true;
+    const button = event.currentTarget;
+    if (!await confirmDialog(`Merge ${ref} into main?`, 'Acceptance and production build main.', 'Merge')) return;
+    button.disabled = true;
     try {
       const result = await api(`/projects/${project.id}/merge`, {method: 'POST', body: JSON.stringify({branch: ref})});
       say(result.merged ? `Merged ${ref} into main @ ${result.revision.slice(0, 7)}.` : `main already contains ${ref}.`);

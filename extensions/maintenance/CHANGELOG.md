@@ -6,6 +6,14 @@ The REST API and the MCP tools follow the platform's one set of conventions, and
 Apache Polaris. Nothing of the old shapes or the old state is kept: set the policies again, and update
 scripts and agent instructions.
 
+- **The page stays put while a run is in progress.** Polling updates only the status, counters, runs and log in place, so the
+  schedule form, focus, a selection in the log and its scroll position stay; it pauses in a hidden tab. A run's new status
+  is announced to screen readers, and a page you open moves focus to its heading and names the tab.
+- **Clearer forms and controls.** Errors appear beside the schedule and policy forms with the field marked; Save policy
+  checks each number's bounds; a switched-off policy type can't be edited; a disabled button says why next to it;
+  buttons, switches and presets are 44px high, and tables keep their column names on a phone.
+- **Status in colour only on the words.** A status chip keeps a grey border and only its text takes the colour; a
+  beta label is grey. See the [design system](https://sanderdw.github.io/iceberg-data-platform/develop/design-system/).
 - **MCP client `iceberg-maintenance-mcp`.** The Keycloak client for agents is named after the server
   (`iceberg-maintenance`), as on the platform; `ext-maintenance-mcp` is disabled. Register the server again
   with the new client ID. The extension reads it from `BRIDGE_MCP_CLIENT_ID` and no longer derives it. The

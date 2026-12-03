@@ -3,7 +3,7 @@
    --surface-raised, --border, --border-visible, --text-primary, --text-secondary, --text-display, --success, --warn,
    --fail, --idle, --body, --mono, --display, --large, --medium and --small. Buttons take the page's own .quiet and
    .danger styles. */
-.settings-link { display: inline-flex; align-items: center; min-height: 40px; padding: 8px 16px; border: 1px solid var(--border-visible); border-radius: 999px; color: var(--text-primary); font: var(--small)/1.5 var(--mono); text-transform: uppercase; letter-spacing: .06em; white-space: nowrap; text-decoration: none; }
+.settings-link { display: inline-flex; align-items: center; min-height: 44px; padding: 8px 16px; border: 1px solid var(--border-visible); border-radius: 999px; color: var(--text-primary); font: var(--small)/1.5 var(--mono); text-transform: uppercase; letter-spacing: .06em; white-space: nowrap; text-decoration: none; }
 .settings-link:hover, .settings-link[aria-current='page'] { border-color: var(--text-primary); color: var(--text-display); }
 
 .settings-page { width: 100%; max-width: 1200px; margin: 0; font: var(--medium)/1.5 var(--body); color: var(--text-primary); text-align: left; }
@@ -48,7 +48,7 @@
 .environments-hint { font-size: .85rem; }
 .environments-error { color: var(--fail) !important; font-size: .85rem; }
 .environments-error:empty { display: none; }
-.environments-notice { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 0 0 16px; padding: 12px 16px; border: 1px solid var(--warn); border-radius: 8px; color: var(--text-primary); font-size: .9rem; }
+.environments-notice { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 0 0 16px; padding: 12px 16px; border: 1px solid var(--border-visible); border-radius: 8px; color: var(--text-primary); font-size: .9rem; }
 .environments-notice a { color: var(--text-display); }
 .environments-dialog { max-width: min(480px, calc(100vw - 32px)); padding: 24px; background: var(--surface); color: var(--text-primary); border: 1px solid var(--border-visible); border-radius: 12px; }
 .environments-dialog::backdrop { background: rgb(0 0 0 / .6); }
@@ -63,3 +63,4 @@
   .settings-nav span { display: none; }
   .settings-nav a:hover, .settings-nav a[aria-current='page'] { border-bottom-color: var(--text-display); }
 }
+.environments-cell button[aria-disabled='true'], .environments-notice button[aria-disabled='true'] { opacity: .4; cursor: default; }

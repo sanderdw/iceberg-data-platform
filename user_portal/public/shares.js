@@ -215,10 +215,12 @@ async function shareForm(host, db, share) {
   const picker = element('fieldset'); picker.append(element('legend', 'Tables, views and semantic models'), element('p', `Select up to ${maxObjects} objects, including at least one table. The recipient can read exactly these objects and cannot list anything else. Selecting a semantic model also selects the tables it reads.`, 'hint'), objectPicker(db, selected, o => { refresh(); added(o); }), chosen, warning, modelWarning);
   const cancel = element('button', 'Cancel', 'quiet'); cancel.type = 'button'; cancel.addEventListener('click', () => loadShares(host, db));
   const buttons = element('div', undefined, 'share-actions'); buttons.append(save, cancel);
-  form.append(element('h3', share ? `Edit ${share.name}` : 'New data share'), nameField, audience, field('Recipient', recipient), field('Description', description), field('Expires at the end of this UTC day (optional)', expiry), picker, buttons);
+  const problem = formError();
+  form.append(element('h3', share ? `Edit ${share.name}` : 'New data share'), nameField, audience, field('Recipient', recipient), field('Description', description), field('Expires at the end of this UTC day (optional)', expiry), picker, problem, buttons);
   form.addEventListener('submit', event => {
     event.preventDefault();
     busy(save, async () => {
+      problem.textContent = '';
       while (pendingModels.size) await Promise.all(pendingModels);
       const objects = [...selected.values()];
       if (!objects.length) throw new Error('Select at least one table.');
@@ -237,7 +239,7 @@ async function shareForm(host, db, share) {
         if (result.credentials) { issued(host, db, result, 'Share created.'); if (warned(result)) notice(`Share created.${warned(result)}`); }
         else { notice(`Share created. ${internal.checked ? 'Recipient team members can read the selected objects with their own accounts.' : 'The data catalog shows its metadata within a few minutes.'}${warned(result)}`); await loadShares(host, db); }
       }
-    });
+    }, error => showFormError(problem, error));
   });
   audienceChanged(); refresh(); host.replaceChildren(form); name.disabled ? recipient.focus() : name.focus();
 }

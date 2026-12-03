@@ -10,8 +10,29 @@ const LEADING = new RegExp(`^(\\s*(?:[-*]|\\d+\\.)\\s+)?(?:[Ff]indings?\\s+)?${L
 const BARE = new RegExp(`\\b(?:[Ff]indings?\\s+)?(${LIST})\\b`, "g");
 const ID = new RegExp(ID_PATTERN, "g");
 
+// Paragraphs are split on blank lines, except inside a ``` or ~~~ fence: a code block stays one piece.
+function paragraphs(content: string): string[] {
+  const found: string[] = [];
+  let current: string[] = [];
+  let fence: string | null = null;
+  for (const line of content.split("\n")) {
+    const marker = line.match(/^\s*(`{3,}|~{3,})/)?.[1];
+    if (marker && (fence === null || (marker[0] === fence[0] && marker.length >= fence.length))) {
+      fence = fence === null ? marker : null;
+    }
+    if (fence === null && !line.trim()) {
+      if (current.length) found.push(current.join("\n"));
+      current = [];
+    } else {
+      current.push(line);
+    }
+  }
+  if (current.length) found.push(current.join("\n"));
+  return found.filter((p) => p.trim());
+}
+
 export function splitCitations(content: string): { text: string; cites: string[] }[] {
-  return content.split(/\n\s*\n/).filter((p) => p.trim()).map((paragraph) => {
+  return paragraphs(content).map((paragraph) => {
     const cites = [...new Set(paragraph.match(ID) ?? [])];
     if (!cites.length) return { text: paragraph.trimEnd(), cites };
     const text = paragraph.replace(GROUP, "").replace(LEADING, "$1")

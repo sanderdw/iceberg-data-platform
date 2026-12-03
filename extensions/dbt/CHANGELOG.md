@@ -5,6 +5,16 @@
 The REST API and the MCP tools follow the platform's one set of conventions. Nothing of the old shapes
 is kept: update scripts and agent instructions.
 
+- **Status in colour only on the words.** A status chip keeps a grey border and only its text takes the colour. See the [design system](https://sanderdw.github.io/iceberg-data-platform/develop/design-system/).
+- **Live updates keep your place.** While a run is going, the pipeline, the run list and the log update in place:
+  the graph keeps its zoom and the focused node, a log you scrolled up stays where you are reading, and a status
+  that changes is read out. Polling pauses while the tab is hidden, and the graph fits again only when its width
+  changes, not when a phone's address bar or keyboard appears.
+- **Keyboard, screen readers and phones.** Tab in the file editor indents until you press Esc; then Tab moves on.
+  Runs open from a link in their row, the environment and view switches are toggle buttons, the graph's nodes are
+  reachable by Tab and pan into view, messages and errors are read out, and building, merging, stopping and
+  deleting ask in a dialog instead of a browser prompt. Tables scroll sideways on a phone, every button is at
+  least 44px high, and node kinds differ in grey instead of blue, purple and teal.
 - **MCP client `iceberg-dbt-mcp`.** The Keycloak client for agents is named after the server (`iceberg-dbt`),
   as on the platform; `ext-dbt-mcp` is disabled. Register the server again with the new client ID. The
   extension reads it from `BRIDGE_MCP_CLIENT_ID` and no longer derives it. The page shows the MCP address and

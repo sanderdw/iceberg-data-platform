@@ -57,7 +57,78 @@ function when(time) {
 }
 function duration(run) { return run.startedAt && run.finishedAt ? `${Math.max(1, Math.round((new Date(run.finishedAt) - new Date(run.startedAt)) / 1000))} s` : ''; }
 function chip(status) { return h('span', {class: `chip ${status}`}, h('i', {class: `status ${status}`}), status.replace('_', ' ')); }
-function notice(message, error = false) { const n = $('#notice'); n.hidden = !message; n.textContent = message || ''; n.classList.toggle('error', error); }
+// Two live regions that are always on the page, so a screen reader reads what is set in them:
+// messages in #notice, errors in #alert.
+function notice(message, error = false) {
+  $('#notice').textContent = error ? '' : message || '';
+  $('#alert').textContent = error ? message || '' : '';
+}
+const SAID = {queued: 'is queued', running: 'is running', success: 'succeeded', failed: 'failed', error: 'failed', cancelled: 'was stopped'};
+// What changed in a list of runs, in words: a new run, or a run whose status moved on.
+function runChanges(before, after) {
+  const was = new Map(before.map(r => [r.id, r.status]));
+  return after.filter(r => was.get(r.id) !== r.status)
+    .map(r => `${`${r.command} ${r.select || ''}`.trim()} ${SAID[r.status] || `is ${r.status}`}.`);
+}
+
+// One timer for the page. A hidden tab polls nothing: it catches up as soon as it is shown again.
+let pollLater = null;
+function schedulePoll(fn, ms) {
+  stopPoll();
+  poller = setTimeout(() => { poller = null; if (document.hidden) pollLater = fn; else fn(); }, ms);
+}
+function stopPoll() { clearTimeout(poller); poller = null; pollLater = null; }
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden || !pollLater) return;
+  const fn = pollLater; pollLater = null; fn();
+});
+
+// Replace one part of the page with a fresh copy, keeping the focused link or control and the scroll position.
+function swap(old, fresh) {
+  if (!old) return;
+  const active = document.activeElement, inside = old.contains(active);
+  const href = inside && active !== old && active.getAttribute('href');
+  const key = inside && active !== old ? (active.id ? `#${CSS.escape(active.id)}` : href ? `[href="${CSS.escape(href)}"]` : null) : null;
+  const left = old.scrollLeft;
+  old.replaceWith(fresh);
+  fresh.scrollLeft = left;
+  if (inside && active === old) fresh.focus({preventScroll: true});
+  else if (key) fresh.querySelector(key)?.focus({preventScroll: true});
+}
+
+// A table that scrolls sideways on a phone, and with the keyboard.
+function tableWrap(label, table, id) { return h('div', {class: 'table-wrap', id, tabindex: '0', role: 'region', 'aria-label': label}, table); }
+
+// Tab indents in a code editor until Escape; after Escape, Tab moves on as everywhere else.
+let tabHints = 0;
+function tabIndents(text) {
+  let indent = true;
+  text.addEventListener('focus', () => { indent = true; });
+  text.addEventListener('keydown', event => {
+    if (event.key === 'Escape') { indent = false; return; }
+    if (event.key !== 'Tab' || !indent || event.shiftKey || event.altKey || event.ctrlKey || event.metaKey) return;
+    event.preventDefault();
+    text.setRangeText('  ', text.selectionStart, text.selectionEnd, 'end');
+  });
+  const hint = h('p', {class: 'hint', id: `tab-hint-${++tabHints}`, text: 'Tab indents. Press Esc, then Tab, to move on.'});
+  text.setAttribute('aria-describedby', hint.id);
+  return hint;
+}
+
+// A confirmation in a modal dialog. Escape or Cancel says no; a destructive one starts on Cancel.
+function confirmDialog(title, text, action, danger = false) {
+  const dialog = $('#dialog');
+  return new Promise(resolve => {
+    const yes = h('button', {type: 'submit', class: danger ? 'danger' : null, text: action});
+    const no = h('button', {type: 'button', class: 'quiet', text: 'Cancel', onclick: () => dialog.close('cancel')});
+    fill(dialog, h('form', {method: 'dialog', class: 'edit', onsubmit: event => { event.preventDefault(); dialog.close('ok'); }},
+      h('h2', {id: 'dialog-title', text: title}), h('p', {text}), h('div', {class: 'tabs'}, yes, no)));
+    dialog.onclose = () => resolve(dialog.returnValue === 'ok');
+    dialog.returnValue = '';
+    dialog.showModal();
+    (danger ? no : yes).focus();
+  });
+}
 
 function show(section) {
   for (const id of ['loading', 'signin', 'projects', 'project', 'settings-page']) $(`#${id}`).hidden = id !== section;
@@ -96,7 +167,7 @@ function pipelineKey() { return `${project.id}:${route.environment}:${route.ref}
 function teamName(id) { return (me?.memberships.find(m => m.team === id) || {}).teamName || id; }
 
 async function render() {
-  clearTimeout(poller);
+  stopPoll();
   route = parseRoute();
   try {
     if (!me) {
@@ -182,7 +253,7 @@ function openNewProject() {
   const name = h('input', {type: 'text', required: true, pattern: '[a-z][a-z0-9_]{2,47}', placeholder: 'sales_pipeline',
     title: '3–48 lowercase letters, digits or _, starting with a letter', spellcheck: 'false', autocomplete: 'off'});
   const description = h('input', {type: 'text', maxlength: '280', autocomplete: 'off'});
-  const status = h('p', {class: 'small'}), create = h('button', {type: 'submit', text: 'Create project'});
+  const status = h('p', {class: 'small', role: 'status'}), create = h('button', {type: 'submit', text: 'Create project'});
   form.onsubmit = async event => {
     event.preventDefault();
     create.disabled = true; status.className = 'small'; status.textContent = 'Creating…';
@@ -209,7 +280,7 @@ function openNewProject() {
 function openDelete() {
   const dialog = $('#delete-dialog');
   const confirmName = h('input', {type: 'text', autocomplete: 'off', spellcheck: 'false'});
-  const status = h('div', {class: 'small'}), remove = h('button', {class: 'danger', type: 'button', text: 'Delete project', disabled: true});
+  const status = h('div', {class: 'small', role: 'status'}), remove = h('button', {class: 'danger', type: 'button', text: 'Delete project', disabled: true});
   let force = false;
   confirmName.oninput = () => { remove.disabled = confirmName.value !== project.name; };
   remove.onclick = async () => {
@@ -242,11 +313,11 @@ function renderProjectBar() {
   $('#project-name').textContent = project.name;
   const enabled = new Map(project.environments.map(e => [e.environment, e.enabled]));
   $('#environments').replaceChildren(...ENVIRONMENTS.map(env => h('button', {
-    type: 'button', role: 'tab', 'aria-selected': String(env === route.environment),
+    type: 'button', 'aria-pressed': String(env === route.environment),
     title: enabled.get(env) ? '' : 'dbt is not enabled for this environment', onclick: () => go({environment: env, node: null, run: null, ref: null}),
   }, LABELS[env], enabled.get(env) ? '' : h('span', {class: 'off', text: ' ·off'}))));
   for (const button of document.querySelectorAll('#views button')) {
-    button.setAttribute('aria-selected', String(button.dataset.view === route.view));
+    button.setAttribute('aria-pressed', String(button.dataset.view === route.view));
     button.onclick = () => go({view: button.dataset.view, node: null, run: null, file: null});
   }
   for (const view of VIEWS) $(`#${view}-view`).hidden = route.view !== view;
@@ -274,7 +345,7 @@ async function renderPipeline() {
     others.length ? h('div', {class: 'tabs'}, ...others.map(ref => h('button', {type: 'button', class: 'quiet', onclick: () => go({ref, node: null, run: null}), text: `Show ${ref}`}))) : null));
   // Development is shared: say when another branch built its tables after this one.
   const over = pipeline.overwrittenBy;
-  if (over && $('#notice').hidden) notice(`Development's tables were last built from ${over.ref} (${when(over.at)}), so they may not match ${route.ref}.`);
+  if (over && !$('#notice').textContent && !$('#alert').textContent) notice(`Development's tables were last built from ${over.ref} (${when(over.at)}), so they may not match ${route.ref}.`);
   await loadOverlay();
   graph.reserve = route.node ? panelWidth() : 0;
   drawGraph();
@@ -390,22 +461,32 @@ function renderLegend() {
   fill($('#legend'), status, kinds.length ? h('span', {class: 'divider', 'aria-hidden': 'true'}) : null, kinds);
 }
 
-// While a run is queued or running, refresh statuses and the timeline every few seconds.
+// While a run is queued or running, refresh statuses and the timeline every few seconds. Only what
+// changed is drawn again, so the viewport stays and a focused node or run keeps focus.
 function watchPipeline() {
-  clearTimeout(poller);
+  stopPoll();
   if (!pipeline.runs.some(r => ACTIVE.has(r.status))) return;
-  const key = pipeline.key;
-  poller = setTimeout(async () => {
-    if (route.view !== 'pipeline' || pipelineKey() !== key) return;
+  const key = pipeline.key, here = () => route.view === 'pipeline' && pipelineKey() === key;
+  const nodes = (p, o) => JSON.stringify([p.nodes.map(n => [n.id, o?.get(n.id) || n.status, n.tests]), p.edges.map(e => [e.from, e.to])]);
+  const kinds = p => [...new Set(p.nodes.map(n => n.type))].sort().join();
+  const runs = p => JSON.stringify(p.runs.slice(0, 14).map(r => [r.id, r.status]));
+  schedulePoll(async () => {
+    if (!here()) return;
     try {
       const fresh = await api(`/projects/${project.id}/pipeline?${new URLSearchParams({environment: route.environment, ref: route.ref})}`);
-      const before = pipeline.nodes.find(n => n.id === route.node)?.status;
+      if (!here()) return;
+      const old = pipeline, oldOverlay = overlay, before = old.nodes.find(n => n.id === route.node)?.status;
       pipeline = Object.assign(fresh, {key});
       await loadOverlay();
-      drawGraph(); renderLegend(); renderTimeline();
+      if (!here()) return;
+      if (nodes(old, oldOverlay) !== nodes(pipeline, overlay)) drawGraph();
+      if (kinds(old) !== kinds(pipeline)) renderLegend();
+      if (runs(old) !== runs(pipeline)) renderTimeline();
+      const said = runChanges(old.runs, pipeline.runs);
+      if (said.length) notice(said.join(' '));
       if (route.node && pipeline.nodes.find(n => n.id === route.node)?.status !== before) renderPanel();
     } catch { /* try again on the next tick */ }
-    watchPipeline();
+    if (here()) watchPipeline();
   }, 4000);
 }
 
@@ -425,13 +506,14 @@ async function renderBranches() {
 }
 
 function renderTimeline() {
-  const strip = $('#timeline');
+  const strip = $('#timeline'), focused = strip.contains(document.activeElement) ? document.activeElement.dataset.run : undefined;
   strip.replaceChildren(h('span', {class: 'label', text: 'RUNS'}),
-    h('button', {type: 'button', 'aria-pressed': String(!route.run), onclick: () => go({run: null}, true), text: 'Latest status'}),
+    h('button', {type: 'button', 'data-run': '', 'aria-pressed': String(!route.run), onclick: () => go({run: null}, true), text: 'Latest status'}),
     ...pipeline.runs.slice(0, 14).map(run => h('button', {
-      type: 'button', 'aria-pressed': String(route.run === run.id), title: `${run.command} ${run.select || ''} · ${run.ref} · ${run.triggeredBy}`,
+      type: 'button', 'data-run': run.id, 'aria-pressed': String(route.run === run.id), title: `${run.command} ${run.select || ''} · ${run.ref} · ${run.triggeredBy}`,
       onclick: () => go({run: run.id}, true),
-    }, h('i', {class: `status ${run.status}`}), `${run.command} · ${when(run.createdAt)}`)));
+    }, h('i', {class: `status ${run.status}`}), `${run.command} · ${when(run.createdAt)}`, h('span', {class: 'visually-hidden', text: ` · ${run.status}`}))));
+  if (focused !== undefined) strip.querySelector(`[data-run="${CSS.escape(focused)}"]`)?.focus({preventScroll: true});
 }
 
 async function buildNow(button) {
@@ -442,7 +524,7 @@ async function buildNow(button) {
 async function startBuild(select, button) {
   const ref = route.environment === 'development' ? route.ref : 'main';
   const what = select ? `${select} of ${project.name}` : project.name;
-  if (!confirm(`Build ${what} (${ref}) in ${LABELS[route.environment]} now? It writes the team's tables.`)) return;
+  if (!await confirmDialog(`Build ${what}?`, `This builds ${ref} in ${LABELS[route.environment]} now and writes the team's tables.`, 'Build')) return;
   if (button) button.disabled = true;
   try {
     const run = await api(`/projects/${project.id}/runs`, {method: 'POST', body: JSON.stringify({command: 'build', environment: route.environment, ref, select})});
@@ -471,7 +553,7 @@ async function renderPanel() {
   panel.replaceChildren(h('p', {class: 'eyebrow', text: 'Loading…'}));
   let node;
   try { node = await api(`/projects/${project.id}/nodes/${encodeURIComponent(id)}?${new URLSearchParams({environment: route.environment, ref: route.ref})}`); }
-  catch (error) { panel.replaceChildren(h('p', {text: error.message})); return; }
+  catch (error) { panel.replaceChildren(h('p', {role: 'alert', text: error.message})); return; }
   if (token !== detailToken) return;
   const status = overlay?.get(id) || node.status;
   const up = pipeline.edges.filter(e => e.to === id).map(e => e.from), down = pipeline.edges.filter(e => e.from === id).map(e => e.to);
@@ -533,7 +615,7 @@ async function previewRows(node, box, button) {
     fill(box, h('div', {class: 'scroll'}, h('table', {class: 'rows'},
       h('thead', {}, h('tr', {}, ...columns.map(c => h('th', {text: c})))),
       h('tbody', {}, ...result.rows.map(row => h('tr', {}, ...columns.map(c => h('td', {title: String(row[c] ?? ''), text: row[c] === null ? '∅' : String(row[c])}))))))));
-  } catch (error) { fill(box, h('p', {class: 'small error', text: error.message})); } finally { button.disabled = false; }
+  } catch (error) { fill(box, h('p', {class: 'small error', role: 'alert', text: error.message})); } finally { button.disabled = false; }
 }
 
 // Editing a node's file: commits go to a branch (main changes only through a merge), a writer
@@ -625,7 +707,7 @@ async function openEditor(node, box) {
   }
 
   async function merge(button, name) {
-    if (!confirm(`Merge ${name} into main? Acceptance and production build main.`)) return;
+    if (!await confirmDialog(`Merge ${name} into main?`, 'Acceptance and production build main.', 'Merge')) return;
     button.disabled = true;
     try {
       const result = await api(`/projects/${id}/merge`, {method: 'POST', body: JSON.stringify({branch: name, revision: loaded?.revision})});
@@ -639,61 +721,90 @@ async function openEditor(node, box) {
     }
   }
 
-  branch.addEventListener('change', () => {
+  branch.addEventListener('change', async () => {
     if (branch.value.trim() === 'main') return say('Choose a branch other than main. main changes only through a merge.', true);
-    if (loaded && text.value !== loaded.content && !confirm('Discard your edits and load the file from this branch?')) return;
+    if (loaded && text.value !== loaded.content
+      && !await confirmDialog('Discard your edits?', `${node.path} loads again from the branch you chose.`, 'Discard edits', true)) return;
     load();
   });
-  text.addEventListener('keydown', event => {
-    if (event.key !== 'Tab' || event.shiftKey) return;
-    event.preventDefault();
-    text.setRangeText('  ', text.selectionStart, text.selectionEnd, 'end');
-  });
+  const hint = tabIndents(text);
   save.onclick = commit;
   box.className = 'edit';
   fill(box,
     h('h3', {text: `Edit · ${node.path}`}),
     h('label', {class: 'field'}, h('span', {class: 'eyebrow', text: 'Branch'}), branch),
     h('datalist', {id: 'edit-branches'}, ...[...branches].filter(b => b !== 'main').map(b => h('option', {value: b}))),
-    text,
+    text, hint,
     h('label', {class: 'field'}, h('span', {class: 'eyebrow', text: 'Commit message'}), message),
     h('div', {class: 'tabs'}, save, h('button', {class: 'quiet', type: 'button', onclick: () => renderPanel(), text: 'Cancel'})),
     status, after);
   await load();
 }
 
-async function renderRuns() {
-  clearTimeout(poller);
+// The runs of this environment, and the chosen run with its log. While a run is going, the list, the
+// run's status, results and log update in place: focus, the checkbox and the reading position stay, and
+// the log follows new output only when it was scrolled to the end.
+let shownRuns = [];
+function runHref(id) {
+  const params = new URLSearchParams({environment: route.environment});
+  if (route.ref && route.ref !== 'main') params.set('ref', route.ref);
+  params.set('run', id);
+  return `#/projects/${project.id}/runs?${params}`;
+}
+
+async function renderRuns(refresh = false) {
+  stopPoll();
+  const runsKey = () => `${project.id}:${route.environment}:${route.run || ''}`, key = runsKey();
+  const here = () => route.view === 'runs' && runsKey() === key;
   const {runs: all} = await api(`/projects/${project.id}/runs?environment=${route.environment}&limit=100`);
+  if (!here()) return;
+  if (refresh) { const said = runChanges(shownRuns, all); if (said.length) notice(said.join(' ')); }
+  shownRuns = all;
   const runs = includePreviews ? all : all.filter(r => !['show', 'compile', 'parse'].includes(r.command) || r.id === route.run);
-  const toggle = h('label', {class: 'check'}, h('input', {type: 'checkbox', checked: includePreviews,
-    onchange: event => { includePreviews = event.target.checked; renderRuns(); }}), 'Include previews (show, compile, parse)');
-  $('#run-table').replaceChildren(toggle, runs.length ? h('table', {}, h('thead', {}, h('tr', {}, ...['Status', 'Command', 'Revision', 'By', 'Started', 'Duration'].map(t => h('th', {text: t})))),
-    h('tbody', {}, ...runs.map(run => h('tr', {class: 'run-row', tabindex: '0', onclick: () => go({run: run.id}, true)},
-      h('td', {}, chip(run.status)), h('td', {text: `${run.command} ${run.select || ''}`.trim()}),
+  const list = runs.length ? tableWrap('Runs', h('table', {}, h('thead', {}, h('tr', {}, ...['Status', 'Command', 'Revision', 'By', 'Started', 'Duration'].map(t => h('th', {scope: 'col', text: t})))),
+    h('tbody', {}, ...runs.map(run => h('tr', {class: 'run-row', onclick: event => { if (!event.target.closest('a')) location.hash = runHref(run.id); }},
+      h('td', {}, h('a', {href: runHref(run.id), 'aria-current': route.run === run.id ? 'true' : null, 'aria-label': `Run ${run.id}, ${run.status}, ${when(run.createdAt)}`}, chip(run.status))),
+      h('td', {text: `${run.command} ${run.select || ''}`.trim()}),
       h('td', {text: `${run.ref} @ ${run.revision.slice(0, 7)}`}),
       h('td', {}, run.triggeredBy, run.agent ? h('span', {class: 'agent', text: 'agent'}) : null),
-      h('td', {class: 'nowrap', text: when(run.createdAt)}), h('td', {class: 'nowrap', text: duration(run)}))))) : h('p', {text: 'No runs in this environment yet.'}));
+      h('td', {class: 'nowrap', text: when(run.createdAt)}), h('td', {class: 'nowrap', text: duration(run)}))))), 'run-list')
+    : h('p', {id: 'run-list', text: 'No runs in this environment yet.'});
+  if (refresh && $('#run-list')) swap($('#run-list'), list);
+  else {
+    const toggle = h('label', {class: 'check'}, h('input', {type: 'checkbox', checked: includePreviews,
+      onchange: event => { includePreviews = event.target.checked; renderRuns(true); }}), 'Include previews (show, compile, parse)');
+    fill($('#run-table'), toggle, list);
+  }
   const detail = $('#run-detail');
   detail.hidden = !route.run;
-  const key = `${project.id}:${route.environment}:${route.run || ''}`;
-  const again = () => { poller = setTimeout(() => { if (route.view === 'runs' && `${project.id}:${route.environment}:${route.run || ''}` === key) renderRuns(); }, 3000); };
+  const again = () => schedulePoll(() => { if (here()) renderRuns(true); }, 3000);
   if (!route.run) { if (all.some(r => ACTIVE.has(r.status))) again(); return; }
   const [run, logs] = await Promise.all([api(`/runs/${route.run}`), api(`/runs/${route.run}/logs?limit=500`)]);
-  const cancel = ACTIVE.has(run.status) && WRITERS.includes(project.role) ? h('button', {type: 'button', class: 'danger', text: 'Stop run', onclick: async event => {
-    if (!confirm(`Stop ${run.id}? Tables it already replaced stay replaced.`)) return;
-    event.currentTarget.disabled = true;
+  if (!here()) return;
+  const cancel = ACTIVE.has(run.status) && WRITERS.includes(project.role) ? h('button', {type: 'button', class: 'danger', id: 'stop-run', text: 'Stop run', onclick: async event => {
+    const button = event.currentTarget;
+    if (!await confirmDialog(`Stop ${run.id}?`, 'Tables it already replaced stay replaced.', 'Stop run', true)) return;
+    button.disabled = true;
     // A run that finished in the meantime needs no stop: show it as it ended.
-    try { await api(`/runs/${run.id}/cancel`, {method: 'POST'}); renderRuns(); } catch (error) { if (error.code === 'run_finished') renderRuns(); else notice(error.message, true); }
+    try { await api(`/runs/${run.id}/cancel`, {method: 'POST'}); renderRuns(true); } catch (error) { if (error.code === 'run_finished') renderRuns(true); else notice(error.message, true); }
   }}) : null;
-  const log = h('pre', {class: 'log', text: logs.lines.join('\n') || 'No log.'});
-  fill(detail, h('div', {class: 'chips'}, chip(run.status), h('span', {class: 'chip', text: run.id}), cancel),
-    run.error ? h('p', {text: run.error}) : null,
-    run.results.length ? h('table', {}, h('tbody', {}, ...run.results.map(r => h('tr', {}, h('td', {}, chip(r.status)), h('td', {text: r.node}),
-      h('td', {class: 'nowrap', text: r.executionTime ? `${r.executionTime.toFixed(2)} s` : ''}), h('td', {class: 'message', text: r.message || ''}))))) : null,
-    h('h2', {text: 'Log'}), log,
-    h('a', {class: 'button quiet', href: `#/projects/${project.id}/pipeline?${new URLSearchParams({environment: run.environment, ref: run.ref, run: run.id})}`, text: 'Show this run on the pipeline'}));
-  if (ACTIVE.has(run.status)) { log.scrollTop = log.scrollHeight; again(); } else if (all.some(r => ACTIVE.has(r.status))) again();
+  const head = h('div', {class: 'chips', id: 'run-head', 'data-run': run.id}, chip(run.status), h('span', {class: 'chip', text: run.id}), cancel);
+  const results = h('div', {id: 'run-results', class: 'stack'}, run.error ? h('p', {text: run.error}) : null,
+    run.results.length ? tableWrap('Results per node', h('table', {}, h('tbody', {}, ...run.results.map(r => h('tr', {}, h('td', {}, chip(r.status)), h('td', {text: r.node}),
+      h('td', {class: 'nowrap', text: r.executionTime ? `${r.executionTime.toFixed(2)} s` : ''}), h('td', {class: 'message', text: r.message || ''})))))) : null);
+  const text = logs.lines.join('\n') || 'No log.', shown = $('#run-log');
+  if (refresh && shown && $('#run-head')?.dataset.run === run.id) {
+    swap($('#run-head'), head); swap($('#run-results'), results);
+    const stick = shown.scrollTop + shown.clientHeight >= shown.scrollHeight - 24, top = shown.scrollTop;
+    shown.textContent = text;
+    shown.scrollTop = stick ? shown.scrollHeight : top;
+  } else {
+    const log = h('pre', {class: 'log', id: 'run-log', tabindex: '0', 'aria-label': 'Run log', text});
+    fill(detail, head, results, h('h2', {text: 'Log'}), log,
+      h('a', {class: 'button quiet', href: `#/projects/${project.id}/pipeline?${new URLSearchParams({environment: run.environment, ref: run.ref, run: run.id})}`, text: 'Show this run on the pipeline'}));
+    if (ACTIVE.has(run.status)) log.scrollTop = log.scrollHeight;
+  }
+  if (ACTIVE.has(run.status) || all.some(r => ACTIVE.has(r.status))) again();
 }
 
 // Sign out of the extension and of Keycloak.
@@ -702,6 +813,14 @@ async function signOut() {
   location.href = result.logoutUrl || '/';
 }
 window.addEventListener('hashchange', render);
-window.addEventListener('resize', () => graph?.fit());
+// A phone's address bar and keyboard change only the height: the graph fits again only when its width changes.
+let graphWidth = 0;
+new ResizeObserver(([entry]) => {
+  const width = Math.round(entry.contentRect.width);
+  if (!width || width === graphWidth) return;
+  const first = !graphWidth;
+  graphWidth = width;
+  if (!first) graph?.fit();
+}).observe($('.canvas-wrap'));
 IcebergAccount.mount($('#account'));
 render();

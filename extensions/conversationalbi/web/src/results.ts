@@ -73,8 +73,9 @@ export function formatAsOf(iso?: string | null): string | undefined {
 export function toCsv(result: Result): string {
   const cell = (v: unknown) => {
     const text = v === null || v === undefined ? "" : String(v);
-    // Leading formula characters are escaped so spreadsheets never evaluate a value.
-    const safe = /^[=+\-@\t\r]/.test(text) ? "'" + text : text;
+    // Leading formula characters in text are escaped so spreadsheets never evaluate a value; a number such as -3.5
+    // stays a number.
+    const safe = typeof v === "string" && /^[=+\-@\t\r]/.test(text) ? "'" + text : text;
     return /[",\n]/.test(safe) ? `"${safe.replaceAll('"', '""')}"` : safe;
   };
   return [result.columns.map((c) => cell(c.name)), ...result.rows.map((r) => r.map(cell))].map((r) => r.join(",")).join("\n");

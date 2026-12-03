@@ -16,6 +16,8 @@ const RETURN_KEY = "ml-return-hash";
 const THREAD_KEY = "ml-thread";
 // Getting started, in the account menu: Machine Learning's page in the platform's documentation.
 const GUIDE = "https://sanderdw.github.io/iceberg-data-platform/machine-learning/";
+// On a phone the column stacks above the chat, so Your plans starts folded.
+const phone = () => typeof matchMedia === "function" && matchMedia("(max-width: 700px)").matches;
 
 // #/settings or #/settings/<option>, with ?team= for the team to scroll to.
 function route() {
@@ -247,6 +249,7 @@ function Chat({ user, hidden }: { user: string; hidden: boolean }) {
 
 function Work() {
   const [plans, setPlans] = useState<Plan[]>();
+  const [open, setOpen] = useState(() => !phone());
   const load = useCallback(() => {
     api<{ plans: Plan[] }>("/api/v1/plans").then((found) => setPlans(found.plans), () => setPlans([]));
   }, []);
@@ -256,8 +259,8 @@ function Work() {
     return () => clearInterval(timer);
   }, [load]);
   return (
-    <>
-      <div className="eyebrow work-title">YOUR PLANS</div>
+    <details className="work-fold" open={open} onToggle={(e) => setOpen(e.currentTarget.open)}>
+      <summary className="eyebrow work-title">YOUR PLANS{plans ? ` (${plans.length})` : ""}</summary>
       {!plans ? <p className="hint">[ LOADING ]</p> : plans.length === 0 ? <p className="hint">No plans yet.</p> : (
         <ul className="plain work">
           {plans.map((plan) => (
@@ -269,7 +272,7 @@ function Work() {
           ))}
         </ul>
       )}
-    </>
+    </details>
   );
 }
 
@@ -285,16 +288,18 @@ function ModelList() {
         <h1>Models<span className="dot-accent">.</span></h1></div></section>
       {error && <p className="notice-error" role="alert">{error}</p>}
       {models && (models.length === 0 ? <p className="hint">No models yet. Start in the chat.</p> : (
-        <table>
-          <thead><tr><th>Model</th><th>Environment</th><th>Predicts</th><th>Verdict</th><th className="num">Test</th><th className="num">Skill</th></tr></thead>
-          <tbody>{models.map((m) => (
-            <tr key={m.id}>
-              <td><a href={`#/models/${m.id}`}>{m.name}</a></td><td>{m.environment}</td><td><code>{m.target}</code></td>
-              <td className={`verdict-${m.verdict}`}>{VERDICTS[m.verdict]}</td>
-              <td className="num">{m.metric} {figure(m.testScore)}</td><td className="num">{figure(m.skill, 2)}</td>
-            </tr>))}
-          </tbody>
-        </table>
+        <div className="table-scroll" role="region" aria-label="Models" tabIndex={0}>
+          <table>
+            <thead><tr><th>Model</th><th>Environment</th><th>Predicts</th><th>Verdict</th><th className="num">Test</th><th className="num">Skill</th></tr></thead>
+            <tbody>{models.map((m) => (
+              <tr key={m.id}>
+                <td><a href={`#/models/${m.id}`}>{m.name}</a></td><td>{m.environment}</td><td><code>{m.target}</code></td>
+                <td className={`verdict-${m.verdict}`}>{VERDICTS[m.verdict]}</td>
+                <td className="num">{m.metric} {figure(m.testScore)}</td><td className="num">{figure(m.skill, 2)}</td>
+              </tr>))}
+            </tbody>
+          </table>
+        </div>
       ))}
     </>
   );

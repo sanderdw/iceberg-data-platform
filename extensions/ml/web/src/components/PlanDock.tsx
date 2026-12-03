@@ -119,14 +119,15 @@ export function RunMonitor({ run, lines, now, writer, onCancel }: {
   const toggle = (which: "steps" | "log") => setOpen(open === which ? null : which);
   return (
     <div className={`run-monitor status-${run.status}`}>
-      <p className="eyebrow run-status" role="status">
+      {/* The time changes every second, so only the words below are a live region: they change with the step. */}
+      <p className="eyebrow run-status">
         TRAIN · <span className="run-state">{run.status.toUpperCase()}</span>
         <span className="run-time">{elapsed(run.startedAt ?? run.createdAt, active ? null : run.finishedAt, now)}</span>
       </p>
       <div className="run-bar" aria-hidden="true">
         {steps.map((s) => <i key={s.key} className={`seg-${s.state}`} />)}
       </div>
-      <p className="run-words">{words}</p>
+      <p className="run-words" role="status">{words}</p>
       {run.error && <p className="notice-error" role="alert">{run.error}</p>}
       {open === "steps" && (
         <ol className="dock-stages">

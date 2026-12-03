@@ -111,7 +111,7 @@ curl -b cookies.txt ${headers} \\
     + `<div class="panel-note">${keycloakUsers
       ? 'Keycloak manages sign-in. This portal manages teams and data permissions. Destructive agent tools are marked as such, and deleting a database requires its exact name. <code>create_user</code> puts the temporary password in the agent\'s transcript, so treat that transcript as confidential.'
       : 'This local portal uses one administrator login. Users are service accounts and must belong to at least one team. Their permissions follow their teams\' databases, including after a move.'} A team can only be deleted when it has no databases and no user would lose their last team.</div></section>`;
-  for (const button of document.querySelectorAll('[data-track]')) button.onclick = () => $(`#guide-${button.dataset.track}`).scrollIntoView({ behavior: 'smooth', block: 'start' });
+  for (const button of document.querySelectorAll('[data-track]')) button.onclick = () => $(`#guide-${button.dataset.track}`).scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' });
   for (const button of document.querySelectorAll('[data-copy]')) button.onclick = () => copy(button.closest('.guide-code').querySelector('pre').textContent);
   $('#guide-teams').onclick = () => { state.page = 'teams'; render(); };
 }

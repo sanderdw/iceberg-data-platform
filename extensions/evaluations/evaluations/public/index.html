@@ -13,7 +13,7 @@
 <link rel="stylesheet" href="/account-menu.css">
 <script src="/apps-menu.js" defer></script>
 <script src="/settings.js" defer></script>
-<script src="/account-menu.js" defer></script>
+<script src="/account-menu.js"></script>
 <script src="/app.js" defer></script>
 </head>
 <body>
@@ -75,14 +75,15 @@
   <section class="set-bar">
     <div class="set-title"><p class="eyebrow" id="set-team"></p><h1 id="set-name"></h1></div>
     <div class="actions" id="set-actions"></div>
-    <div id="set-views" class="segmented" role="tablist" aria-label="View">
-      <button type="button" data-view="runs" role="tab">Runs</button>
-      <button type="button" data-view="cases" role="tab">Cases</button>
-      <button type="button" data-view="schedules" role="tab">Schedules</button>
-      <button type="button" data-view="settings" role="tab">Settings</button>
+    <div id="set-views" class="segmented" role="group" aria-label="View">
+      <button type="button" data-view="runs">Runs</button>
+      <button type="button" data-view="cases">Cases</button>
+      <button type="button" data-view="schedules">Schedules</button>
+      <button type="button" data-view="settings">Settings</button>
     </div>
   </section>
-  <div id="notice" class="notice" role="status" aria-live="polite" hidden></div>
+  <div id="notice" class="notice" role="status"></div>
+  <div id="alert" class="notice error" role="alert"></div>
   <section id="view" class="stack"></section>
 </main>
 
@@ -90,7 +91,8 @@
   <section class="set-bar">
     <div class="set-title"><p class="eyebrow" id="live-eyebrow"></p><h1>Live evaluation</h1></div>
   </section>
-  <div id="live-notice" class="notice" role="status" aria-live="polite" hidden></div>
+  <div id="live-notice" class="notice" role="status"></div>
+  <div id="live-alert" class="notice error" role="alert"></div>
   <section id="live-view" class="stack"></section>
 </main>
 
@@ -102,7 +104,10 @@
   <section class="set-bar">
     <div class="set-title"><p class="eyebrow" id="run-eyebrow"></p><h1 id="run-title"></h1></div>
   </section>
+  <div id="run-notice" class="notice" role="status"></div>
   <section id="run-view" class="stack"></section>
 </main>
+
+<dialog id="dialog" class="card" aria-labelledby="dialog-title"></dialog>
 </body>
 </html>

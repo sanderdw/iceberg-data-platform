@@ -13,7 +13,7 @@
 <link rel="stylesheet" href="/account-menu.css">
 <script src="/apps-menu.js" defer></script>
 <script src="/settings.js" defer></script>
-<script src="/account-menu.js" defer></script>
+<script src="/account-menu.js"></script>
 <script src="/app.js" defer></script>
 </head>
 <body>
@@ -53,6 +53,7 @@
 <main id="page" hidden>
   <div id="notice" class="notice" role="status" aria-live="polite" hidden></div>
   <div id="content"></div>
+  <p id="run-status" class="visually-hidden" role="status"></p>
 </main>
 
 <dialog id="dialog" class="card" aria-labelledby="dialog-title"></dialog>

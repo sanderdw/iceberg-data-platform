@@ -62,6 +62,7 @@ function themeControls() { for (const button of document.querySelectorAll('[data
 function login() {
   stopInfrastructure();
   state.data = null;
+  document.title = 'Sign in · Iceberg administration';
   $('#app').innerHTML = `<main class="login"><div class="login-story"><a class="brand" href="/"> <img src="/favicon.svg" alt="">iceberg<span> / administration</span></a><div><span class="eyebrow">PLATFORM ADMINISTRATION</span><h1>Administration<span>.</span></h1><p>Manage teams, accounts, Iceberg databases, active data shares and live stack health from one control plane.</p><div class="system-label">[ 01 ] TEAMS &amp; ACCESS<br>[ 02 ] DATABASES &amp; SHARES<br>[ 03 ] STACK HEALTH</div></div><small>OPEN STANDARDS / APACHE ICEBERG / CONTROL PLANE</small></div><section class="login-form"><button class="theme-button" data-theme-toggle></button><span class="pill"><span class="dot"></span> Control plane</span><h2>Sign in to Administration</h2><p>Manage teams, databases, users, data shares and stack health.</p><form id="login-form"><label>Admin password<input type="password" name="password" autocomplete="current-password" required maxlength="1024" autofocus placeholder="Enter your password"></label><p class="form-error" role="alert"></p><button class="button primary" type="submit">Open administration ${icon('arrow')}</button></form><p class="subtle">The administrator password is configured via <code>PORTAL_PASSWORD</code>.</p></section></main>`;
   if (loginUrl) {
     $('#login-form').innerHTML = '<a class="button primary" href="/auth/login">Sign in with Keycloak</a>';
@@ -110,10 +111,19 @@ function placeAccount(details) {
   }
   $('#account').replaceWith(accountAnchor);
 }
+// A redraw replaces every element, so focus would fall back to the page. Another page moves it to the new heading; a redraw
+// of the same page puts it back on the same control, found again by its id or data attribute.
+function focusKey(element) {
+  if (!element || !$('#app').contains(element)) return null;
+  if (element.id) return `#${CSS.escape(element.id)}`;
+  const data = [...element.attributes].find(attribute => attribute.name.startsWith('data-'));
+  return data ? `${element.localName}[${data.name}="${CSS.escape(data.value)}"]` : '';
+}
 let renderedPage = null;
 function render() {
   saveAdminRoute();
   stopInfrastructure();
+  const navigated = renderedPage !== null && state.page !== renderedPage, focused = navigated ? null : focusKey(document.activeElement);
   // A status belongs to the page where it happened; navigating away clears it.
   if (state.page !== renderedPage) { state.status = ''; renderedPage = state.page; }
   const { databases, teams, health } = state.data;
@@ -124,14 +134,18 @@ function render() {
   const tabs = pages.map(([id, label]) => `<button data-page="${id}" class="nav-item ${state.page === id ? 'active' : ''}"${state.page === id ? ' aria-current="page"' : ''}>${label}${id === 'databases' ? `<span class="nav-count">${databases.length}</span>` : ''}</button>`).join('');
   // A team administrator changes nothing here; on the pages where they might try, a bar says where they can.
   const readOnlyBar = isViewer && ['teams', 'users', 'databases', 'shares'].includes(state.page) ? `<div class="read-only-bar" role="note"><span>You have read-only access. Manage your team’s databases and data shares in Workspaces.</span>${viewer.userPortalUrl ? `<a href="${esc(viewer.userPortalUrl)}" target="_blank" rel="noopener">Open Workspaces ↗</a>` : ''}</div>` : '';
-  $('#app').innerHTML = `<div class="shell"><header class="header"><a class="brand" href="/"> <img src="/favicon.svg" alt="">iceberg<span> / administration</span></a><nav aria-label="Administration">${tabs}</nav><div class="header-actions">${isViewer ? '<span class="read-only-badge" title="Team administrators can inspect everything here; only platform administrators change it.">Read-only</span>' : ''}<div id="apps"></div><div id="account"></div></div></header><main class="content"><div class="page-heading"><div><div class="eyebrow">PLATFORM ADMINISTRATION</div><h1>${titles[state.page]}<span>.</span></h1><p>${({ databases: 'Iceberg catalogs and dedicated storage buckets, organized by team and environment.', users: 'Accounts and per-team database roles across your workspaces.', teams: 'Teams own databases, memberships and extension service accounts.', shares: 'Tables, views and semantic models that team administrators share with other teams and external parties.', explorer: 'Browse all databases, namespaces, tables, views and semantic models across the platform.', infrastructure: 'Live health, compute and storage across your stack.', guide: 'Portal, AI agent or API. Three ways to configure the platform.' })[state.page]}</p></div>${['databases', 'users', 'teams'].includes(state.page) ? `<button class="button primary" id="create" ${!online || (state.page !== 'teams' && !teams.length) ? 'disabled' : ''}>${icon('plus')}${({ databases: 'Create database', users: 'Create user', teams: 'Create team' })[state.page]}</button>` : ''}</div>${readOnlyBar}${!online ? '<div class="alert" role="alert">The data provider is unavailable. Start the stack and refresh the page.</div>' : ''}<div id="status" class="inline-status" role="status" aria-live="polite">${state.status ? `[ ${esc(state.status)} ]` : ''}</div><div id="page-content"></div><footer><span><span class="dot"></span> ICEBERG / CONTROL PLANE</span><span>Iceberg Data Platform <span class="footer-divider">/</span> Administration</span></footer></main></div>`;
+  $('#app').innerHTML = `<div class="shell"><header class="header"><a class="brand" href="/"> <img src="/favicon.svg" alt="">iceberg<span> / administration</span></a><nav aria-label="Administration">${tabs}</nav><div class="header-actions">${isViewer ? '<span class="read-only-badge" title="Team administrators can inspect everything here; only platform administrators change it.">Read-only</span>' : ''}<div id="apps"></div><div id="account"></div></div></header><main class="content"><div class="page-heading"><div><div class="eyebrow">PLATFORM ADMINISTRATION</div><h1 tabindex="-1">${titles[state.page]}<span>.</span></h1><p>${({ databases: 'Iceberg catalogs and dedicated storage buckets, organized by team and environment.', users: 'Accounts and per-team database roles across your workspaces.', teams: 'Teams own databases, memberships and extension service accounts.', shares: 'Tables, views and semantic models that team administrators share with other teams and external parties.', explorer: 'Browse all databases, namespaces, tables, views and semantic models across the platform.', infrastructure: 'Live health, compute and storage across your stack.', guide: 'Portal, AI agent or API. Three ways to configure the platform.' })[state.page]}</p></div>${['databases', 'users', 'teams'].includes(state.page) ? `<button class="button primary" id="create" ${!online || (state.page !== 'teams' && !teams.length) ? 'disabled' : ''}>${icon('plus')}${({ databases: 'Create database', users: 'Create user', teams: 'Create team' })[state.page]}</button>` : ''}</div>${readOnlyBar}${!online ? '<div class="alert" role="alert">The data provider is unavailable. Start the stack and refresh the page.</div>' : ''}<div id="status" class="inline-status" role="status" aria-live="polite">${state.status ? `[ ${esc(state.status)} ]` : ''}</div><div id="page-content"></div><footer><span><span class="dot"></span> ICEBERG / CONTROL PLANE</span><span>Iceberg Data Platform <span class="footer-divider">/</span> Administration</span></footer></main></div>`;
   document.body.classList.toggle('read-only', viewer.access === 'viewer');
   for (const nav of document.querySelectorAll('[data-page]')) nav.onclick = () => { state.page = nav.dataset.page; state.query = ''; render(); };
   placeApps();
   // Who is signed in, their role and the provider's status, then Getting started, the theme and Sign out.
   placeAccount([isViewer ? 'Team administrator · read-only' : 'Platform administrator', online ? `${health.provider} online` : 'Stack offline']);
   if ($('#create')) $('#create').onclick = () => state.page === 'databases' ? databaseModal() : state.page === 'teams' ? teamModal() : userModal();
+  document.title = `${titles[state.page]} · Iceberg administration`;
   renderPage();
+  const heading = $('.page-heading h1');
+  if (navigated) heading.focus();
+  else if (focused !== null) ((focused && $(`#app ${focused}`)) || heading).focus({ preventScroll: true });
 }
 function renderPage() {
   const { databases, users, health } = state.data;
@@ -294,12 +308,18 @@ function renderTable() {
   for (const b of document.querySelectorAll('[data-delete-db]')) b.onclick = () => confirmAction('Delete database', `Database ${esc(b.dataset.deleteDb)}, all tables, views, namespaces, files and its dedicated bucket will be permanently deleted. Users and their team memberships will remain.`, `/databases/${encodeURIComponent(b.dataset.deleteDb)}`, 'Database and bucket deleted.');
 }
 const modal = $('#modal');
-function closeModal() { modal.close(); modal.innerHTML = ''; }
+// The dialog returns focus to the control that opened it; when a redraw has replaced that control, to its equivalent.
+let modalOpener = null;
+function closeModal() {
+  modal.close(); modal.replaceChildren();
+  if (modalOpener && !$('#app').contains(document.activeElement)) $(`#app ${modalOpener}`)?.focus();
+  modalOpener = null;
+}
 modal.addEventListener('cancel', event => { event.preventDefault(); if (!$('#close-modal')?.disabled) closeModal(); });
 function openModal(title, subtitle, content) {
   modal.innerHTML = `<div class="modal-header"><div><span class="eyebrow">ICEBERG WORKSPACE</span><h2 id="modal-title">${title}</h2></div><button class="icon-button" id="close-modal" aria-label="Close">${icon('close')}</button></div><p class="modal-subtitle">${subtitle}</p><p class="modal-status inline-status" role="status" aria-live="polite"></p>${content}`;
   $('#close-modal').onclick = closeModal;
-  if (!modal.open) modal.showModal();
+  if (!modal.open) { modalOpener = focusKey(document.activeElement); modal.showModal(); }
 }
 function formSubmit(handler) {
   $('#modal-form').onsubmit = async event => {
@@ -308,7 +328,8 @@ function formSubmit(handler) {
     $('#close-modal').disabled = true;
     try { const data = new FormData(form), input = Object.fromEntries(data); if (form.querySelector('.team-choices')) { input.memberships = data.getAll('teams').map(team => ({ team, role: data.get(`role:${team}`) })); for (const key of Object.keys(input)) if (key === 'teams' || key.startsWith('role:')) delete input[key]; if (input.memberships.length > 100) throw new Error('Select no more than 100 teams.'); } await handler(input); }
     catch (error) { const el = form.querySelector('.form-error'); if (el) el.textContent = error.message; }
-    finally { button.disabled = false; button.textContent = original; if ($('#close-modal')) $('#close-modal').disabled = false; }
+    // The disabled button lost focus; give it back when the form is still there, so an error is not a dead end.
+    finally { button.disabled = false; button.textContent = original; if ($('#close-modal')) $('#close-modal').disabled = false; if (button.isConnected && document.activeElement === document.body) button.focus(); }
   };
 }
 const nameInput = (label, placeholder) => `<label>${label}<input name="name" required minlength="3" maxlength="48" pattern="[a-z][a-z0-9_\\-]{2,47}" aria-describedby="name-help" title="Use 3–48 lowercase letters, digits, hyphens or underscores, starting with a letter." placeholder="${placeholder}" autocomplete="off"><small id="name-help">Use 3–48 lowercase letters, digits, hyphens or underscores, starting with a letter.</small></label>`;
@@ -413,7 +434,9 @@ async function refreshOverview() {
   try {
     const next = await api('/overview');
     if (state.status === serverDown) { state.status = ''; if ($('#status')) $('#status').textContent = ''; }
-    if (!state.data || state.data !== previous || page !== state.page || activeMutations || modal.open || $('.header [aria-expanded="true"]') || document.activeElement?.matches('input, select, textarea')) return;
+    // Someone at work keeps the page as it is: typing or choosing in a field, an open dialog or menu, or a hidden tab.
+    // Any other focused control gets its focus back after the redraw (render).
+    if (!state.data || state.data !== previous || page !== state.page || activeMutations || document.hidden || $('dialog[open]') || $('.header [aria-expanded="true"]') || document.activeElement?.matches('input, select, textarea')) return;
     if (JSON.stringify(previous) === JSON.stringify(next)) return;
     state.data = next;
     // These pages own their own tree/polling state; update their overview on the next navigation.

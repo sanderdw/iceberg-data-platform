@@ -16,7 +16,7 @@ import {
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Result } from "../api";
 import { columnIndex, formatLabel, formatValue, useResult } from "../results";
-import { baseOptions, ink, series, type Theme, useTheme } from "../theme";
+import { baseOptions, hatch, ink, series, type Theme, useTheme } from "../theme";
 import { Frame, Problem } from "./Frame";
 import { ResultTable } from "./ResultTable";
 
@@ -91,9 +91,10 @@ export function chartConfig(result: Result, props: ChartProps, theme: Theme = "d
     const s = series(index, theme);
     return type === "bar"
       ? {
-          label: line.label, data: line.values, backgroundColor: rgba(s.color, s.fill), maxBarThickness: 48,
-          // A hairline in the card's colour keeps stacked segments of neighbouring greys apart.
-          borderWidth: stacked ? 1 : 0, borderColor: ink(theme).surface,
+          label: line.label, data: line.values, backgroundColor: s.hatched ? hatch(s.color) : s.color, maxBarThickness: 48,
+          // A hairline keeps neighbouring bars apart: in the card's colour around a solid bar, in its grey around a
+          // hatched one, so its outline shows.
+          borderWidth: 1, borderColor: s.hatched ? s.color : ink(theme).surface,
         }
       : {
           label: line.label, data: line.values, borderColor: s.color, borderDash: s.dash, borderWidth: 1.5, spanGaps: true,

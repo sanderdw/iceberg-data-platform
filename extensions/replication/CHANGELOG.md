@@ -5,6 +5,14 @@
 The REST API and the MCP tools follow the platform's one set of conventions. Nothing of the old shapes
 is kept: update scripts and agent instructions.
 
+- **The page stays put while a run is in progress.** Polling updates only the status, last run, runs, source checks and
+  log in place, so the password, tables and schedule forms, focus and the log's selection and scroll position stay; it
+  pauses in a hidden tab. A run's new status is announced to screen readers, and a page you open moves focus to its heading.
+- **Clearer forms and checks.** Errors appear beside the form that caused them with the field marked; a source check says
+  Passed or Failed in words; Run now says why it is off next to it; advice about the source is a grey note and the delete
+  card has no red border; buttons and presets are 44px high, and tables keep their column names on a phone.
+- **Status in colour only on the words.** A status chip keeps a grey border and only its text takes the colour; a
+  beta label is grey. See the [design system](https://sanderdw.github.io/iceberg-data-platform/develop/design-system/).
 - **MCP client `iceberg-replication-mcp`.** The Keycloak client for agents is named after the server
   (`iceberg-replication`), as on the platform; `ext-replication-mcp` is disabled. Register the server again
   with the new client ID. The extension reads it from `BRIDGE_MCP_CLIENT_ID` and no longer derives it. The

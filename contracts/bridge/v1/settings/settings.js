@@ -73,7 +73,10 @@
       confirm.value = 'confirm';
       const actions = make('div', 'environments-dialog-actions');
       actions.append(cancel, confirm);
-      form.append(make('h2', '', title), make('p', '', text), actions);
+      const heading = make('h2', '', title);
+      heading.id = `environments-dialog-${Date.now()}`;
+      dialog.setAttribute('aria-labelledby', heading.id);
+      form.append(heading, make('p', '', text), actions);
       dialog.append(form);
       dialog.addEventListener('close', () => { dialog.remove(); resolve(dialog.returnValue === 'confirm'); });
       document.body.append(dialog);
@@ -121,10 +124,11 @@
     const status = make('span', 'environments-error');
     if (isAdmin(membership)) {
       const enable = button('quiet', 'Enable', async () => {
-        enable.disabled = true;
+        if (enable.getAttribute('aria-disabled') === 'true') return;
+        enable.setAttribute('aria-disabled', 'true');
         status.textContent = '';
         try { await change(membership, environment, true); } catch (error) { status.textContent = error.message; }
-        enable.disabled = false;
+        enable.removeAttribute('aria-disabled');
       });
       enable.setAttribute('aria-label', `Enable ${title} for ${membership.teamName} in ${LABELS[environment]}`);
       box.append(enable);
@@ -154,13 +158,15 @@
     const extra = on && details ? details(entry, membership) : null;
     if (extra) node.append(extra);
     if (isAdmin(membership)) {
+      // The pressed button stays enabled while it works (aria-disabled), so the confirmation gives focus back to it.
       const action = button(on ? 'danger' : 'quiet', on ? 'Disable' : 'Enable', async () => {
-        action.disabled = true;
+        if (action.getAttribute('aria-disabled') === 'true') return;
+        action.setAttribute('aria-disabled', 'true');
         status.textContent = '';
         try {
           if (await change(membership, environment, !on)) await refresh();
         } catch (error) { status.textContent = error.message; }
-        action.disabled = false;
+        action.removeAttribute('aria-disabled');
       });
       action.setAttribute('aria-label', `${on ? 'Disable' : 'Enable'} ${title} for ${membership.teamName} in ${LABELS[environment]}`);
       node.append(action);

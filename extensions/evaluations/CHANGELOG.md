@@ -6,6 +6,14 @@ The REST API and the MCP tools follow the platform's one set of conventions. Not
 is kept: update scripts and agent instructions. It needs the Conversational BI release with the same
 conventions in its evaluation API.
 
+- **Status in colour only on the words.** A status chip keeps a grey border and only its text takes the colour. See the [design system](https://sanderdw.github.io/iceberg-data-platform/develop/design-system/).
+- **Live updates keep your place.** While a run is going, the list of runs and the run's page update in place:
+  what you picked for a comparison, an open answer and focus stay, and a status that changes is read out. One
+  timer runs per page, and it pauses while the tab is hidden.
+- **Keyboard and screen readers.** Every field has a visible label (the LLM, the cases, the import, the schedule
+  and where a reviewed question goes), the view switch is a row of toggle buttons, messages and errors are read
+  out, Dismiss says why it failed, and deleting a question set asks for its name in a dialog instead of a browser
+  prompt. Buttons are at least 44px high.
 - **MCP client `iceberg-evaluations-mcp`.** The Keycloak client for agents is named after the server
   (`iceberg-evaluations`), as on the platform; `ext-evaluations-mcp` is disabled. Register the server again
   with the new client ID. The extension reads it from `BRIDGE_MCP_CLIENT_ID` and no longer derives it. The

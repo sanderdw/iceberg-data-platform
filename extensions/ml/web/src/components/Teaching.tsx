@@ -70,6 +70,7 @@ export function Threshold({ model: id, editable = true }: { model?: string; edit
   const { model, error, reload } = useModel(id);
   const [cut, setCut] = useState<number>();
   const [saved, setSaved] = useState<string>();
+  const [failed, setFailed] = useState<string>();
   const curve = model?.report.threshold?.curve;
   const value = cut ?? model?.threshold ?? model?.report.threshold?.suggested ?? 0.5;
   const point = useMemo(() => curve?.points.reduce((best, p) =>
@@ -78,7 +79,14 @@ export function Threshold({ model: id, editable = true }: { model?: string; edit
   if (!model) return <section className="gen-card"><p className="eyebrow">[ LOADING MODEL ]</p></section>;
   if (!curve || !point) return <section className="gen-card"><p className="hint">This model predicts a number: it has no threshold.</p></section>;
   const save = async () => {
-    await api(`/api/v1/models/${model.id}/threshold`, { method: "PUT", body: JSON.stringify({ threshold: value }) });
+    setSaved(undefined);
+    setFailed(undefined);
+    try {
+      await api(`/api/v1/models/${model.id}/threshold`, { method: "PUT", body: JSON.stringify({ threshold: value }) });
+    } catch (e) {
+      setFailed((e as Error).message);
+      return;
+    }
     setSaved(`Saved: scoring uses ${figure(value, 2)}.`);
     reload();
   };
@@ -88,7 +96,7 @@ export function Threshold({ model: id, editable = true }: { model?: string; edit
       <label className="slider">
         <span>Cut-off <strong className="mono">{figure(value, 2)}</strong></span>
         <input type="range" min={0.01} max={0.99} step={0.01} value={value} aria-label="Cut-off"
-          onChange={(e) => { setCut(Number(e.target.value)); setSaved(undefined); }} />
+          onChange={(e) => { setCut(Number(e.target.value)); setSaved(undefined); setFailed(undefined); }} />
       </label>
       <div className="counts">
         <div><span className="kpi-value">{figure(point.flagged)}</span><span>flagged</span></div>
@@ -105,6 +113,7 @@ export function Threshold({ model: id, editable = true }: { model?: string; edit
           {saved && <span className="hint" role="status">{saved}</span>}
         </div>
       )}
+      {failed && <p className="notice-error" role="alert">{failed}</p>}
     </section>
   );
 }

@@ -13,7 +13,7 @@
 <link rel="stylesheet" href="/account-menu.css">
 <script src="/apps-menu.js" defer></script>
 <script src="/settings.js" defer></script>
-<script src="/account-menu.js" defer></script>
+<script src="/account-menu.js"></script>
 <script src="/graph.js" defer></script>
 <script src="/files.js" defer></script>
 <script src="/manage.js" defer></script>
@@ -80,16 +80,17 @@
 <main id="project" hidden>
   <section class="project-bar">
     <div class="project-title"><p class="eyebrow" id="project-team"></p><h1 id="project-name"></h1></div>
-    <div id="environments" class="segmented" role="tablist" aria-label="Environment"></div>
-    <div id="views" class="segmented" role="tablist" aria-label="View">
-      <button type="button" data-view="pipeline" role="tab">Pipeline</button>
-      <button type="button" data-view="files" role="tab">Files</button>
-      <button type="button" data-view="runs" role="tab">Runs</button>
-      <button type="button" data-view="schedules" role="tab">Schedules</button>
-      <button type="button" data-view="settings" role="tab">Project settings</button>
+    <div id="environments" class="segmented" role="group" aria-label="Environment"></div>
+    <div id="views" class="segmented" role="group" aria-label="View">
+      <button type="button" data-view="pipeline">Pipeline</button>
+      <button type="button" data-view="files">Files</button>
+      <button type="button" data-view="runs">Runs</button>
+      <button type="button" data-view="schedules">Schedules</button>
+      <button type="button" data-view="settings">Project settings</button>
     </div>
   </section>
-  <div id="notice" class="notice" role="status" aria-live="polite" hidden></div>
+  <div id="notice" class="notice" role="status"></div>
+  <div id="alert" class="notice error" role="alert"></div>
   <div id="environment-notice" hidden></div>
 
   <section id="pipeline-view" class="pipeline">
@@ -105,7 +106,7 @@
       </div>
     </div>
     <div class="canvas-wrap">
-      <svg id="graph" role="img" aria-label="Pipeline graph"></svg>
+      <svg id="graph" role="group" aria-label="Pipeline graph"></svg>
       <div id="graph-empty" class="empty" hidden></div>
       <aside id="panel" class="panel" hidden aria-label="Node details"></aside>
     </div>
@@ -118,5 +119,6 @@
   <section id="settings-view" class="settings" hidden></section>
   <dialog id="delete-dialog" class="card" aria-labelledby="delete-title"></dialog>
 </main>
+<dialog id="dialog" class="card" aria-labelledby="dialog-title"></dialog>
 </body>
 </html>

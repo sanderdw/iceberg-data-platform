@@ -13,7 +13,12 @@ learning. Needs the platform 1.0.0 or later (Bridge contract `>=1.0,<2`).
   reconnects to its thread and the runtime replays it. Findings are named by what they mean, never by their id. Cards for the profile, visual findings, the plan, concepts, the
   comparison of candidates, the cut-off slider, and interactive Chart.js end-result visualizations (forecast vs
   actuals with a 10%–90% prediction band, residuals and feature importance) via CopilotKit Open Generative UI
-  using a locally served Chart.js bundle.
+  using a locally served Chart.js bundle. Every chart says which view it shows to a screen reader and lists its
+  numbers under **Show the data**. A cut-off that cannot be saved says why. On a phone, Your plans starts folded
+  above the chat.
+- **Monochrome.** Findings and evidence tiles have no coloured bars and the charts no blue or red series: series
+  differ by brightness, dash and hatching, each at least 3:1 against the card in both themes, and colour stays on
+  the values. A red bar marks only an error. A light page opens light, without a flash of dark.
 - **Profiles.** Findings computed by code, each with an id, a severity and its evidence: leakage, strong
   predictors, identifiers, free text, mostly empty and constant columns, rare targets, duplicates, repeated
   entities, time columns, columns known only afterwards, few rows, sampling, and an unusable target. A drafted

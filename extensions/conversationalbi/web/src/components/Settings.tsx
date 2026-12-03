@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { api } from "../api";
 
 // The Settings page every extension shows (contracts/bridge/v1/settings in the platform), opened from Settings in
@@ -41,6 +41,7 @@ export function useConfirm() {
   const [question, setQuestion] = useState<Question>();
   const ref = useRef<HTMLDialogElement>(null);
   const cancel = useRef<HTMLButtonElement>(null);
+  const heading = useId();
   const confirm = useCallback((title: string, text: string, action: string, danger = false) =>
     new Promise<boolean>((resolve) => setQuestion({ title, text, action, danger, resolve })), []);
   useEffect(() => {
@@ -52,13 +53,16 @@ export function useConfirm() {
   }, [question]);
   const answer = (ok: boolean) => {
     if (!question) return;
+    // Closing, not only removing, gives focus back to the button that asked.
+    if (typeof ref.current?.close === "function") ref.current.close();
     question.resolve(ok);
     setQuestion(undefined);
   };
   const dialog = question ? (
-    <dialog className="environments-dialog" ref={ref} onCancel={(event) => { event.preventDefault(); answer(false); }}>
+    <dialog className="environments-dialog" ref={ref} aria-labelledby={heading}
+      onCancel={(event) => { event.preventDefault(); answer(false); }}>
       <form method="dialog" onSubmit={(event) => event.preventDefault()}>
-        <h2>{question.title}</h2>
+        <h2 id={heading}>{question.title}</h2>
         <p>{question.text}</p>
         <div className="environments-dialog-actions">
           <button type="button" className="quiet" ref={cancel} onClick={() => answer(false)}>Cancel</button>
@@ -102,6 +106,7 @@ export function EnvironmentsNotice({ membership, environment, onChange }:
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const enable = async () => {
+    if (busy) return;
     setBusy(true);
     setError("");
     try { await change(membership, environment, true); } catch (e) { setError((e as Error).message); }
@@ -111,7 +116,7 @@ export function EnvironmentsNotice({ membership, environment, onChange }:
     <div className="environments-notice" role="status">
       <span>{`${TITLE} is not enabled for ${membership.teamName} in ${LABELS[environment]}.`}</span>
       {isAdmin(membership) ? (
-        <button type="button" className="quiet" disabled={busy} onClick={enable}
+        <button type="button" className="quiet" aria-disabled={busy || undefined} onClick={enable}
           aria-label={`Enable ${TITLE} for ${membership.teamName} in ${LABELS[environment]}`}>Enable</button>
       ) : (
         <span>A team administrator enables it in <a href={settingsHref(membership.team)}>Settings</a>.</span>
@@ -130,6 +135,7 @@ function Cell({ membership, environment, entry, details, onAction }: {
   const on = Boolean(entry?.enabled);
   const databases = (entry?.databases ?? []).map((d) => d.name);
   const act = async () => {
+    if (busy) return;
     setBusy(true);
     await onAction(!on);
     setBusy(false);
@@ -145,8 +151,9 @@ function Cell({ membership, environment, entry, details, onAction }: {
           <p>{on ? `Enabled by ${entry.enabledBy || "a team administrator"}` : "Not enabled"}</p>
           <p>{databases.length ? `Databases: ${databases.join(", ")}` : "No databases yet"}</p>
           {on && details ? details(entry, membership) : null}
+          {/* The pressed button stays enabled while it works (aria-disabled), so the confirmation gives focus back to it. */}
           {isAdmin(membership) && (
-            <button type="button" className={on ? "danger" : "quiet"} disabled={busy} onClick={act}
+            <button type="button" className={on ? "danger" : "quiet"} aria-disabled={busy || undefined} onClick={act}
               aria-label={`${on ? "Disable" : "Enable"} ${TITLE} for ${membership.teamName} in ${LABELS[environment]}`}>
               {on ? "Disable" : "Enable"}
             </button>

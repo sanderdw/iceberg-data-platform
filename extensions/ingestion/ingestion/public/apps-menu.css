@@ -2,7 +2,7 @@
    --border-visible, --text-primary, --text-secondary, --text-display, --mono and --small. */
 .apps-anchor { position: relative; }
 .apps-anchor[hidden] { display: none; }
-.apps-anchor .apps-toggle { display: inline-flex; align-items: center; gap: 8px; min-height: 40px; padding: 8px 16px; background: transparent; border: 1px solid var(--border-visible); border-radius: 999px; color: var(--text-primary); font: var(--small)/1.5 var(--mono); text-transform: uppercase; letter-spacing: .06em; white-space: nowrap; cursor: pointer; }
+.apps-anchor .apps-toggle { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 8px 16px; background: transparent; border: 1px solid var(--border-visible); border-radius: 999px; color: var(--text-primary); font: var(--small)/1.5 var(--mono); text-transform: uppercase; letter-spacing: .06em; white-space: nowrap; cursor: pointer; }
 .apps-anchor .apps-toggle::after { content: ''; width: 6px; height: 6px; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: translateY(-2px) rotate(45deg); transition: transform .15s; }
 .apps-anchor .apps-toggle[aria-expanded='true']::after { transform: translateY(2px) rotate(-135deg); }
 .apps-anchor .apps-toggle:hover, .apps-anchor .apps-toggle[aria-expanded='true'] { background: transparent; border-color: var(--text-primary); color: var(--text-display); }

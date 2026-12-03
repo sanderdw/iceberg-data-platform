@@ -84,6 +84,9 @@ describe("the plan dock", () => {
     fireEvent.click(await findByRole("button", { name: "Approve and train" }));
     const status = () => container.querySelector(".run-status")?.textContent ?? "";
     await waitFor(() => expect(status()).toMatch(/TRAIN · RUNNING/));
+    // Only the step is a live region; the time, which changes every second, is not.
+    expect(container.querySelector(".run-status")?.getAttribute("role")).toBeNull();
+    expect(container.querySelector(".run-words")?.getAttribute("role")).toBe("status");
     // A bar and one line with the step it is in; every step opens on request.
     expect(container.querySelectorAll(".run-bar .seg-done")).toHaveLength(3);
     expect(container.querySelector(".run-words")?.textContent).toMatch(/gradient boosting settings \(step 4 of 6\)/);
@@ -148,5 +151,14 @@ describe("citations written another way", () => {
     expect(splitCitations("- F-db247f-1: the table has 35,040 rows.\n- F-db247f-2: it has a time order")).toEqual(
       [{ text: "- the table has 35,040 rows.\n- it has a time order", cites: ["F-db247f-1", "F-db247f-2"] }]);
     expect(splitCitations("No finding here.")).toEqual([{ text: "No finding here.", cites: [] }]);
+  });
+
+  it("keep a code block with a blank line in one piece", () => {
+    const code = "```python\nx = 1\n\ny = 2\n```";
+    expect(splitCitations(`It leaks [F-db247f-3].\n\n${code}\n\nThe end.`)).toEqual([
+      { text: "It leaks.", cites: ["F-db247f-3"] },
+      { text: code, cites: [] },
+      { text: "The end.", cites: [] },
+    ]);
   });
 });

@@ -86,9 +86,40 @@ const isWriter = role => WRITERS.includes(role);
 function enabledIn(team) { return (me?.enabledEnvironments.find(e => e.team === team) || {}).environments || []; }
 function rows(run) { return run?.summary?.rows !== undefined ? number.format(run.summary.rows) : '—'; }
 
+// Two live regions that are always on the page, so a screen reader reads what is set in them:
+// messages in #notice, errors in #alert.
 function notice(message, kind = 'ok') {
-  const n = $('#notice'); n.hidden = !message; n.textContent = message || '';
-  n.classList.toggle('error', kind === 'error'); n.classList.toggle('ok', kind === 'ok');
+  const error = kind === 'error';
+  $('#notice').textContent = error ? '' : message || '';
+  $('#alert').textContent = error ? message || '' : '';
+}
+const SAID = {queued: 'is queued', running: 'is running', success: 'succeeded', failed: 'failed', cancelled: 'was stopped'};
+const runSaid = status => SAID[status] || `is ${status}`;
+
+// Replace one part of the page with a fresh copy, keeping the focused link or control and the scroll position.
+function swap(old, fresh) {
+  if (!old) return;
+  const active = document.activeElement, inside = old.contains(active);
+  const href = inside && active !== old && active.getAttribute('href');
+  const key = inside && active !== old ? (active.id ? `#${CSS.escape(active.id)}` : href ? `[href="${CSS.escape(href)}"]` : null) : null;
+  const left = old.scrollLeft;
+  old.replaceWith(fresh);
+  fresh.scrollLeft = left;
+  if (inside && active === old) fresh.focus({preventScroll: true});
+  else if (key) fresh.querySelector(key)?.focus({preventScroll: true});
+}
+
+// Tab indents in a code editor until Escape; after Escape, Tab moves on as everywhere else.
+const TAB_HINT = 'Tab indents. Press Esc, then Tab, to move on.';
+function tabIndents(editor) {
+  let indent = true;
+  editor.addEventListener('focus', () => { indent = true; });
+  editor.addEventListener('keydown', event => {
+    if (event.key === 'Escape') { indent = false; return; }
+    if (event.key !== 'Tab' || !indent || event.shiftKey || event.altKey || event.ctrlKey || event.metaKey) return;
+    event.preventDefault();
+    editor.setRangeText('  ', editor.selectionStart, editor.selectionEnd, 'end');
+  });
 }
 function failure(error) { if (!error.signin) notice(error.message + (error.detail?.field ? ` (${error.detail.field})` : ''), 'error'); }
 
@@ -116,10 +147,20 @@ function heading(eyebrow, title, text, ...actions) {
     h('div', {}, h('p', {class: 'eyebrow', text: eyebrow}), title, text && h('p', {text})),
     actions.length ? h('div', {class: 'actions'}, actions) : null);
 }
-function schedulePoll(fn, ms) { clearTimeout(poller); poller = setTimeout(fn, ms); }
+// One timer for the page. A hidden tab polls nothing: it catches up as soon as it is shown again.
+let pollLater = null;
+function schedulePoll(fn, ms) {
+  stopPoll();
+  poller = setTimeout(() => { poller = null; if (document.hidden) pollLater = fn; else fn(); }, ms);
+}
+function stopPoll() { clearTimeout(poller); poller = null; pollLater = null; }
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden || !pollLater) return;
+  const fn = pollLater; pollLater = null; fn();
+});
 
 async function render(keep = false) {
-  clearTimeout(poller);
+  stopPoll();
   environmentChanged = null;
   route = parseRoute();
   const token = ++renderToken;
@@ -157,7 +198,7 @@ async function render(keep = false) {
 function go(hash, message) { if (message) flash = message; if (location.hash === hash) render(true); else location.hash = hash; }
 
 // Pipelines
-async function renderList() {
+async function renderList(token) {
   crumbs();
   const query = new URLSearchParams();
   if (route.team) query.set('team', route.team);
@@ -183,11 +224,27 @@ async function renderList() {
       'Declarative dlt pipelines that load REST APIs, databases and files into your teams\' Iceberg databases, as each team\'s service account.',
       adminTeams.length ? h('a', {class: 'button', href: '#/new', text: 'New pipeline'}) : null),
     filters, body, agentCard());
-  if (pipelines.some(p => ACTIVE.has(p.lastRun?.status))) schedulePoll(() => render(true), 4000);
+  if (pipelines.some(p => ACTIVE.has(p.lastRun?.status))) watchList(token, query, pipelines);
+}
+
+// While a run is going only the table is drawn again: the filters, the focused link and the scroll stay.
+function watchList(token, query, before) {
+  schedulePoll(async () => {
+    if (token !== renderToken) return;
+    let pipelines;
+    try { ({pipelines} = await api(`/pipelines?${query}`)); } catch { return watchList(token, query, before); }
+    if (token !== renderToken) return;
+    if (pipelines.length) swap($('#pipeline-table'), pipelineTable(pipelines));
+    const was = new Map(before.map(p => [p.id, p.lastRun]));
+    const said = pipelines.filter(p => p.lastRun && (was.get(p.id)?.id !== p.lastRun.id || was.get(p.id)?.status !== p.lastRun.status))
+      .map(p => `${p.name}: the run ${runSaid(p.lastRun.status)}.`);
+    if (said.length) notice(said.join(' '));
+    if (pipelines.some(p => ACTIVE.has(p.lastRun?.status))) watchList(token, query, pipelines);
+  }, 4000);
 }
 
 function pipelineTable(pipelines) {
-  return h('div', {class: 'card table-wrap'}, h('table', {class: 'responsive'},
+  return h('div', {class: 'card table-wrap', id: 'pipeline-table'}, h('table', {class: 'responsive'},
     h('thead', {}, h('tr', {}, ['Pipeline', 'Source', 'Loads into', 'Schedule', 'Last run'].map(t => h('th', {scope: 'col', text: t})))),
     h('tbody', {}, pipelines.map(p => h('tr', {},
       h('td', {class: 'name-cell wide'}, h('a', {href: `#/pipelines/${p.id}`, text: p.name}),
@@ -297,10 +354,12 @@ async function renderEditor(token) {
   const name = h('input', {id: 'f-name', value: start.name, maxlength: 64, required: true, autocomplete: 'off', placeholder: 'crm customers'});
   const description = h('input', {id: 'f-desc', value: start.description, maxlength: 500, autocomplete: 'off', placeholder: 'What it loads and why'});
   const namespace = h('input', {id: 'f-ns', value: start.namespace, maxlength: 64, autocomplete: 'off', pattern: '[a-z_][a-z0-9_]*'});
-  const editor = h('textarea', {id: 'f-source', class: 'editor', spellcheck: 'false', autocapitalize: 'off', 'aria-describedby': 'source-status'});
+  const editor = h('textarea', {id: 'f-source', class: 'editor', spellcheck: 'false', autocapitalize: 'off', 'aria-describedby': 'source-tab source-status'});
   editor.value = JSON.stringify(start.source, null, 2);
+  tabIndents(editor);
   const sourceStatus = h('span', {id: 'source-status', class: 'help', 'aria-live': 'polite'});
-  const sourceField = h('label', {class: 'field'}, h('span', {text: `Source definition · ${SOURCE_LABELS[type]}`}), editor, sourceStatus);
+  const sourceField = h('label', {class: 'field'}, h('span', {text: `Source definition · ${SOURCE_LABELS[type]}`}), editor,
+    h('span', {id: 'source-tab', class: 'help', text: TAB_HINT}), sourceStatus);
   const hintsBody = h('tbody');
   const result = h('div', {class: 'card result', 'aria-live': 'polite'});
 
@@ -332,10 +391,6 @@ async function renderEditor(token) {
   }
   let timer = null;
   editor.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(() => { if (parse()) renderHints(); }, 250); });
-  editor.addEventListener('keydown', e => {
-    if (e.key !== 'Tab' || e.shiftKey) return;
-    e.preventDefault(); editor.setRangeText('  ', editor.selectionStart, editor.selectionEnd, 'end');
-  });
   function hintsFor(source) {
     const names = resourceNames(type, source);
     return Object.fromEntries(names.map(n => [n, hints[n] || {writeDisposition: 'append'}]));
@@ -419,11 +474,9 @@ async function renderPipeline(token) {
   if (token !== renderToken) return;
   crumbs([`${teamName(p.team)} · ${p.name}`]);
   const writer = isWriter(p.role), admin = isAdmin(p.role);
-  const active = p.recentRuns.find(r => ACTIVE.has(r.status));
-  const enabled = enabledIn(p.team).includes(p.environment);
+  const now = runState(p), {active, enabled} = now;
   const fullRefresh = h('input', {type: 'checkbox', id: 'full-refresh'});
-  const blocked = p.secretsMissing.length ? `Set ${p.secretsMissing.join(', ')} first.` : !enabled ? 'Not enabled in this environment.' : active ? 'A run is in progress.' : '';
-  const runButton = writer && h('button', {type: 'button', text: active ? 'Running…' : 'Run now', disabled: Boolean(blocked), title: blocked || null,
+  const runButton = writer && h('button', {type: 'button',
     onclick: async event => {
       event.target.disabled = true;
       try {
@@ -431,25 +484,60 @@ async function renderPipeline(token) {
         go(location.hash, [`Run started${run.fullRefresh ? ' with a full refresh' : ''}.`]);
       } catch (error) { failure(error); event.target.disabled = false; }
     }});
-  const status = p.lastRun ? chip(p.lastRun.status, `Last run ${p.lastRun.status}`) : chip('idle', 'Never run');
+  if (runButton) setRunButton(runButton, now);
   fill($('#content'),
     heading(`${teamName(p.team)} · ${LABELS[p.environment]}`.toUpperCase(), h('h1', {class: 'compact', text: p.name}), p.description,
       runButton, writer && h('label', {class: 'check', title: 'Ignore incremental state and replace the tables\' rows'}, fullRefresh, 'Full refresh'),
       admin && h('a', {class: 'button quiet', href: `#/pipelines/${p.id}/edit`, text: 'Edit'}),
       admin && h('button', {type: 'button', class: 'danger', text: 'Delete', onclick: () => deletePipeline(p)})),
     enabled ? null : IcebergSettings.notice(membership(p.team), p.environment),
-    h('div', {class: 'status-line spaced'}, status, typeChip(p.sourceType), h('span', {class: 'chip'}, target(p)),
-      p.schedule && h('span', {class: 'chip', text: p.schedule.enabled ? `Every ${p.schedule.cron} UTC` : 'Schedule paused'}),
-      blocked && !active ? h('span', {class: 'small-print', text: blocked}) : null),
+    statusLine(p, now),
     h('div', {class: 'columns'},
       h('div', {class: 'stack'}, runsCard(p), definitionCard(p)),
       h('div', {class: 'stack'}, secretsCard(p), scheduleCard(p), detailsCard(p))));
-  if (active) schedulePoll(() => render(true), 3000);
+  if (active) watchPipeline(token, p, runButton);
+}
+
+// What keeps a pipeline from running now, if anything.
+function runState(p) {
+  const active = p.recentRuns.find(r => ACTIVE.has(r.status));
+  const enabled = enabledIn(p.team).includes(p.environment);
+  const blocked = p.secretsMissing.length ? `Set ${p.secretsMissing.join(', ')} first.` : !enabled ? 'Not enabled in this environment.' : active ? 'A run is in progress.' : '';
+  return {active, enabled, blocked};
+}
+function setRunButton(button, {active, blocked}) {
+  button.textContent = active ? 'Running…' : 'Run now';
+  button.disabled = Boolean(blocked);
+  if (blocked) button.title = blocked; else button.removeAttribute('title');
+}
+function statusLine(p, {active, blocked}) {
+  return h('div', {class: 'status-line spaced', id: 'pipeline-status'},
+    p.lastRun ? chip(p.lastRun.status, `Last run ${p.lastRun.status}`) : chip('idle', 'Never run'),
+    typeChip(p.sourceType), h('span', {class: 'chip'}, target(p)),
+    p.schedule && h('span', {class: 'chip', text: p.schedule.enabled ? `Every ${p.schedule.cron} UTC` : 'Schedule paused'}),
+    blocked && !active ? h('span', {class: 'small-print', text: blocked}) : null);
+}
+
+// While a run is going only its status, the run button and the runs table change: secrets and the
+// schedule keep what someone is typing, and focus stays where it is.
+function watchPipeline(token, before, runButton) {
+  schedulePoll(async () => {
+    if (token !== renderToken) return;
+    let p;
+    try { p = await api(`/pipelines/${before.id}`); } catch { return watchPipeline(token, before, runButton); }
+    if (token !== renderToken) return;
+    const now = runState(p);
+    swap($('#pipeline-status'), statusLine(p, now));
+    swap($('#pipeline-runs'), runsTable(p.recentRuns));
+    if (runButton) setRunButton(runButton, now);
+    if (p.lastRun && (p.lastRun.id !== before.lastRun?.id || p.lastRun.status !== before.lastRun?.status)) notice(`The run ${runSaid(p.lastRun.status)}.`);
+    if (now.active) watchPipeline(token, p, runButton);
+  }, 3000);
 }
 
 function runsTable(runs) {
-  if (!runs.length) return h('p', {class: 'muted small', text: 'No runs yet.'});
-  return h('div', {class: 'table-wrap'}, h('table', {class: 'responsive'},
+  if (!runs.length) return h('p', {class: 'muted small', id: 'pipeline-runs', text: 'No runs yet.'});
+  return h('div', {class: 'table-wrap', id: 'pipeline-runs'}, h('table', {class: 'responsive'},
     h('thead', {}, h('tr', {}, h('th', {scope: 'col', text: 'Status'}), h('th', {scope: 'col', text: 'Started'}),
       h('th', {scope: 'col', text: 'Duration'}), h('th', {scope: 'col', class: 'num', text: 'Rows'}), h('th', {scope: 'col', text: 'By'}))),
     h('tbody', {}, runs.map(r => h('tr', {class: 'run-row', onclick: event => { if (!event.target.closest('a')) location.hash = `#/runs/${r.id}`; }},
@@ -558,15 +646,13 @@ async function renderRun(token) {
   const [p, logs] = await Promise.all([api(`/pipelines/${run.pipeline}`), api(`/runs/${run.id}/logs?limit=2000`)]);
   if (token !== renderToken) return;
   crumbs([`${teamName(p.team)} · ${p.name}`, `#/pipelines/${p.id}`], ['Run']);
-  const active = ACTIVE.has(run.status), summary = run.summary || {};
+  const active = ACTIVE.has(run.status);
   const previous = $('#run-log');
   const stick = !previous || previous.scrollTop + previous.clientHeight >= previous.scrollHeight - 24;
-  const log = h('pre', {id: 'run-log', class: 'log', tabindex: '0', 'aria-label': 'Run log',
-    text: logs.lines.length ? logs.lines.join('\n') : active ? 'Waiting for output…' : 'No log for this run.'});
-  const tables = run.results || [];
+  const log = h('pre', {id: 'run-log', class: 'log', tabindex: '0', 'aria-label': 'Run log', text: logText(logs, active)});
   fill($('#content'),
     heading(`RUN · ${LABELS[run.environment]}`.toUpperCase(), h('h1', {class: 'compact'}, p.name), null,
-      active && isWriter(p.role) && h('button', {type: 'button', class: 'danger', text: 'Stop run', onclick: async event => {
+      active && isWriter(p.role) && h('button', {type: 'button', class: 'danger', id: 'stop-run', text: 'Stop run', onclick: async event => {
         event.target.disabled = true;
         try { await send(`/runs/${run.id}/cancel`, 'POST'); go(location.hash, ['Stopping the run…']); } catch (error) { failure(error); }
       }}),
@@ -574,34 +660,67 @@ async function renderRun(token) {
     h('div', {class: 'columns'},
       h('div', {class: 'stack'},
         h('section', {class: 'card'}, h('div', {class: 'section-title'}, h('h2', {text: 'Log'}),
-          h('span', {class: 'small-print', text: active ? 'Updates every 2 seconds' : 'Secrets are masked'})), log),
-        h('section', {class: 'card'}, h('h2', {text: 'Tables'}),
-          tables.length ? h('div', {class: 'table-wrap'}, h('table', {},
-            h('thead', {}, h('tr', {}, h('th', {scope: 'col', text: 'Table'}), h('th', {scope: 'col', class: 'num', text: 'Rows loaded'}))),
-            h('tbody', {}, tables.map(t => h('tr', {}, h('td', {class: 'mono', text: `${p.namespace}.${t.name}`}), h('td', {class: 'num', text: number.format(t.rows)}))),
-              h('tr', {class: 'total'}, h('td', {text: 'Total'}), h('td', {class: 'num', text: number.format(summary.rows || 0)})))))
-            : h('p', {class: 'small muted', text: active ? 'Tables appear when the run finishes.' : 'No tables were loaded.'}),
-          summary.published?.errors?.length ? h('div', {class: 'notice error'}, 'Table properties could not be set:',
-            h('ul', {class: 'plain'}, summary.published.errors.map(e => h('li', {text: typeof e === 'string' ? e : JSON.stringify(e)})))) : null)),
+          h('span', {class: 'small-print', id: 'log-hint', text: active ? 'Updates every 2 seconds' : 'Secrets are masked'})), log),
+        runTables(run, p)),
       h('div', {class: 'stack'},
-        h('section', {class: 'card'}, h('div', {class: 'status-line'}, chip(run.status), run.fullRefresh && h('span', {class: 'chip', text: 'full refresh'})),
-          run.error && h('p', {class: 'error-text', text: run.error}),
-          h('dl', {class: 'facts'},
-            h('dt', {text: 'Queued'}), h('dd', {}, time(run.createdAt)),
-            h('dt', {text: 'Started'}), h('dd', {}, time(run.startedAt)),
-            h('dt', {text: 'Finished'}), h('dd', {}, active ? '—' : time(run.finishedAt)),
-            h('dt', {text: 'Duration'}), h('dd', {text: duration(run)}),
-            h('dt', {text: 'Started by'}), h('dd', {}, run.scheduled ? 'schedule' : run.triggeredBy, run.agent && h('span', {class: 'agent', text: run.agent})),
-            h('dt', {text: 'Revision'}), h('dd', {text: String(run.revision)}),
-            summary.loadId && h('dt', {text: 'dlt load id'}), summary.loadId && h('dd', {text: summary.loadId}),
-            summary.dltVersion && h('dt', {text: 'dlt'}), summary.dltVersion && h('dd', {text: summary.dltVersion}),
-            run.exitCode !== null && run.exitCode !== undefined && h('dt', {text: 'Exit code'}),
-            run.exitCode !== null && run.exitCode !== undefined && h('dd', {text: String(run.exitCode)}))),
+        runFacts(run),
         h('section', {class: 'card'}, h('h2', {text: 'Where the data is'}),
           h('p', {class: 'small'}, 'Tables land in ', target(p), '. They show "Produced by dlt" in the catalog of the user portal.'),
           me.userPortalUrl && h('a', {class: 'button quiet small', href: me.userPortalUrl, target: '_blank', rel: 'noopener', text: 'Open the catalog ↗'})))));
   if (stick) log.scrollTop = log.scrollHeight; else log.scrollTop = previous.scrollTop;
-  if (active) schedulePoll(() => render(true), 2000);
+  if (active) watchRun(token, run, p);
+}
+
+function logText(logs, active) { return logs.lines.length ? logs.lines.join('\n') : active ? 'Waiting for output…' : 'No log for this run.'; }
+
+function runTables(run, p) {
+  const tables = run.results || [], summary = run.summary || {};
+  return h('section', {class: 'card', id: 'run-tables'}, h('h2', {text: 'Tables'}),
+    tables.length ? h('div', {class: 'table-wrap'}, h('table', {},
+      h('thead', {}, h('tr', {}, h('th', {scope: 'col', text: 'Table'}), h('th', {scope: 'col', class: 'num', text: 'Rows loaded'}))),
+      h('tbody', {}, tables.map(t => h('tr', {}, h('td', {class: 'mono', text: `${p.namespace}.${t.name}`}), h('td', {class: 'num', text: number.format(t.rows)}))),
+        h('tr', {class: 'total'}, h('td', {text: 'Total'}), h('td', {class: 'num', text: number.format(summary.rows || 0)})))))
+      : h('p', {class: 'small muted', text: ACTIVE.has(run.status) ? 'Tables appear when the run finishes.' : 'No tables were loaded.'}),
+    summary.published?.errors?.length ? h('div', {class: 'notice error'}, 'Table properties could not be set:',
+      h('ul', {class: 'plain'}, summary.published.errors.map(e => h('li', {text: typeof e === 'string' ? e : JSON.stringify(e)})))) : null);
+}
+
+function runFacts(run) {
+  const summary = run.summary || {}, active = ACTIVE.has(run.status);
+  return h('section', {class: 'card', id: 'run-facts'}, h('div', {class: 'status-line'}, chip(run.status), run.fullRefresh && h('span', {class: 'chip', text: 'full refresh'})),
+    run.error && h('p', {class: 'error-text', text: run.error}),
+    h('dl', {class: 'facts'},
+      h('dt', {text: 'Queued'}), h('dd', {}, time(run.createdAt)),
+      h('dt', {text: 'Started'}), h('dd', {}, time(run.startedAt)),
+      h('dt', {text: 'Finished'}), h('dd', {}, active ? '—' : time(run.finishedAt)),
+      h('dt', {text: 'Duration'}), h('dd', {text: duration(run)}),
+      h('dt', {text: 'Started by'}), h('dd', {}, run.scheduled ? 'schedule' : run.triggeredBy, run.agent && h('span', {class: 'agent', text: run.agent})),
+      h('dt', {text: 'Revision'}), h('dd', {text: String(run.revision)}),
+      summary.loadId && h('dt', {text: 'dlt load id'}), summary.loadId && h('dd', {text: summary.loadId}),
+      summary.dltVersion && h('dt', {text: 'dlt'}), summary.dltVersion && h('dd', {text: summary.dltVersion}),
+      run.exitCode !== null && run.exitCode !== undefined && h('dt', {text: 'Exit code'}),
+      run.exitCode !== null && run.exitCode !== undefined && h('dd', {text: String(run.exitCode)})));
+}
+
+// While the run is going, the log, its status, facts and tables update in place. The log follows new
+// output only when it was scrolled to the end, and keeps focus.
+function watchRun(token, before, p) {
+  schedulePoll(async () => {
+    if (token !== renderToken) return;
+    let run, logs;
+    try { [run, logs] = await Promise.all([api(`/runs/${before.id}`), api(`/runs/${before.id}/logs?limit=2000`)]); }
+    catch { return watchRun(token, before, p); }
+    if (token !== renderToken) return;
+    const active = ACTIVE.has(run.status), log = $('#run-log');
+    const stick = log.scrollTop + log.clientHeight >= log.scrollHeight - 24, top = log.scrollTop;
+    log.textContent = logText(logs, active);
+    log.scrollTop = stick ? log.scrollHeight : top;
+    swap($('#run-facts'), runFacts(run));
+    swap($('#run-tables'), runTables(run, p));
+    if (!active) { $('#stop-run')?.remove(); $('#log-hint').textContent = 'Secrets are masked'; }
+    if (run.status !== before.status) notice(`The run ${runSaid(run.status)}.`);
+    if (active) watchRun(token, run, p);
+  }, 2000);
 }
 
 // Dialog

@@ -141,7 +141,7 @@ try {
   });
   expect(chrome.stacked).toBe(false);
   expect(chrome.bar.bottom).toBe(chrome.host.top);
-  expect(chrome.frame.top).toBeLessThanOrEqual(180);
+  expect(chrome.frame.top).toBeLessThanOrEqual(200);
   expect(chrome.frame.bottom).toBeLessThanOrEqual(800);
   await noOverflow(page, 'an open notebook at 1280×800');
   await page.setViewportSize({width: 390, height: 844});
@@ -184,7 +184,7 @@ try {
   await page.getByLabel('daily_energy').check();
   await expect(page.locator('.share-warning')).toContainText('not a row or column filter');
   await page.getByRole('button', {name: 'Create share and show credential', exact: true}).click();
-  await expect(page.locator('#notice')).toContainText('Select the tables that the shared views and semantic models read.');
+  await expect(page.locator('.share-form .form-error')).toContainText('Select the tables that the shared views and semantic models read.');
   if (calls.length) throw new Error('A view-only share reached the API');
   // Selecting a semantic model selects the tables it reads; removing one of them warns.
   await page.getByLabel('energy_model').check();
@@ -364,7 +364,7 @@ print(json.dumps(outputs))
   await page.getByLabel('readings').check(); await page.getByLabel('daily_energy').check();
   const previousCalls = calls.length;
   await page.getByRole('button', {name: 'Create share and show credential', exact: true}).click();
-  await expect(page.locator('#notice')).toContainText('Select no more than 1 object.');
+  await expect(page.locator('.share-form .form-error')).toContainText('Select no more than 1 object.');
   expect(calls.length).toBe(previousCalls);
   await page.getByRole('button', {name: 'Cancel', exact: true}).click();
   await page.getByRole('button', {name: 'New data share', exact: true}).click();

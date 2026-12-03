@@ -8,12 +8,13 @@
   color-scheme: dark;
   --black: #000; --surface: #111; --surface-raised: #1a1a1a; --border: #222; --border-visible: #333;
   --text-disabled: #666; --text-secondary: #999; --text-primary: #e8e8e8; --text-display: #fff;
-  --accent: #d71921; --success: #4a9e5c; --warn: #d9a23b; --fail: #e0474f; --idle: #555;
+  --accent: #d71921; --success: #4a9e5c; --warning: #d4a843; --fail: #ff5c63; --idle: #555;
   --body: 'Space Grotesk', system-ui, sans-serif; --mono: 'Space Mono', monospace; --display: Doto, var(--mono);
   --large: 4.5rem; --medium: 1rem; --small: .75rem;
   font: var(--medium)/1.5 var(--body); font-synthesis: none; background: var(--black); color: var(--text-primary);
 }
 :root[data-theme='light'] {
+  --success: #2a7340; --warning: #7d6000; --fail: #b8141b;
   color-scheme: light;
   --black: #f5f5f5; --surface: #fff; --surface-raised: #f0f0f0; --border: #e8e8e8; --border-visible: #ccc;
   --text-disabled: #999; --text-secondary: #666; --text-primary: #1a1a1a; --text-display: #000; --idle: #bbb;
@@ -41,13 +42,15 @@ button.danger:hover { background: var(--fail); color: var(--black); }
 button.ghost { background: transparent; border-color: transparent; color: var(--text-secondary); padding-inline: 8px; }
 button.ghost:hover { background: transparent; color: var(--text-display); }
 button:disabled { cursor: not-allowed; opacity: .4; }
-button:focus-visible, a:focus-visible, summary:focus-visible { outline: 2px solid var(--text-primary); outline-offset: 4px; }
+button:focus-visible, a:focus-visible, summary:focus-visible, .table-scroll:focus-visible { outline: 2px solid var(--text-primary); outline-offset: 4px; }
 svg { width: 20px; height: 20px; flex-shrink: 0; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
 .eyebrow, .hint { font: var(--small)/1.6 var(--mono); color: var(--text-secondary); }
 .eyebrow { text-transform: uppercase; letter-spacing: .06em; }
 /* The accent is Doto's period, a small plus of dots, as in the portals; here it stays red. */
 .dot-accent { color: var(--accent); font-family: var(--display); }
-.notice-error { margin-top: 16px; padding-left: 16px; border-left: 2px solid var(--accent); font: var(--small)/1.7 var(--mono); color: var(--text-primary); }
+.notice-error, .notice { margin-top: 16px; padding-left: 16px; border-left: 2px solid var(--accent); font: var(--small)/1.7 var(--mono); color: var(--text-primary); }
+/* A note or a limitation is not an interrupt: a grey bar. */
+.notice { border-left-color: var(--text-secondary); }
 
 /* Header */
 header.site { min-height: 60px; padding: 0 32px; display: flex; justify-content: space-between; align-items: center; gap: 24px; border-bottom: 1px solid var(--border); }
@@ -115,7 +118,7 @@ h1 { font: 500 var(--large)/1.1 var(--display); letter-spacing: -.03em; color: v
   background: var(--surface-raised); color: var(--text-primary); font: var(--small)/1.6 var(--mono); }
 .not-enabled { display: grid; gap: 12px; justify-items: start; padding: 16px 0; border-bottom: 1px solid var(--border); }
 .not-enabled small { margin: 0; }
-.not-enabled button { min-height: 36px; padding: 8px 16px; }
+.not-enabled button { min-height: 44px; padding: 8px 16px; }
 section.chat { min-width: 0; min-height: 440px; display: flex; flex-direction: column; border-top: 1px solid var(--border); }
 .catalog { overflow-y: auto; }
 section.chat > * { flex: 1; min-height: 0; }
@@ -158,9 +161,9 @@ section.chat > .panel-heading { flex: none; padding-top: 24px; }
 .guide-name .chip { font-size: .65rem; }
 .guide-text { display: block; font-size: .85rem; line-height: 1.5; color: var(--text-secondary); }
 .guide button.question, .guide button.ask, .guide button.guide-item { text-transform: none; letter-spacing: 0; background: transparent; color: var(--text-primary); }
-.guide button.question { justify-content: flex-start; min-height: 0; padding: 10px 14px; border-color: var(--border-visible); border-radius: 12px;
+.guide button.question { justify-content: flex-start; min-height: 44px; padding: 10px 14px; border-color: var(--border-visible); border-radius: 12px;
   font: .9rem/1.5 var(--body); text-align: left; }
-.guide button.ask { min-height: 28px; padding: 4px 12px; margin-top: 4px; border-color: var(--border-visible); font: var(--small)/1.5 var(--mono); }
+.guide button.ask { min-height: 44px; padding: 4px 12px; margin-top: 4px; border-color: var(--border-visible); font: var(--small)/1.5 var(--mono); }
 .guide button.guide-item { width: 100%; display: grid; justify-items: start; gap: 4px; padding: 12px 0; border: 0; border-bottom: 1px solid var(--border);
   border-radius: 0; color: var(--text-secondary); font: var(--medium)/1.5 var(--body); text-align: left; }
 .guide button.guide-item.selected { border-bottom-color: var(--text-primary); }
@@ -180,6 +183,7 @@ html [data-copilotkit] {
   --popover: var(--surface); --popover-foreground: var(--text-primary); --primary: var(--text-display); --primary-foreground: var(--black);
   --secondary: var(--surface-raised); --secondary-foreground: var(--text-primary); --muted: var(--surface); --muted-foreground: var(--text-secondary);
   --accent: var(--surface-raised); --accent-foreground: var(--text-primary); --destructive: #d71921; --destructive-foreground: #fff;
+  /* --destructive is our --accent's value: CopilotKit's own --accent, set above, hides ours inside the chat. */
   --border: var(--border-visible); --input: var(--border-visible); --ring: var(--text-secondary); --radius: 12px;
   --cpk-font-sans: var(--body); --cpk-font-mono: var(--mono);
   --cpk-default-font-family: var(--body); --cpk-default-mono-font-family: var(--mono);
@@ -192,7 +196,7 @@ html [data-copilotkit] * { box-shadow: none !important; }
   border-radius: 16px; background: var(--surface); max-width: 880px; }
 .gen-card.problem, .query-card.failed { border-color: var(--accent); }
 .gen-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-.gen-head button { min-height: 32px; padding: 6px 14px; }
+.gen-head button { min-height: 44px; padding: 6px 14px; }
 .gen-title { font: 500 1.1rem var(--body); color: var(--text-display); }
 .chart-box { position: relative; height: 300px; }
 .loading { font: var(--small) var(--mono); color: var(--text-disabled); letter-spacing: .08em; }

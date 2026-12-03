@@ -52,7 +52,7 @@ export function Report({ id }: { id: string }) {
           name the column that holds today's answer in the plan.</p>
       )}
       {model.comparison && (
-        <p className={model.comparison.clearDifference ? "notice-error" : "hint"}>
+        <p className={model.comparison.clearDifference ? "notice" : "hint"}>
           In {model.comparison.environment} the same plan reached skill {figure(model.comparison.skill, 2)}; here
           {" "}{figure(model.skill, 2)}{model.comparison.clearDifference ? ": a clear difference. Check what differs in the data." : "."}
         </p>
@@ -183,7 +183,7 @@ function Promote({ planId, environment }: { planId: string; environment: string 
       <div className="eyebrow">PROMOTE TO {next.toUpperCase()}</div>
       <p>The plan moves; the model does not. {next[0].toUpperCase() + next.slice(1)} trains the same plan on its own data,
         in the team's database of the same name there.</p>
-      {result ? <p role="status">Training in {next}: <a href={`#/runs/${result.run.id}`}>{result.run.status}</a></p> :
+      {result ? <p role="status">Training started in {next}. Its model shows under <a href="#/models">Models</a> when it is done.</p> :
         <button type="button" className="quiet" onClick={promote}>Promote to {next}</button>}
       {error && <p className="notice-error" role="alert">{error}</p>}
     </section>

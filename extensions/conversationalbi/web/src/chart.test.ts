@@ -2,6 +2,18 @@ import { describe, expect, it } from "vitest";
 import type { Result } from "./api";
 import { chartConfig } from "./components/ResultChart";
 import { formatAsOf, formatLabel, toCsv } from "./results";
+import { ink, series } from "./theme";
+
+// WCAG relative luminance and contrast of two #rrggbb colours.
+const luminance = (hex: string) => {
+  const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255)
+    .map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+};
+const contrast = (a: string, b: string) => {
+  const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+  return (hi + 0.05) / (lo + 0.05);
+};
 
 const result: Result = {
   id: "res-" + "a".repeat(24), modelName: "Flights", shared: true, sql: "SELECT 1", elapsedMs: 5, truncated: false,
@@ -68,6 +80,11 @@ describe("exports", () => {
     const csv = toCsv({ ...result, rows: [["=HYPERLINK(\"x\")", "B", 1]] });
     expect(csv.split("\n")[1]).toBe(`"'=HYPERLINK(""x"")",B,1`);
   });
+
+  it("keeps negative numbers numbers, and escapes text that starts like one", () => {
+    const csv = toCsv({ ...result, rows: [["-1+1", "B", -3.5]] });
+    expect(csv.split("\n")[1]).toBe("'-1+1,B,-3.5");
+  });
 });
 
 describe("chart variants", () => {
@@ -103,6 +120,17 @@ describe("chart variants", () => {
     });
     expect((config?.options as { scales: Record<string, { stacked?: boolean }> }).scales.y.stacked).toBe(false);
     expect(note).toMatch(/does not add up/);
+  });
+});
+
+describe("series", () => {
+  it("tells six series apart without hue, each at least 3:1 against the card in both themes", () => {
+    for (const theme of ["dark", "light"] as const) {
+      const all = Array.from({ length: 6 }, (_, i) => series(i, theme));
+      expect(new Set(all.map((s) => `${s.color} ${s.hatched}`)).size).toBe(6);
+      expect(new Set(all.map((s) => s.dash.join())).size).toBe(6);
+      for (const s of all) expect(contrast(s.color, ink(theme).surface)).toBeGreaterThanOrEqual(3);
+    }
   });
 });
 

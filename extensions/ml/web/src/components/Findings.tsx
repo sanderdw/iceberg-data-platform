@@ -608,16 +608,14 @@ export function EvidenceGroup({ ids }: { ids: string[] }) {
             <article className="finding bento-card" aria-label="Computed evidence">
               <header className="bento-head">
                 <div className="bento-title">
-                  <span className="fv-dot dot-ok" aria-hidden="true" />
                   <strong>Computed evidence</strong>
                   <span className="chip">{resolved.length} findings verified</span>
                 </div>
-                <div className="bento-tabs" role="tablist" aria-label="Evidence views">
+                <div className="bento-tabs" role="group" aria-label="Evidence views">
                   <button
                     type="button"
-                    role="tab"
-                    aria-selected={selected === "overview"}
-                    className={`bento-tab${selected === "overview" ? " active" : ""}`}
+                    aria-pressed={selected === "overview"}
+                    className="bento-tab"
                     onClick={() => setSelected("overview")}
                   >
                     Overview
@@ -626,9 +624,8 @@ export function EvidenceGroup({ ids }: { ids: string[] }) {
                     <button
                       key={f.id}
                       type="button"
-                      role="tab"
-                      aria-selected={selected === f.id}
-                      className={`bento-tab${selected === f.id ? " active" : ""}`}
+                      aria-pressed={selected === f.id}
+                      className="bento-tab"
                       onClick={() => setSelected(f.id)}
                       data-finding={f.id}
                     >

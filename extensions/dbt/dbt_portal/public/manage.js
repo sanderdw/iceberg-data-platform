@@ -16,7 +16,7 @@ async function renderSchedules() {
       await renderSchedules();
     } catch (error) { say(error.message, true); }
   };
-  const table = schedules.length ? h('table', {},
+  const table = schedules.length ? tableWrap('Schedules', h('table', {},
     h('thead', {}, h('tr', {}, ...['Environment', 'Cron (UTC)', 'Command', 'Branch', 'Next run', 'State', ''].map(t => h('th', {text: t})))),
     h('tbody', {}, ...schedules.map(s => h('tr', {},
       h('td', {text: LABELS[s.environment]}), h('td', {class: 'nowrap', text: s.cron}),
@@ -25,7 +25,9 @@ async function renderSchedules() {
       h('td', {}, h('span', {class: `chip ${s.enabled ? 'success' : ''}`, text: s.enabled ? 'enabled' : 'paused'})),
       h('td', {class: 'nowrap'}, mayManage(s.environment) ? h('div', {class: 'tabs'},
         h('button', {type: 'button', class: 'quiet', onclick: () => change(s, {enabled: !s.enabled}), text: s.enabled ? 'Pause' : 'Resume'}),
-        h('button', {type: 'button', class: 'danger', onclick: () => confirm(`Delete the ${s.cron} schedule in ${LABELS[s.environment]}?`) && change(s, null), text: 'Delete'})) : null)))))
+        h('button', {type: 'button', class: 'danger', text: 'Delete', onclick: async () => {
+          if (await confirmDialog(`Delete the ${s.cron} schedule?`, `It stops building in ${LABELS[s.environment]}. Its past runs stay.`, 'Delete schedule', true)) change(s, null);
+        }})) : null))))))
     : h('p', {text: 'No schedules yet.'});
   fill($('#schedule-table'), table, status, scheduleForm(say));
 }
@@ -76,7 +78,7 @@ async function renderSettings() {
       h('a', {href: IcebergSettings.href(project.team), text: 'Settings'}), '.'));
 
   const remove = async branch => {
-    if (!confirm(`Delete the branch ${branch.name}? Its commits that are not on main are lost.`)) return;
+    if (!await confirmDialog(`Delete the branch ${branch.name}?`, 'Its commits that are not on main are lost.', 'Delete branch', true)) return;
     try {
       await api(`/projects/${project.id}/branches/${encodeURIComponent(branch.name)}`, {method: 'DELETE'});
       await renderSettings();
@@ -85,14 +87,14 @@ async function renderSettings() {
   const branchTable = h('section', {class: 'card'},
     h('h2', {text: 'Branches'}),
     h('p', {class: 'small', text: 'main is protected: it changes only through a merge by a team administrator. Delete branches that are merged or no longer needed.'}),
-    h('table', {}, h('thead', {}, h('tr', {}, ...['Branch', 'Last commit', 'When', ''].map(t => h('th', {text: t})))),
+    tableWrap('Branches', h('table', {}, h('thead', {}, h('tr', {}, ...['Branch', 'Last commit', 'When', ''].map(t => h('th', {text: t})))),
       h('tbody', {}, ...branches.map(branch => h('tr', {},
         h('td', {text: branch.name}), h('td', {text: `${branch.subject} · ${branch.revision.slice(0, 7)}`}),
         h('td', {class: 'nowrap', text: when(branch.committedAt)}),
         h('td', {class: 'nowrap'}, h('div', {class: 'tabs'},
           h('button', {type: 'button', class: 'quiet', onclick: () => go({view: 'pipeline', environment: 'development', ref: branch.name}), text: 'Pipeline'}),
           h('button', {type: 'button', class: 'quiet', onclick: () => go({view: 'files', ref: branch.name, file: null}), text: 'Files'}),
-          writer && branch.name !== 'main' ? h('button', {type: 'button', class: 'danger', onclick: () => remove(branch), text: 'Delete'}) : null)))))));
+          writer && branch.name !== 'main' ? h('button', {type: 'button', class: 'danger', onclick: () => remove(branch), text: 'Delete'}) : null))))))));
   // Last, and only for team administrators: the one action here that cannot be undone.
   const removal = admin ? h('section', {class: 'card'},
     h('h2', {text: 'Delete project'}),

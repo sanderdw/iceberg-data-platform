@@ -5,6 +5,13 @@
 The REST API and the MCP tools follow the platform's one set of conventions. Nothing of the old shapes
 is kept: update scripts and agent instructions.
 
+- **Status in colour only on the words.** A status chip keeps a grey border and only its text takes the colour. See the [design system](https://sanderdw.github.io/iceberg-data-platform/develop/design-system/).
+- **Live updates keep your input.** While a run is going, only its status, the run button, the runs table and the
+  log update: a secret or cron expression you are typing stays, focus stays, a log you scrolled up stays where you
+  are reading, and a status that changes is read out. Polling pauses while the tab is hidden.
+- **Keyboard and screen readers.** Tab in the source editor indents until you press Esc; then Tab moves on.
+  Messages and errors, including the result of Check, are read out, help text is easier to read, and every button
+  is at least 44px high.
 - **MCP client `iceberg-ingestion-mcp`.** The Keycloak client for agents is named after the server
   (`iceberg-ingestion`), as on the platform; `ext-ingestion-mcp` is disabled. Register the server again with
   the new client ID. The extension reads it from `BRIDGE_MCP_CLIENT_ID` and no longer derives it. The page

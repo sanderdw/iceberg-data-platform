@@ -16,7 +16,7 @@ export function ResultTable({ resultId, title, embedded }: { resultId: string; t
     URL.revokeObjectURL(url);
   };
   const table = (
-    <div className="table-scroll">
+    <div className="table-scroll" role="region" aria-label={title ?? `Result from ${result.modelName}`} tabIndex={0}>
       <table>
         <thead>
           <tr>

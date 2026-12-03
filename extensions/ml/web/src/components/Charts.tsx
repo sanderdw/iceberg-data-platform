@@ -4,6 +4,8 @@ import { figure, type ModelDetail, type ModelInspection } from "../api";
 
 type TabKey = "main" | "secondary" | "tertiary";
 
+// Monochrome, like theme.ts: series are told apart by brightness and dash pattern, never by hue. Every grey is at
+// least 3:1 against the card (#fff light, #111 dark); openGenUI.ts gives generated charts the same palette.
 function readPalette() {
   const light = typeof document !== "undefined" && document.documentElement.dataset.theme === "light";
   return light
@@ -11,24 +13,24 @@ function readPalette() {
         text: "#1a1a1a",
         muted: "#666666",
         grid: "rgba(0, 0, 0, 0.08)",
-        actual: "#d71921",
-        predicted: "#2563eb",
-        band: "rgba(37, 99, 235, 0.16)",
+        actual: "#666666",
+        predicted: "#000000",
+        band: "rgba(0, 0, 0, 0.1)",
         baseline: "#888888",
-        positive: "#d71921",
-        negative: "#52525b",
+        positive: "#000000",
+        negative: "#888888",
         bar: "#1a1a1a",
       }
     : {
         text: "#e8e8e8",
         muted: "#999999",
         grid: "rgba(255, 255, 255, 0.08)",
-        actual: "#ef4444",
-        predicted: "#3b82f6",
-        band: "rgba(59, 130, 246, 0.22)",
-        baseline: "#737373",
-        positive: "#ef4444",
-        negative: "#60a5fa",
+        actual: "#999999",
+        predicted: "#ffffff",
+        band: "rgba(255, 255, 255, 0.12)",
+        baseline: "#777777",
+        positive: "#ffffff",
+        negative: "#777777",
         bar: "#e8e8e8",
       };
 }
@@ -45,6 +47,61 @@ function formatTooltipLabel(raw: string, isTime: boolean): string {
   const d = new Date(raw);
   if (Number.isNaN(d.getTime())) return raw;
   return d.toISOString().replace("T", " ").slice(0, 16) + " UTC";
+}
+
+type DataTable = { columns: string[]; rows: (string | number | null | undefined)[][] };
+const percent = (value: number) => +(value * 100).toFixed(1);
+
+// The numbers behind the chart in view, for "Show the data": the chart's text alternative.
+function dataTable(model: ModelDetail, inspection: ModelInspection, tab: TabKey): DataTable {
+  if (inspection.kind === "regression") {
+    const series = inspection.series;
+    if (tab === "main") {
+      return {
+        columns: [inspection.xLabel, `${model.candidate ?? "Model"} predicted`, "Realized", "Baseline",
+          `${inspection.bandLabel}: low`, `${inspection.bandLabel}: high`],
+        rows: series.map((pt) => [formatTooltipLabel(pt.x, inspection.isTime), pt.predicted, pt.actual, pt.baseline, pt.low, pt.high]),
+      };
+    }
+    if (tab === "secondary") {
+      return { columns: [`Realized ${inspection.yLabel}`, `Predicted ${inspection.yLabel}`],
+        rows: series.map((pt) => [pt.actual, pt.predicted]) };
+    }
+    return { columns: ["Residual (realized − predicted)", "Test rows"],
+      rows: inspection.residualHistogram.map((b) => [`${figure(b.from, 2)} to ${figure(b.to, 2)}`, b.count]) };
+  }
+  if (inspection.kind === "binary") {
+    const hasTime = inspection.timeSeries.length > 1;
+    if (tab === "main" && hasTime) {
+      return { columns: ["Time", "Predicted probability (%)", `Realized ${inspection.positiveClass} rate (%)`, "Test rows"],
+        rows: inspection.timeSeries.map((pt) => [formatTooltipLabel(pt.x, true), percent(pt.predictedRate), percent(pt.actualRate), pt.rows]) };
+    }
+    if (tab === "main" || tab === "secondary") {
+      return { columns: ["Predicted probability", `Actual: ${inspection.positiveClass}`, "Actual: other"],
+        rows: inspection.probabilityHistogram.map((b) => [b.label, b.positive, b.negative]) };
+    }
+    return { columns: ["Predicted (%)", "Observed rate (%)"],
+      rows: (model.report.calibration?.bins ?? []).map((b) => [percent(b.predicted), percent(b.observed)]) };
+  }
+  const { classes, matrix } = inspection.confusion;
+  return { columns: ["Class", "Correct on test part (%)", "Test rows"],
+    rows: matrix.map((row, idx) => {
+      const total = row.reduce((a, b) => a + b, 0);
+      return [classes[idx], total ? +((row[idx] / total) * 100).toFixed(1) : 0, total];
+    }) };
+}
+
+function DataTableView({ table, label }: { table: DataTable; label: string }) {
+  return (
+    <div className="table-scroll" role="region" aria-label={label} tabIndex={0}>
+      <table>
+        <thead><tr>{table.columns.map((c, i) => <th key={c} className={i ? "num" : undefined}>{c}</th>)}</tr></thead>
+        <tbody>{table.rows.map((row, r) => (
+          <tr key={r}>{row.map((v, i) => <td key={i} className={i ? "num" : undefined}>{typeof v === "number" ? figure(v) : v ?? "—"}</td>)}</tr>
+        ))}</tbody>
+      </table>
+    </div>
+  );
 }
 
 function ChartCanvas({ config, label }: { config: ChartConfiguration; label: string }) {
@@ -77,6 +134,7 @@ export function ModelInspectionChart({ model }: { model: ModelDetail }) {
   const inspection: ModelInspection | undefined = model.report.inspection;
   const themeVersion = useThemeVersion();
   const [tab, setTab] = useState<TabKey>("main");
+  const [showData, setShowData] = useState(false);
 
   const tabs = useMemo(() => {
     if (!inspection) return [];
@@ -147,6 +205,7 @@ export function ModelInspectionChart({ model }: { model: ModelDetail }) {
                 data: series.map((pt) => pt.actual),
                 borderColor: p.actual,
                 backgroundColor: p.actual,
+                borderDash: [6, 4],
                 borderWidth: 1.6,
                 pointRadius: 0,
                 tension: 0.1,
@@ -155,7 +214,7 @@ export function ModelInspectionChart({ model }: { model: ModelDetail }) {
                 label: "Baseline",
                 data: series.map((pt) => pt.baseline),
                 borderColor: p.baseline,
-                borderDash: [5, 5],
+                borderDash: [2, 3],
                 borderWidth: 1.2,
                 pointRadius: 0,
                 hidden: true,
@@ -287,6 +346,7 @@ export function ModelInspectionChart({ model }: { model: ModelDetail }) {
                 label: `Realized ${inspection.positiveClass} rate`,
                 data: ts.map((pt) => +(pt.actualRate * 100).toFixed(1)),
                 borderColor: p.actual,
+                borderDash: [6, 4],
                 borderWidth: 2,
                 pointRadius: 2,
                 tension: 0.15,
@@ -402,6 +462,12 @@ export function ModelInspectionChart({ model }: { model: ModelDetail }) {
   }, [inspection, model.candidate, model.report.calibration, tab, themeVersion]);
 
   if (!inspection || !config) return null;
+  const view = tabs.find((item) => item.key === tab)?.label ?? "Chart";
+  const table = dataTable(model, inspection, tab);
+  // The canvas names its view and its series; the numbers are in the table under "Show the data".
+  const series = (config.data.datasets as { label?: string }[]).map((d) => d.label).filter(Boolean).join(", ");
+  const description = `${view} for ${model.name}, on ${figure(inspection.totalPoints)} test rows: ${series}. ` +
+    `"Show the data" lists the numbers as a table.`;
 
   return (
     <section className="gen-card chart-panel" aria-label="Visual inspection">
@@ -409,24 +475,29 @@ export function ModelInspectionChart({ model }: { model: ModelDetail }) {
         <div className="eyebrow">
           TEST-SET VISUALIZATION · {figure(inspection.totalPoints)} TEST ROWS
         </div>
-        {tabs.length > 1 && (
-          <div className="chart-tabs" role="tablist" aria-label="Chart views">
-            {tabs.map((item) => (
-              <button
-                key={item.key}
-                type="button"
-                role="tab"
-                aria-selected={tab === item.key}
-                className={tab === item.key ? "chart-tab active" : "chart-tab"}
-                onClick={() => setTab(item.key)}
-              >
-                {item.label}
-              </button>
-            ))}
-          </div>
-        )}
+        <div className="chart-actions">
+          {tabs.length > 1 && (
+            <div className="chart-tabs" role="group" aria-label="Chart views">
+              {tabs.map((item) => (
+                <button
+                  key={item.key}
+                  type="button"
+                  aria-pressed={tab === item.key}
+                  className="chart-tab"
+                  onClick={() => setTab(item.key)}
+                >
+                  {item.label}
+                </button>
+              ))}
+            </div>
+          )}
+          <button type="button" className="ghost" aria-expanded={showData} onClick={() => setShowData(!showData)}>
+            {showData ? "Hide the data" : "Show the data"}
+          </button>
+        </div>
       </div>
-      <ChartCanvas config={config} label={`${model.name} test-set chart`} />
+      <ChartCanvas config={config} label={description} />
+      {showData && <DataTableView table={table} label={`${view}: the data`} />}
       {inspection.kind === "regression" && (
         <p className="hint">
           Showing {figure(inspection.series.length)} of {figure(inspection.totalPoints)} held-out test rows in{" "}

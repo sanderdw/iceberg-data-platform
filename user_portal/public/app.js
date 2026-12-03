@@ -74,6 +74,9 @@ document.querySelectorAll('[data-workspace-page]').forEach(button => button.addE
 function element(tag, text, className) { const e = document.createElement(tag); if (text !== undefined) e.textContent = text; if (className) e.className = className; return e; }
 function placeNotice() { const target = !$('#login-screen').hidden ? $('#login-status') : workspacePage === 'notebooks' && !$('#editor').hidden ? $('#editor-status') : $('#workspace-status'); target.append($('#notice')); }
 function clearNotice() { $('#notice').hidden = true; $('#notice').textContent = ''; }
+// A form's error sits beside its buttons, where the person is looking, not in the notice at the top of the page.
+function formError() { const e = element('p', '', 'form-error'); e.setAttribute('role', 'alert'); return e; }
+function showFormError(target, error) { if (!target.isConnected) { notice(error.message, true); return; } target.textContent = error.message; target.scrollIntoView({block: 'nearest'}); }
 function notice(message, error = false) { placeNotice(); $('#notice').textContent = `[ ${error ? 'ERROR: ' : ''}${message} ]`; $('#notice').className = error ? 'error' : ''; $('#notice').hidden = false; }
 function symbol(kind) {
   const paths = {database: '<ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 4 16 4 16 0V5M4 12c0 4 16 4 16 0"/>', namespace: '<path d="m12 3 10 5-10 5L2 8Zm-10 9 10 5 10-5M2 17l10 5 10-5"/>', table: '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M9 9v12"/>', view: '<path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/>', 'semantic-model': '<circle cx="6" cy="6" r="2.5"/><circle cx="18" cy="6" r="2.5"/><circle cx="12" cy="18" r="2.5"/><path d="M8.5 6h7M7 8.2l4 7.6M17 8.2l-4 7.6"/>'};
@@ -131,7 +134,21 @@ function loginScreen() { if (loginUrl) { $('#login').innerHTML = '<a class="butt
 // A stopped server answers through the proxy with plain text, or not at all.
 const serverDown = 'The workspace server is not responding. Try again in a moment.';
 async function api(path, method = 'GET', body) { let response, result; try { response = await fetch(`/api${path}`, {method, headers: method === 'GET' ? {} : {'Content-Type': 'application/json', 'X-Portal-Request': '1'}, body: method === 'GET' ? undefined : JSON.stringify(body ?? {})}); } catch { throw new Error(serverDown); } try { result = await response.json(); } catch { throw new Error(response.status >= 500 ? serverDown : `The request failed with HTTP ${response.status}.`); } if (!response.ok) { if (response.status === 401) loginScreen(); throw new Error(result.error || 'The action failed.'); } return result; }
-async function busy(button, action) { pendingActions++; button.disabled = true; try { await action(); } catch (error) { notice(error.message, true); } finally { pendingActions--; button.disabled = false; } }
+// Disabling the pressed button would drop keyboard focus to the page, so a button is only marked aria-disabled and a second
+// press is ignored. A select is disabled instead, so no value is picked that would not be applied, and gets its focus back.
+const working = new WeakSet();
+async function busy(control, action, failed = error => notice(error.message, true)) {
+  if (working.has(control)) return;
+  const button = control instanceof HTMLButtonElement, focused = document.activeElement === control;
+  working.add(control); pendingActions++;
+  if (button) control.setAttribute('aria-disabled', 'true'); else control.disabled = true;
+  try { await action(); } catch (error) { failed(error); }
+  finally {
+    pendingActions--; working.delete(control);
+    if (button) control.removeAttribute('aria-disabled');
+    else { control.disabled = false; if (focused && control.isConnected && document.activeElement === document.body) control.focus(); }
+  }
+}
 // The header's right end, as in the administration portal and every extension: the Read-only pill when the person only
 // reads in the active team, the Apps menu (apps-menu.js: the extensions, each in its own origin) and the account menu
 // (account-menu.js: who is signed in, Getting started, the theme and Sign out). Each is mounted again only when it changes.
