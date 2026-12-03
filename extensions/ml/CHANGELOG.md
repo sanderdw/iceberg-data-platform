@@ -7,7 +7,7 @@ learning. Needs the platform 1.0.0 or later (Bridge contract `>=1.0,<2`).
 
 - **The chat.** An agent interviews you one question at a time (target, row, prediction time, costs, current
   practice), profiles the table while it asks, explains the findings with smart citation chips (`[F-…]`) that
-  open unified visual Bento evidence cards, proposes a plan and explains it. **Approve and train** and **Use
+  open unified visual Bento evidence cards (also for a profile or report the agent read without showing it), proposes a plan and explains it. **Approve and train** and **Use
   anyway** are buttons only you can press; Approve and train stays in the plan panel left of the conversation, which
   keeps its full height and width; there you follow the training step by step while it runs. A reload keeps the conversation: the chat
   reconnects to its thread and the runtime replays it. Findings are named by what they mean, never by their id. Cards for the profile, visual findings, the plan, concepts, the

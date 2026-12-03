@@ -1,5 +1,5 @@
 import { useAgent, useComponent, useCopilotKit, useDefaultRenderTool, useHumanInTheLoop } from "@copilotkit/react-core/v2";
-import { useCallback, useRef } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import { z } from "zod";
 import type { Run } from "./api";
 import { FindingById } from "./components/Findings";
@@ -7,6 +7,7 @@ import { AskPerson } from "./components/Interview";
 import { PlanCard } from "./components/PlanCard";
 import { PlanDockView } from "./components/PlanDock";
 import { ProfileCard } from "./components/ProfileCard";
+import { fromToolResult } from "./registry";
 import { Comparison, ConceptCard, Threshold } from "./components/Teaching";
 
 const RUN = z.string().regex(/^run-[a-f0-9]{24}$/);
@@ -121,10 +122,19 @@ export function useGenerativeUI() {
     render: ({ model }: { model?: string }) => <Threshold model={model} />,
   });
   useDefaultRenderTool({
-    render: ({ name, status }) => (
-      <p className="tool-line">
-        <span className="eyebrow">{status === "complete" ? "DONE" : "…"}</span> {TOOL_LABELS[name] ?? name}
-      </p>
+    render: ({ name, status, result }) => (
+      <ToolLine name={name} status={status} result={result} />
     ),
   });
+}
+
+// One line per agent tool. A tool that read a profile or a model report loads its findings, so a citation of
+// one opens its evidence even when no card shows that profile or report.
+function ToolLine({ name, status, result }: { name: string; status: string; result?: string }) {
+  useEffect(() => { if (status === "complete") fromToolResult(result); }, [status, result]);
+  return (
+    <p className="tool-line">
+      <span className="eyebrow">{status === "complete" ? "DONE" : "…"}</span> {TOOL_LABELS[name] ?? name}
+    </p>
+  );
 }
