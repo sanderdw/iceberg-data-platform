@@ -434,3 +434,27 @@ def test_the_login_route_sets_the_binding_cookie(stack):
     stack.client.cookies.clear()
     failed = stack.client.get(f"/auth/callback?state={state}&code=x", follow_redirects=False)
     assert failed.headers["location"] == "/?signin=failed"
+
+
+def test_opening_the_page_signs_in_silently_once(stack, tmp_path, monkeypatch):
+    """Opened from the user portal's Apps menu: Keycloak's session signs the person in without the button."""
+    # The chat UI is built into public/, which a test run may not have.
+    (tmp_path / "index.html").write_text("<!doctype html>")
+    monkeypatch.setattr("conversationalbi.app.PUBLIC", tmp_path)
+    stack.client.cookies.clear()
+    response = stack.client.get("/", follow_redirects=False)
+    location = response.headers["location"]
+    assert response.status_code == 303 and "prompt=none" in location
+    assert any(c.startswith("iceberg_conversationalbi_silent=") for c in response.headers.get_list("set-cookie"))
+    # No Keycloak session: back to the page, which shows its sign-in button and does not try again.
+    state = location.split("state=", 1)[1].split("&", 1)[0]
+    missed = stack.client.get(f"/auth/callback?state={state}&error=login_required", follow_redirects=False)
+    assert missed.status_code == 303 and missed.headers["location"] == "/"
+    assert stack.client.get("/", follow_redirects=False).status_code == 200
+    # A sign-in that just failed is not tried again, and a refused one that was not silent says it failed.
+    stack.client.cookies.clear()
+    assert stack.client.get("/?signin=failed", follow_redirects=False).status_code == 200
+    refused = stack.client.get("/auth/callback?state=other&error=access_denied", follow_redirects=False)
+    assert refused.headers["location"] == "/?signin=failed"
+    # The button never asks silently.
+    assert "prompt=" not in stack.client.get("/auth/login", follow_redirects=False).headers["location"]

@@ -5,6 +5,11 @@
 The REST API and the MCP tools follow the platform's one set of conventions. Nothing of the old shapes
 is kept: update scripts and agent instructions.
 
+- **Signed in from the user portal.** Opened while you are signed in to Keycloak, for example from the
+  user portal's Apps menu, the page signs you in without asking; **Sign in** shows only when Keycloak does
+  not know you.
+- **Sign-in stays on this site.** Browsers read `/\evil.example` as `//evil.example`, another site, so a
+  sign-in link with a backslash in its return address now goes back to the start page instead.
 - **Status in colour only on the words.** A status chip keeps a grey border and only its text takes the colour. See the [design system](https://sanderdw.github.io/iceberg-data-platform/develop/design-system/).
 - **Live updates keep your input.** While a run is going, only its status, the run button, the runs table and the
   log update: a secret or cron expression you are typing stays, focus stays, a log you scrolled up stays where you

@@ -6,6 +6,11 @@ The REST API and the MCP tools follow the platform's one set of conventions, and
 Apache Polaris. Nothing of the old shapes or the old state is kept: set the policies again, and update
 scripts and agent instructions.
 
+- **Signed in from the user portal.** Opened while you are signed in to Keycloak, for example from the
+  user portal's Apps menu, the page signs you in without asking; **Sign in** shows only when Keycloak does
+  not know you.
+- **Sign-in stays on this site.** Browsers read `/\evil.example` as `//evil.example`, another site, so a
+  sign-in link with a backslash in its return address now goes back to the start page instead.
 - **The page stays put while a run is in progress.** Polling updates only the status, counters, runs and log in place, so the
   schedule form, focus, a selection in the log and its scroll position stay; it pauses in a hidden tab. A run's new status
   is announced to screen readers, and a page you open moves focus to its heading and names the tab.

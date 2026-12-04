@@ -6,6 +6,11 @@ The REST API and the MCP tools follow the platform's one set of conventions. Not
 is kept: update scripts and agent instructions. It needs the Conversational BI release with the same
 conventions in its evaluation API.
 
+- **Signed in from the user portal.** Opened while you are signed in to Keycloak, for example from the
+  user portal's Apps menu, the page signs you in without asking; **Sign in** shows only when Keycloak does
+  not know you.
+- **Sign-in stays on this site.** Browsers read `/\evil.example` as `//evil.example`, another site, so a
+  sign-in link with a backslash in its return address now goes back to the start page instead.
 - **Status in colour only on the words.** A status chip keeps a grey border and only its text takes the colour. See the [design system](https://sanderdw.github.io/iceberg-data-platform/develop/design-system/).
 - **Live updates keep your place.** While a run is going, the list of runs and the run's page update in place:
   what you picked for a comparison, an open answer and focus stay, and a status that changes is read out. One

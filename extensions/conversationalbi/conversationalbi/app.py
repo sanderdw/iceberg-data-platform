@@ -21,7 +21,7 @@ from starlette.exceptions import HTTPException
 from . import api, evaluation
 from .agent.agui import create_agent, create_agent_app
 from .agent.models import resolve_model
-from .auth import COOKIE, LOGIN_COOKIE, LOGIN_SECONDS, BrowserLogin, TokenVerifier
+from .auth import COOKIE, LOGIN_COOKIE, LOGIN_SECONDS, SILENT_COOKIE, SILENT_SECONDS, BrowserLogin, TokenVerifier
 from .bridge_client import BridgeClient
 from .catalog import Catalog
 from .config import VERSION, Settings
@@ -194,17 +194,40 @@ def create_app(settings=None, *, bridge=None, verifier=None, catalog=None, execu
             headers={"content-type": response.headers.get("content-type", "application/json"),
                      "cache-control": "no-cache, no-store", "x-accel-buffering": "no"})
 
-    @app.get("/auth/login", include_in_schema=False)
-    def auth_login(return_to: str = "/"):
-        url, binding = login.start(return_to)
+    def to_keycloak(return_to, silent=False):
+        url, binding = login.start(return_to, silent)
         response = RedirectResponse(url, status_code=303)
         # Lax: Keycloak's redirect back is a top-level navigation, so the browser sends it with the callback.
         response.set_cookie(LOGIN_COOKIE, binding, max_age=LOGIN_SECONDS, path="/auth/callback", httponly=True,
                             secure=settings.secure, samesite="lax")
+        if silent:
+            response.set_cookie(SILENT_COOKIE, "1", max_age=SILENT_SECONDS, httponly=True, secure=settings.secure,
+                                samesite="lax")
         return response
 
+    async def try_silently(request):
+        """The page opened without a session, and no silent sign-in was just tried: Keycloak may still know the
+        person, such as from the user portal's Apps menu, so they need not press Sign in."""
+        if SILENT_COOKIE in request.cookies or "signin" in request.query_params:
+            return False
+        try:
+            await login.caller(request.cookies.get(COOKIE))
+        except CbiError:
+            return True
+        return False
+
+    @app.get("/auth/login", include_in_schema=False)
+    def auth_login(return_to: str = "/"):
+        return to_keycloak(return_to)
+
     @app.get("/auth/callback", include_in_schema=False)
-    async def auth_callback(request: Request, state: str = "", code: str = ""):
+    async def auth_callback(request: Request, state: str = "", code: str = "", error: str = ""):
+        if error:
+            # No code: a silent sign-in found no Keycloak session (back to the sign-in button), or Keycloak refused.
+            response = RedirectResponse(login.abandon(state) or "/?signin=failed", status_code=303)
+            response.delete_cookie(LOGIN_COOKIE, path="/auth/callback", httponly=True, secure=settings.secure,
+                                   samesite="lax")
+            return response
         try:
             session_id, target = await login.finish(state, code, request.cookies.get(LOGIN_COOKIE, ""))
         except CbiError:
@@ -227,10 +250,12 @@ def create_app(settings=None, *, bridge=None, verifier=None, catalog=None, execu
         return response
 
     @app.get("/", include_in_schema=False)
-    def index():
+    async def index(request: Request):
         if not (PUBLIC / "index.html").is_file():
             return Response("The chat UI is not built. Run `npm run build` in web/, or use the API and MCP server.",
                             media_type="text/plain", status_code=503)
+        if await try_silently(request):
+            return to_keycloak("/", silent=True)
         return FileResponse(PUBLIC / "index.html", headers={"Cache-Control": "no-cache"})
 
     @app.get("/favicon.svg", include_in_schema=False)

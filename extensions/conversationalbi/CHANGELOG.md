@@ -5,6 +5,9 @@
 The REST API and the MCP tools follow the platform's one set of conventions. Nothing of the old shapes
 is kept: update scripts and agent instructions.
 
+- **Signed in from the user portal.** Opened while you are signed in to Keycloak, for example from the
+  user portal's Apps menu, the page signs you in without asking; **Sign in** shows only when Keycloak does
+  not know you.
 - **The chat keeps its room.** The selected model opens in the column left of the chat, with its guide; the
   guide is no longer a third column, and the model's details no longer fill the page heading once the
   conversation starts. **New conversation** (was **Clear**) is at the top of that column.

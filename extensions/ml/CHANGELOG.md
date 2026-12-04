@@ -5,6 +5,11 @@
 The first release: classification and regression on one table or view, for analysts who are new to machine
 learning. Needs the platform 1.0.0 or later (Bridge contract `>=1.0,<2`).
 
+- **Signed in from the user portal.** Opened while you are signed in to Keycloak, for example from the
+  user portal's Apps menu, the page signs you in without asking; **Sign in** shows only when Keycloak does
+  not know you.
+- **Sign-in stays on this site.** Browsers read `/\evil.example` as `//evil.example`, another site, so a
+  sign-in link with a backslash in its return address now goes back to the start page instead.
 - **The chat.** An agent interviews you one question at a time (target, row, prediction time, costs, current
   practice), profiles the table while it asks, explains the findings with smart citation chips (`[F-…]`) that
   open unified visual Bento evidence cards (also for a profile or report the agent read without showing it), proposes a plan and explains it. **Approve and train** and **Use

@@ -912,6 +912,36 @@ def test_a_destructive_policy_maintenance_cannot_follow_exactly_is_not_run(key, 
     assert not settings["enabled"] and problem in found
 
 
+def test_opening_the_page_signs_in_silently_once(stack):
+    """Opened from the user portal's Apps menu: Keycloak's session signs the person in without the button."""
+    stack.client.cookies.clear()
+    response = stack.client.get("/", follow_redirects=False)
+    location = response.headers["location"]
+    assert response.status_code == 303 and "prompt=none" in location
+    assert any(c.startswith("iceberg_maintenance_silent=") for c in response.headers.get_list("set-cookie"))
+    # No Keycloak session: back to the page, which shows its sign-in button and does not try again.
+    state = location.split("state=", 1)[1].split("&", 1)[0]
+    missed = stack.client.get(f"/auth/callback?state={state}&error=login_required", follow_redirects=False)
+    assert missed.status_code == 303 and missed.headers["location"] == "/"
+    assert stack.client.get("/", follow_redirects=False).status_code == 200
+    # A sign-in that just failed is not tried again, and a refused one that was not silent says it failed.
+    stack.client.cookies.clear()
+    assert stack.client.get("/?signin=failed", follow_redirects=False).status_code == 200
+    refused = stack.client.get("/auth/callback?state=other&error=access_denied", follow_redirects=False)
+    assert refused.headers["location"] == "/?signin=failed"
+    # The button never asks silently.
+    assert "prompt=" not in stack.client.get("/auth/login", follow_redirects=False).headers["location"]
+
+@pytest.mark.parametrize("target", ["https://evil.example", "//evil.example", "/\\evil.example", "/\\\\evil", "evil"])
+def test_a_sign_in_never_returns_to_another_site(tmp_path, target):
+    from maintenance.auth import BrowserLogin
+    from tests.conftest import FakeVerifier, settings
+
+    login = BrowserLogin(settings(tmp_path), FakeVerifier())
+    login.start(target)
+    assert [pending["return_to"] for pending in login.pending.values()] == ["/"]
+
+
 def test_a_policy_maintenance_can_follow_is_run_as_written():
     settings, problem = policy.from_content("snapshotExpiry", {"version": "2025-02-03", "enable": True, "config": {
         "max_snapshot_age_days": 30, "min_snapshot_to_keep": "3", "max_ref_age_days": 90}})
