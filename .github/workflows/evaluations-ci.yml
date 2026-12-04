@@ -11,6 +11,7 @@ on:
       - '!extensions/evaluations/NOTICE'
       - 'extensions/conversationalbi/conversationalbi/**'
       - 'contracts/bridge/**'
+      - 'scripts/check-portal-scripts.mjs'
       - 'server/bridge.py'
       - 'server/polaris.py'
       - 'scripts/flights_seed.py'
@@ -47,7 +48,7 @@ jobs:
       - run: uv run pytest
       - run: uv run ruff check .
       - run: uv run python -m scripts.release
-      - run: node --check evaluations/public/app.js
+      - run: node ../../scripts/check-portal-scripts.mjs evaluations/public/index.html
       - name: Audit Python dependencies
         run: |
           uv export --locked --all-groups --no-hashes --no-emit-project --format requirements-txt -o "$RUNNER_TEMP/requirements.txt" > /dev/null

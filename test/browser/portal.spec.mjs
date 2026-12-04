@@ -38,6 +38,9 @@ test('central teams, memberships, move and deletion through FastAPI', async ({ p
     await page.getByRole('dialog').getByRole('button', { name: 'Create database' }).click();
     await expect(page.getByRole('dialog')).not.toBeVisible();
     await page.getByRole('textbox', { name: 'Search' }).fill(database);
+    // The search lives in the URL, so a reload shows the same filtered list.
+    await page.reload();
+    await expect(page.getByRole('textbox', { name: 'Search' })).toHaveValue(database);
     await page.getByRole('button', { name: `Connect to ${database}` }).click();
     await expect(page.locator('pre')).toContainText('http://localhost:8181/api/catalog');
     await page.getByRole('button', { name: 'Add user' }).click();

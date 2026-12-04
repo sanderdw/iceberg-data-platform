@@ -10,6 +10,7 @@ on:
       - '!extensions/ingestion/LICENSE'
       - '!extensions/ingestion/NOTICE'
       - 'contracts/bridge/**'
+      - 'scripts/check-portal-scripts.mjs'
       - 'server/bridge.py'
       - 'scripts/bridge_compat.py'
       - 'server/polaris.py'
@@ -46,7 +47,7 @@ jobs:
       - run: uv run pytest
       - run: uv run ruff check .
       - run: uv run python -m scripts.release
-      - run: node --check ingestion/public/app.js
+      - run: node ../../scripts/check-portal-scripts.mjs ingestion/public/index.html
       - name: Audit Python dependencies
         run: |
           uv export --locked --all-groups --no-hashes --no-emit-project --format requirements-txt -o "$RUNNER_TEMP/requirements.txt" > /dev/null
