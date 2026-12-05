@@ -271,6 +271,33 @@ export const VERDICTS: Record<string, string> = {
   not_better_than_current_practice: "Not better than what you do today",
 };
 
+// A run's kind and status in words, and the status colour of the dot beside them: running is amber, done green,
+// failed red; anything else is grey.
+export const RUN_KINDS: Record<Run["kind"], string> = { profile: "Profile", train: "Training", score: "Scoring", delete: "Deleting" };
+export const RUN_STATES: Record<Run["status"], string> = {
+  queued: "Queued", running: "Running", success: "Done", failed: "Failed", error: "Failed", cancelled: "Cancelled",
+};
+export function runTone(status: Run["status"]): "success" | "warning" | "fail" | "" {
+  if (status === "success") return "success";
+  if (status === "queued" || status === "running") return "warning";
+  if (status === "failed" || status === "error") return "fail";
+  return "";
+}
+
+// An environment by its name, as the platform writes it: "Development".
+const ENVIRONMENT_NAMES: Record<string, string> = { development: "Development", acceptance: "Acceptance", production: "Production" };
+export const environmentName = (environment: string) => ENVIRONMENT_NAMES[environment] ?? environment;
+
+// A metric or measure by its usual name: abbreviations keep their capitals (AUC, MAE), the rest is in words.
+const METRIC_NAMES: Record<string, string> = {
+  auc: "AUC", roc_auc: "ROC AUC", pr_auc: "PR AUC", log_loss: "log loss", f1: "F1", macro_f1: "macro F1",
+  mae: "MAE", rmse: "RMSE", r2: "R²",
+};
+export function metricName(metric: unknown, fallback = ""): string {
+  if (typeof metric !== "string" || !metric) return fallback;
+  return METRIC_NAMES[metric.toLowerCase()] ?? metric.replace(/_/g, " ");
+}
+
 // The finding that carries each verdict.
 export const VERDICT_FINDINGS: Record<string, string> = {
   usable: "BEATS_BASELINE", weak: "WEAK_MODEL", suspicious: "TOO_GOOD_TO_BE_TRUE",

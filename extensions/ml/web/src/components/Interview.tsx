@@ -24,7 +24,7 @@ export function AskPerson({ args, status, respond, result }: {
   };
   return (
     <section className="gen-card interview" aria-label={TOPICS[topic] ?? "Question"}>
-      <div className="eyebrow">{TOPICS[topic] ?? "QUESTION"}</div>
+      <p className="eyebrow">{TOPICS[topic] ?? "Question"}</p>
       <h3>{args.question ?? "…"}</h3>
       {args.reason && <p className="hint">Why it matters: {args.reason}</p>}
       {done ? (
@@ -34,17 +34,17 @@ export function AskPerson({ args, status, respond, result }: {
           {args.options?.length ? (
             <div className="chips">
               {args.options.map((option) => (
-                <button type="button" key={option} className="quiet" disabled={!respond}
+                <button type="button" key={option} className="button quiet small" disabled={!respond}
                   onClick={() => void send(option)}>{option}</button>
               ))}
             </div>
           ) : null}
           <div className="answer-row">
-            <input aria-label="Your answer" value={answer} onChange={(e) => setAnswer(e.target.value)}
+            <input className="input" aria-label="Your answer" value={answer} onChange={(e) => setAnswer(e.target.value)}
               placeholder={args.options?.length ? "Or say it in your own words" : "Your answer"} disabled={!respond} />
-            <button type="submit" disabled={!respond || !answer.trim()}>Answer</button>
+            <button type="submit" className="button" disabled={!respond || !answer.trim()}>Answer</button>
           </div>
-          <button type="button" className="quiet" disabled={!respond} onClick={() => void send("I don't know")}>
+          <button type="button" className="button ghost" disabled={!respond} onClick={() => void send("I don't know")}>
             I don't know
           </button>
         </form>

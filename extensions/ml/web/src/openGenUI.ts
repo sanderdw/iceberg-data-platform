@@ -2,6 +2,7 @@ import type { SandboxFunction } from "@copilotkit/react-core/v2";
 import { useMemo } from "react";
 import { z } from "zod";
 import { api, type ModelDetail, type Run } from "./api";
+import { ink } from "./theme";
 
 const MODEL_ID = z.object({
   modelId: z.string().regex(/^model-[a-f0-9]{24}$/).describe("The trained model id (model-...)."),
@@ -13,44 +14,30 @@ const RUN_ID = z.object({
 
 const EMPTY = z.object({});
 
-// The palette of Charts.tsx and the page's tokens: every grey at least 3:1 against bg in its theme.
+// The palette of Charts.tsx, read from the page's tokens (theme.ts): the categorical series in their fixed order, the
+// sequential and diverging ramps, and the status colours for a judged value only.
 function currentTheme() {
-  const light = document.documentElement.dataset.theme === "light";
+  const p = ink();
   return {
-    mode: light ? "light" : "dark",
-    colors: light
-      ? {
-          bg: "#ffffff",
-          surface: "#f0f0f0",
-          border: "#e8e8e8",
-          textDisplay: "#000000",
-          textPrimary: "#1a1a1a",
-          textSecondary: "#666666",
-          grid: "rgba(0, 0, 0, 0.08)",
-          actual: "#666666",
-          predicted: "#000000",
-          band: "rgba(0, 0, 0, 0.1)",
-          baseline: "#888888",
-          positive: "#000000",
-          negative: "#888888",
-          success: "#2a7340",
-        }
-      : {
-          bg: "#111111",
-          surface: "#1a1a1a",
-          border: "#222222",
-          textDisplay: "#ffffff",
-          textPrimary: "#e8e8e8",
-          textSecondary: "#999999",
-          grid: "rgba(255, 255, 255, 0.08)",
-          actual: "#999999",
-          predicted: "#ffffff",
-          band: "rgba(255, 255, 255, 0.12)",
-          baseline: "#777777",
-          positive: "#ffffff",
-          negative: "#777777",
-          success: "#4a9e5c",
-        },
+    mode: p.mode,
+    fonts: { body: p.body, mono: p.mono },
+    colors: {
+      bg: p.surface,
+      surface: p.surfaceRaised,
+      border: p.border,
+      textDisplay: p.display,
+      textPrimary: p.primary,
+      textSecondary: p.secondary,
+      grid: p.grid,
+      axis: p.axis,
+      series: p.series,
+      other: p.other,
+      sequential: p.sequential,
+      diverging: p.diverging,
+      success: p.success,
+      warning: p.warning,
+      fail: p.fail,
+    },
   };
 }
 
@@ -104,7 +91,7 @@ const SANDBOX_FUNCTIONS: SandboxFunction[] = [
   },
   {
     name: "getTheme",
-    description: "Get the current Iceberg Machine Learning light/dark theme mode, color palette, and local chartJsUrl.",
+    description: "Get the current light/dark theme mode, the colour palette (categorical series in their fixed order, Other, sequential, diverging, grid, axis and the status colours for judged values), the fonts, and the local chartJsUrl.",
     parameters: EMPTY,
     handler: async () => ({
       ...currentTheme(),
@@ -126,11 +113,15 @@ function buildDesignSkill(origin: string): string {
 - Always fetch real data via Websandbox.connection.remote.getModelReport({ modelId }) or Websandbox.connection.remote.getScoreRun({ runId }).
 - Never invent, approximate, or paste synthetic series arrays into HTML/JS. Every plotted point and KPI must come from the returned object.
 
-3. VISUAL STYLE (NOTHING DESIGN SYSTEM):
-- Read theme colors from the returned data.theme.colors (supports both dark and light mode automatically). Use no other colours.
-- Monochrome: series are told apart by brightness and dash pattern, never by hue. No coloured boxes, borders, backgrounds or left bars; colors.success colours a value's text only.
+3. VISUAL STYLE (ICEBERG DATA PLATFORM DESIGN SYSTEM):
+- Read every colour from the returned data.theme.colors (dark and light follow automatically). Use no other colours.
+- Categorical series take colors.series in its fixed order: the first series colors.series[0] (blue), the second colors.series[1] (orange), and so on, whatever the data. At most six series; group the rest as "Other" in colors.other. A scatter plot uses at most three series. One series is always colors.series[0]: never colour the bars of one series by category.
+- A range band, such as the 10%-90% band, is its series colour at 15% opacity. A reference line (perfect match, perfect calibration) is colors.axis, dashed.
+- colors.success, colors.warning and colors.fail only for a judged value, such as a gauge or a passed/failed bar, never as a series colour. colors.sequential is one blue ramp for a heatmap; colors.diverging (low, mid, high) is for a change or a residual.
 - On init, set document.documentElement.style.colorScheme = data.theme.mode, document.documentElement.style.background = data.theme.colors.bg, and document.body.style.background = data.theme.colors.bg so there are no white corner slivers around the card.
-- Flat, crisp surface: 1px solid border, 8px border-radius, zero drop shadows, clean sans-serif body + monospace uppercase eyebrows/KPI figures.
+- The card: colors.bg, a 1px colors.border border, 16px border-radius, 16px padding, no shadows, no coloured borders or left bars. Font data.theme.fonts.body for all text; data.theme.fonts.mono only for column names and code.
+- Every chart has a title in sentence case, its unit and source below it in colors.textSecondary, a legend when it has two series or more (none for one series), and a "Show the data" button that shows a table with the same numbers. Sentence case everywhere: no capitals, no text in brackets.
+- Chart.js: grid lines colors.grid, axis lines colors.axis, tick labels colors.textSecondary at 12px, lines 2px, points only on hover or for fewer than a dozen values, bars with 4px top corners (borderRadius: { topLeft: 4, topRight: 4 }, borderSkipped: false), no animation, Chart.js legend off (draw the legend in HTML).
 - Give every chart wrapper a fixed pixel height in CSS (e.g., .chart-wrap { position: relative; height: 320px; width: 100%; }) so the iframe measures its final height cleanly and Chart.js renders with { responsive: true, maintainAspectRatio: false }.
 
 4. CHART RECIPES FOR END-RESULT INSPECTION:
@@ -138,13 +129,14 @@ function buildDesignSkill(origin: string): string {
   - Default view: Line chart with X-axis = formatted timestamps/row labels (maxTicksLimit: 8) and Y-axis = target name.
   - Plot datasets in this order so the shaded 10%-90% prediction band works cleanly in Chart.js:
     1. Low bound (series.map(p => p.low)): borderWidth: 0, pointRadius: 0, fill: false, label hidden from legend.
-    2. High bound (series.map(p => p.high)): borderWidth: 0, pointRadius: 0, fill: '-1', backgroundColor: colors.band, label: inspection.bandLabel || '10%–90% band'.
-    3. Predicted / Forecast (series.map(p => p.predicted)): borderColor: colors.predicted, borderWidth: 2, pointRadius: 0, tension: 0.15.
-    4. Realized / Actual (series.map(p => p.actual), when present): borderColor: colors.actual, borderDash: [6, 4], borderWidth: 1.75, pointRadius: 0, tension: 0.1.
-    5. Baseline (series.map(p => p.baseline), optional): borderColor: colors.baseline, borderDash: [2, 3], borderWidth: 1.25, pointRadius: 0.
-  - Provide compact interactive view tabs (e.g. "Forecast vs actuals", "Residuals", "Feature importance") that destroy the previous Chart instance and redraw on the same canvas.
+    2. High bound (series.map(p => p.high)): borderWidth: 0, pointRadius: 0, fill: '-1', backgroundColor: colors.series[0] at 15% opacity, label: inspection.bandLabel || '10%–90% band'.
+    3. Predicted / Forecast (series.map(p => p.predicted)): borderColor: colors.series[0], borderWidth: 2, pointRadius: 0, tension: 0.15.
+    4. Realized / Actual (series.map(p => p.actual), when present): borderColor: colors.series[1], borderWidth: 2, pointRadius: 0, tension: 0.15.
+    5. Always guessing (series.map(p => p.baseline), optional): borderColor: colors.series[2], borderWidth: 1.5, pointRadius: 0.
+  - Provide view tabs as pill buttons in sentence case (e.g. "Forecast and actuals", "Residuals", "Feature importance") that destroy the previous Chart instance and redraw on the same canvas.
 - Classification (Binary / Multiclass):
-  - Default view: Predicted probability distribution split by actual class (grouped bars from inspection.probabilityHistogram) or time trend (inspection.timeSeries) when available, plus interactive tabs for "Calibration" (report.calibration.bins vs ideal y=x) and "Feature importance" (report.importance).
+  - Default view: Predicted probability distribution split by actual class (grouped bars from inspection.probabilityHistogram: colors.series[0] for the positive class, colors.series[1] for the other) or time trend (inspection.timeSeries) when available, plus interactive tabs for "Calibration" (report.calibration.bins vs ideal y=x) and "Feature importance" (report.importance).
+- Feature importance (report.importance) and the per-class accuracy are one series: bars in colors.series[0]; the axis names the columns or classes.
 - Always destroy any previous Chart instance before creating a new one on tab switch, and format numbers cleanly (max 3 decimals) in tooltips and KPI tiles.
 - Initialize directly in the first jsExpressions entry (e.g. init()); never wait for DOMContentLoaded or window.onload.`;
 }

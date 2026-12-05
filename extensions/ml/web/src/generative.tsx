@@ -134,7 +134,9 @@ function ToolLine({ name, status, result }: { name: string; status: string; resu
   useEffect(() => { if (status === "complete") fromToolResult(result); }, [status, result]);
   return (
     <p className="tool-line">
-      <span className="eyebrow">{status === "complete" ? "DONE" : "…"}</span> {TOOL_LABELS[name] ?? name}
+      <span className={`status-dot ${status === "complete" ? "success" : "warning"}`} aria-hidden="true" />
+      <span>{TOOL_LABELS[name] ?? name}</span>
+      <span className="tool-state">{status === "complete" ? "Done" : "Working…"}</span>
     </p>
   );
 }

@@ -10,7 +10,7 @@ afterEach(() => {
 describe("the account menu", () => {
   it("offers only the theme switch before sign-in", () => {
     const { getAllByRole } = render(<AccountMenu />);
-    expect(getAllByRole("button").map((b) => b.textContent)).toEqual(["Light / ○"]);
+    expect(getAllByRole("button").map((b) => b.textContent)).toEqual(["Light theme"]);
   });
 
   it("holds the theme switch and Sign out under the person's name", async () => {
@@ -20,7 +20,7 @@ describe("the account menu", () => {
     expect(container.querySelector(".account-menu")?.hasAttribute("hidden")).toBe(true);
     fireEvent.click(toggle);
     expect(toggle.getAttribute("aria-expanded")).toBe("true");
-    expect(getAllByRole("button").map((b) => b.textContent)).toEqual(["Ada Lovelace", "Light / ○", "Sign out"]);
+    expect(getAllByRole("button").map((b) => b.textContent)).toEqual(["Ada Lovelace", "Light theme", "Sign out"]);
     fireEvent.click(getByRole("button", { name: "Switch to light mode" }));
     expect(document.documentElement.dataset.theme).toBe("light");
     fireEvent.click(getByRole("button", { name: "Sign out" }));
@@ -42,7 +42,7 @@ describe("the account menu", () => {
     expect(guide.getAttribute("href")).toBe("https://docs.test/cbi/");
     expect(guide.getAttribute("target")).toBe("_blank");
     expect([...container.querySelectorAll(".account-menu > .account-item")].map((n) => n.textContent))
-      .toEqual(["Getting started ↗", "Light / ○", "Sign out"]);
+      .toEqual(["Getting started ↗", "Light theme", "Sign out"]);
   });
 
   it("closes on Escape and gives focus back to the toggle", () => {

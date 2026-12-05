@@ -41,10 +41,14 @@
 - The chat agent is `ml/agent/teacher.yaml` with the `Teaching` capability. Keep dynamic context in the
   capability's instructions, never in the YAML. The person approves a plan and accepts a verdict with buttons
   only; the chat agent has no tool for either.
-- The chat UI is `web/` (React, CopilotKit v2) and follows the Nothing design system, as Conversational BI.
+- The chat UI is `web/` (React, CopilotKit v2) and follows the Iceberg Data Platform Design System
+  (`docs/develop/design-system.md`), as Conversational BI. `web/src/design-system.css` is an unchanged copy of
+  `contracts/design-system/v1/design-system.css` and `main.tsx` imports it first; `styles.css` and `ml.css` keep only
+  what is specific to Machine Learning. Charts take the palette from the tokens through `web/src/theme.ts`.
 - Charts are the one exception to "no code from the LLM": with Open Generative UI (`web/src/openGenUI.ts`) the
   teacher writes HTML and Chart.js code that runs in a sandboxed frame and loads its numbers only through the
-  sandbox functions (`getModelReport`, `getScoreRun`, `getTheme`). Keep it that way: no data in the prompt for a
+  sandbox functions (`getModelReport`, `getScoreRun`, `getTheme`), in the design system's chart palette, which
+  `openGenUI.ts` and `ml/agent/capability.py` give the agent. Keep it that way: no data in the prompt for a
   chart, Chart.js served locally, and no other origin in the Content Security Policy (`ml/app.py`).
 - Trap tables are `evals/traps.py`: when a profile or training rule changes, its trap tests
   (`tests/test_profile.py`, `tests/test_train.py`) say whether the truth still holds. The agent evaluation is

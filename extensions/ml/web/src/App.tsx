@@ -1,10 +1,11 @@
 import { CopilotChat, CopilotKitProvider, useAgent, useConfigureSuggestions } from "@copilotkit/react-core/v2";
 import { type ReactNode, useCallback, useEffect, useState } from "react";
 import { readable } from "./failure";
-import { api, CSRF, figure, VERDICTS, type Model, type Plan } from "./api";
+import { api, CSRF, environmentName, figure, metricName, VERDICTS, type Model, type Plan } from "./api";
 import { AccountMenu, teams } from "./components/AccountMenu";
 import { AppsMenu, type Apps } from "./components/AppsMenu";
 import { Cited } from "./components/Cited";
+import { Notice } from "./components/Icon";
 import { Report } from "./components/Report";
 import { SettingsLink, SettingsPage, type Membership } from "./components/Settings";
 import { PlanDock, useGenerativeUI, useTellFinished } from "./generative";
@@ -63,8 +64,8 @@ export function Header({ nav, children, user, details, signOut }: {
   nav?: ReactNode; children?: ReactNode; user?: string; details?: string[]; signOut?: () => Promise<void>;
 }) {
   return (
-    <header className="site">
-      <a className="brand" href="/"><img src="/favicon.svg" alt="" />iceberg<span>/ machine learning</span></a>
+    <header className="header site">
+      <a className="brand" href="/"><img src="/favicon.svg" alt="" />iceberg<span>Machine Learning</span></a>
       {nav}
       <div className="header-actions">
         {children}
@@ -92,7 +93,7 @@ export function App() {
     return (
       <>
         <Header />
-        <main className="initial"><p className="eyebrow">{error ?? "[ LOADING ]"}</p></main>
+        <main className="initial">{error ? <Notice error>{error}</Notice> : <p className="loading">Loading…</p>}</main>
       </>
     );
   }
@@ -119,22 +120,22 @@ function SignIn() {
       <Header />
       <main id="login-screen">
         <section className="login">
-          <div className="eyebrow">YOUR DATA. A MODEL YOU UNDERSTAND.</div>
-          <h1>Machine Learning<span className="dot-accent">.</span></h1>
-          <p>Tell the agent what you want to know in advance. It looks at your table, proposes a plan, trains and
+          <p className="eyebrow">Your data, and a model you understand</p>
+          <h1>Machine Learning</h1>
+          <p className="lead">Tell the agent what you want to know in advance. It looks at your table, proposes a plan, trains and
             evaluates a model, and explains every step.</p>
-          <button type="button" className="wide" onClick={signIn}>Sign in with Keycloak <span aria-hidden="true">↗</span></button>
+          <button type="button" className="button primary wide" onClick={signIn}>Sign in with Keycloak <span aria-hidden="true">↗</span></button>
           <p className="hint">Use your linked Keycloak account.</p>
         </section>
         <aside className="intro">
-          <div className="eyebrow">FROM QUESTION TO PREDICTIONS</div>
+          <p className="eyebrow">From question to predictions</p>
           <h2>Every claim points to what the data shows.</h2>
           <p>The extension's own code profiles, trains and judges the model. The agent explains, and cites the findings
             it rests on.</p>
           <ol>
-            <li><span>[ 01 ]</span>Pick a table and answer five questions</li>
-            <li><span>[ 02 ]</span>Read the briefing and approve the plan</li>
-            <li><span>[ 03 ]</span>Read the report, then score a table</li>
+            <li>Pick a table and answer five questions</li>
+            <li>Read the briefing and approve the plan</li>
+            <li>Read the report, then score a table</li>
           </ol>
         </aside>
       </main>
@@ -168,7 +169,7 @@ function Workspace({ user }: { user: string }) {
       {page === "settings" && (
         <main id="settings-screen">
           {me ? <SettingsPage memberships={me.memberships} focusTeam={query.get("team")} section={parts[1] ?? null} />
-            : <p className="eyebrow">[ LOADING ]</p>}
+            : <p className="loading">Loading your teams…</p>}
         </main>
       )}
       {page === "models" && (
@@ -215,9 +216,9 @@ function Chat({ user, hidden }: { user: string; hidden: boolean }) {
       {!started && (
         <section className="workspace-heading">
           <div>
-            <div className="eyebrow">MACHINE LEARNING</div>
-            <h1>Build a model<span className="dot-accent">.</span></h1>
-            <p>Pick a table and say what you want to know in advance. The agent interviews you, looks at the data,
+            <p className="eyebrow">Machine Learning</p>
+            <h1>Build a model</h1>
+            <p className="lead">Pick a table and say what you want to know in advance. The agent interviews you, looks at the data,
               proposes a plan you approve, and explains the model it trains.</p>
           </div>
         </section>
@@ -225,12 +226,12 @@ function Chat({ user, hidden }: { user: string; hidden: boolean }) {
       <div className="workbench">
         {/* The conversation's plan, its Approve button and its training stay in this column while the agent writes. */}
         <aside className="catalog" aria-label="Plans">
-          <button type="button" className="quiet new-conversation" onClick={clear} disabled={!started}>New conversation</button>
+          <button type="button" className="button quiet new-conversation" onClick={clear} disabled={!started}>New conversation</button>
           <PlanDock key={`dock-${thread}`} onFinished={tellFinished} />
           <Work />
         </aside>
         <section className="chat" aria-label="Chat">
-          {failure && <p className="notice-error" role="alert">{failure}</p>}
+          {failure && <Notice error>{failure}</Notice>}
           <CopilotChat key={`chat-${thread}`} threadId={thread} agentId="teacher"
             onError={(event) => {
               // The prop's type also admits a div's onError; the chat only calls it with a run's error.
@@ -260,14 +261,18 @@ function Work() {
   }, [load]);
   return (
     <details className="work-fold" open={open} onToggle={(e) => setOpen(e.currentTarget.open)}>
-      <summary className="eyebrow work-title">YOUR PLANS{plans ? ` (${plans.length})` : ""}</summary>
-      {!plans ? <p className="hint">[ LOADING ]</p> : plans.length === 0 ? <p className="hint">No plans yet.</p> : (
+      <summary className="work-title">Your plans{plans ? ` (${plans.length})` : ""}</summary>
+      {!plans ? <p className="loading">Loading your plans…</p> : plans.length === 0 ? <p className="hint">No plans yet.</p> : (
         <ul className="plain work">
           {plans.map((plan) => (
             <li key={plan.id}>
               <strong>{plan.name}</strong>
-              <small>{plan.environment} · version {plan.version}</small>
-              {plan.latestModel && <a href={`#/models/${plan.latestModel.id}`}>{VERDICTS[plan.latestModel.verdict]}</a>}
+              <small>{environmentName(plan.environment)} · version {plan.version}</small>
+              {plan.latestModel && (
+                <a className={`verdict verdict-${plan.latestModel.verdict}`} href={`#/models/${plan.latestModel.id}`}>
+                  {VERDICTS[plan.latestModel.verdict]}
+                </a>
+              )}
             </li>
           ))}
         </ul>
@@ -284,18 +289,22 @@ function ModelList() {
   }, []);
   return (
     <>
-      <section className="workspace-heading"><div><div className="eyebrow">MACHINE LEARNING</div>
-        <h1>Models<span className="dot-accent">.</span></h1></div></section>
-      {error && <p className="notice-error" role="alert">{error}</p>}
-      {models && (models.length === 0 ? <p className="hint">No models yet. Start in the chat.</p> : (
+      <section className="workspace-heading"><div><p className="eyebrow">Machine Learning</p>
+        <h1>Models{models ? <> <span className="count">{models.length}</span></> : null}</h1></div></section>
+      {error && <Notice error>{error}</Notice>}
+      {!models && !error && <p className="loading">Loading the models…</p>}
+      {models && (models.length === 0 ? (
+        <div className="empty-state"><h3>No models yet</h3><p>Start in the chat: pick a table and say what you want to predict.</p>
+          <a className="button" href="#/">Open the chat</a></div>
+      ) : (
         <div className="table-scroll" role="region" aria-label="Models" tabIndex={0}>
           <table>
-            <thead><tr><th>Model</th><th>Environment</th><th>Predicts</th><th>Verdict</th><th className="num">Test</th><th className="num">Skill</th></tr></thead>
+            <thead><tr><th>Model</th><th>Environment</th><th>Predicts</th><th>Verdict</th><th className="number">Test</th><th className="number">Skill</th></tr></thead>
             <tbody>{models.map((m) => (
               <tr key={m.id}>
-                <td><a href={`#/models/${m.id}`}>{m.name}</a></td><td>{m.environment}</td><td><code>{m.target}</code></td>
-                <td className={`verdict-${m.verdict}`}>{VERDICTS[m.verdict]}</td>
-                <td className="num">{m.metric} {figure(m.testScore)}</td><td className="num">{figure(m.skill, 2)}</td>
+                <td><a href={`#/models/${m.id}`}>{m.name}</a></td><td>{environmentName(m.environment)}</td><td><code>{m.target}</code></td>
+                <td><span className={`verdict verdict-${m.verdict}`}>{VERDICTS[m.verdict]}</span></td>
+                <td className="number">{metricName(m.metric)} {figure(m.testScore)}</td><td className="number">{figure(m.skill, 2)}</td>
               </tr>))}
             </tbody>
           </table>

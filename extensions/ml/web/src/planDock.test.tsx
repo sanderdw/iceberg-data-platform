@@ -83,17 +83,18 @@ describe("the plan dock", () => {
     const { findByRole, container } = render(<PlanDockView plan={PLAN} version={2} onFinished={finished} />);
     fireEvent.click(await findByRole("button", { name: "Approve and train" }));
     const status = () => container.querySelector(".run-status")?.textContent ?? "";
-    await waitFor(() => expect(status()).toMatch(/TRAIN · RUNNING/));
+    await waitFor(() => expect(status()).toMatch(/Training run · Running/));
     // Only the step is a live region; the time, which changes every second, is not.
     expect(container.querySelector(".run-status")?.getAttribute("role")).toBeNull();
     expect(container.querySelector(".run-words")?.getAttribute("role")).toBe("status");
     // A bar and one line with the step it is in; every step opens on request.
-    expect(container.querySelectorAll(".run-bar .seg-done")).toHaveLength(3);
+    expect(container.querySelectorAll(".progress-segments > .done")).toHaveLength(3);
+    expect(container.querySelectorAll(".progress-segments > .current")).toHaveLength(1);
     expect(container.querySelector(".run-words")?.textContent).toMatch(/gradient boosting settings \(step 4 of 6\)/);
     expect(container.querySelector(".dock-stages")).toBeNull();
     fireEvent.click(await findByRole("button", { name: "Steps" }));
     expect(container.querySelector(".stage-active")?.textContent).toContain("gradient boosting");
-    await waitFor(() => expect(status()).toMatch(/TRAIN · SUCCESS/), { timeout: 4000 });
+    await waitFor(() => expect(status()).toMatch(/Training run · Done/), { timeout: 4000 });
     expect((await findByRole("link", { name: "Open the report" })).getAttribute("href")).toBe(`#/models/${MODEL}`);
     await new Promise((r) => setTimeout(r, 50));
     expect(finished).toHaveBeenCalledTimes(1);

@@ -39,7 +39,7 @@ export function AccountMenu({ name, details = [], guide, signOut }: {
     document.addEventListener("keydown", escape);
     return () => { document.removeEventListener("click", outside); document.removeEventListener("keydown", escape); };
   }, [open]);
-  const themeLabel = theme === "dark" ? "Light / ○" : "Dark / ●";
+  const themeLabel = theme === "dark" ? "Light theme" : "Dark theme";
   const themeAria = `Switch to ${theme === "dark" ? "light" : "dark"} mode`;
   if (!name) {
     return (

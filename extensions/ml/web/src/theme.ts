@@ -1,18 +1,12 @@
-// Light and dark as equals, like the platform portals; Chart.js in the Nothing style: monochrome
-// series told apart by brightness, hatching and dash pattern, Space Mono ticks, hairline grid, no animation.
+// Light and dark as equals, like the platform portals, and the chart palette of the Iceberg Data Platform Design
+// System (docs/develop/design-system.md, Charts). Every colour is read from the tokens of design-system.css, so the
+// stylesheet stays the one source of truth and a chart follows the theme switch: six categorical series in a fixed
+// order, then grey for Other; a sequential blue; a diverging orange and blue; grid, axis and tick colours.
 import type { ChartOptions } from "chart.js";
 import { useEffect, useState } from "react";
 
 export type Theme = "dark" | "light";
 const KEY = "iceberg-theme";
-
-const INKS = {
-  dark: { display: "#ffffff", primary: "#e8e8e8", secondary: "#999999", disabled: "#666666", border: "#222222",
-          borderVisible: "#333333", surface: "#111111", series: ["#e8e8e8", "#999999", "#666666"] },
-  light: { display: "#000000", primary: "#1a1a1a", secondary: "#666666", disabled: "#999999", border: "#e8e8e8",
-           borderVisible: "#cccccc", surface: "#ffffff", series: ["#1a1a1a", "#555555", "#888888"] },
-};
-const DASHES: number[][] = [[], [6, 4], [2, 3], [10, 3, 2, 3], [1, 2], [8, 8]];
 
 export function currentTheme(): Theme {
   return document.documentElement.dataset.theme === "light" ? "light" : "dark";
@@ -42,71 +36,98 @@ export function useTheme(): [Theme, () => void] {
   return [theme, () => applyTheme(theme === "dark" ? "light" : "dark")];
 }
 
-export function ink(theme: Theme) {
-  return INKS[theme];
+export type Ink = {
+  mode: Theme;
+  surface: string; surfaceRaised: string; border: string;
+  display: string; primary: string; secondary: string;
+  // Six categorical colours in their fixed order, and Other.
+  series: string[]; other: string;
+  sequential: string[]; diverging: { low: string; mid: string; high: string };
+  grid: string; axis: string;
+  // Only for a judged value, such as a gauge or a passed/failed bar; never a series colour.
+  success: string; warning: string; fail: string;
+  body: string; mono: string;
+};
+
+// Only reached when the stylesheet is not loaded (unit tests): a neutral grey, never a value of its own.
+const MISSING = "#888888";
+
+// The palette as the page's tokens give it now.
+export function ink(): Ink {
+  const style = typeof getComputedStyle === "function" ? getComputedStyle(document.documentElement) : undefined;
+  const token = (name: string, fallback = MISSING) => style?.getPropertyValue(`--${name}`).trim() || fallback;
+  return {
+    mode: currentTheme(),
+    surface: token("surface"), surfaceRaised: token("surface-raised"), border: token("border"),
+    display: token("text-display"), primary: token("text-primary"), secondary: token("text-secondary"),
+    series: [1, 2, 3, 4, 5, 6].map((n) => token(`series-${n}`)), other: token("series-other"),
+    sequential: [1, 2, 3, 4, 5, 6, 7, 8].map((n) => token(`sequential-${n}`)),
+    diverging: { low: token("diverging-low"), mid: token("diverging-mid"), high: token("diverging-high") },
+    grid: token("grid"), axis: token("axis"),
+    success: token("success"), warning: token("warning"), fail: token("fail"),
+    body: token("body", "'Space Grotesk', system-ui, sans-serif"), mono: token("mono", "'Space Mono', ui-monospace, monospace"),
+  };
 }
 
-// Six series at most: three greys, each at least 3:1 against the card in its theme, then the same greys hatched.
-// Lines differ by dash pattern as well.
-export function series(index: number, theme: Theme) {
-  const colors = INKS[theme].series;
-  const at = index % (colors.length * 2);
-  return { color: colors[at % colors.length], dash: DASHES[index % DASHES.length], hatched: at >= colors.length };
+// The colour of the series at `index`, in the fixed order: blue, orange, magenta, green, violet, teal, then grey
+// for everything after the sixth, grouped as Other. One series is blue.
+export function series(index: number, palette: Ink = ink()): string {
+  return index < palette.series.length ? palette.series[index] : palette.other;
 }
 
-// Diagonal stripes in a series' grey, for a hatched bar; the plain grey where a canvas is not available (tests).
-export function hatch(color: string): CanvasPattern | string {
-  if (typeof OffscreenCanvas === "undefined") return color;
-  const tile = new OffscreenCanvas(8, 8);
-  const context = tile.getContext("2d");
-  if (!context) return color;
-  context.strokeStyle = color;
-  context.lineWidth = 2;
-  context.beginPath();
-  for (const shift of [-8, 0, 8]) {
-    context.moveTo(shift, 8);
-    context.lineTo(shift + 8, 0);
-  }
-  context.stroke();
-  return context.createPattern(tile, "repeat") ?? color;
+// A colour at a given opacity, such as a range band: the series colour at 15%.
+export function band(color: string, opacity = 0.15): string {
+  const hex = color.replace("#", "");
+  const full = hex.length === 3 ? [...hex].map((c) => c + c).join("") : hex;
+  if (!/^[0-9a-f]{6}$/i.test(full)) return `color-mix(in srgb, ${color} ${Math.round(opacity * 100)}%, transparent)`;
+  const [r, g, b] = [0, 2, 4].map((at) => parseInt(full.slice(at, at + 2), 16));
+  return `rgba(${r}, ${g}, ${b}, ${opacity})`;
 }
 
-export const MONO = "'Space Mono', ui-monospace, monospace";
+// Points only on hover, or when there are fewer than a dozen values.
+export function pointRadius(values: number): number {
+  return values < 12 ? 3 : 0;
+}
 
-export function baseOptions(yLabel: string, theme: Theme): ChartOptions {
-  const c = INKS[theme];
-  const ticks = { color: c.secondary, font: { family: MONO, size: 10 }, maxRotation: 0, autoSkipPadding: 12 };
+// Bars with 4px top corners, at most 48px wide, as in Conversational BI.
+export const BAR = { borderRadius: { topLeft: 4, topRight: 4, bottomLeft: 0, bottomRight: 0 }, borderSkipped: false,
+  barPercentage: 0.92, categoryPercentage: 0.8, maxBarThickness: 48 } as const;
+
+// Chart.js on the tokens: grid lines in --grid, axis lines and ticks in --axis, tick labels in --text-secondary at
+// 12px, Space Grotesk, lines 2px, no animation. The legend is the card's own (.chart-legend), so Chart.js draws none.
+export function baseOptions(palette: Ink = ink(), { x, y }: { x?: string; y?: string } = {}): ChartOptions {
+  const font = { family: palette.body, size: 12 };
+  const ticks = { color: palette.secondary, font, maxRotation: 0, autoSkipPadding: 12 };
+  const title = (text?: string) => ({ display: Boolean(text), text: text ?? "", color: palette.secondary, font });
   return {
     responsive: true,
     maintainAspectRatio: false,
     animation: false,
     interaction: { mode: "index", intersect: false },
     layout: { padding: { top: 8, right: 8 } },
+    elements: {
+      line: { borderWidth: 2, tension: 0 },
+      point: { radius: 0, hoverRadius: 4, hitRadius: 6 },
+      bar: { borderRadius: 4 },
+    },
     scales: {
-      x: { ticks, grid: { display: false }, border: { color: c.borderVisible } },
-      y: {
-        ticks,
-        grid: { color: c.border },
-        border: { display: false },
-        title: { display: !!yLabel, text: yLabel.toUpperCase(), color: c.disabled, font: { family: MONO, size: 10 } },
-      },
+      x: { ticks, grid: { display: false }, border: { color: palette.axis }, title: title(x) },
+      y: { ticks, grid: { color: palette.grid, tickColor: palette.axis }, border: { display: false }, title: title(y) },
     },
     plugins: {
-      legend: {
-        display: false,
-        labels: { color: c.secondary, font: { family: MONO, size: 10 }, boxWidth: 10, boxHeight: 10 },
-      },
+      legend: { display: false },
       tooltip: {
-        backgroundColor: c.surface,
-        borderColor: c.borderVisible,
+        backgroundColor: palette.surface,
+        borderColor: palette.border,
         borderWidth: 1,
-        cornerRadius: 4,
-        titleColor: c.display,
-        bodyColor: c.primary,
-        titleFont: { family: MONO, size: 11 },
-        bodyFont: { family: MONO, size: 11 },
+        cornerRadius: 8,
+        titleColor: palette.display,
+        bodyColor: palette.primary,
+        titleFont: { ...font, weight: 500 },
+        bodyFont: font,
         padding: 10,
         boxPadding: 4,
+        usePointStyle: true,
       },
     },
   };

@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { api, figure, share, type Profile } from "../api";
 import { remember } from "../registry";
 import { FindingCard } from "./Findings";
+import { Notice } from "./Icon";
 
 // show_profile: the table as machine learning sees it. Loads the profile by run id; the numbers come from the API.
 const ROLES: Record<string, string> = {
@@ -31,14 +32,16 @@ export function useProfile(run?: string) {
 
 export function ProfileCard({ run }: { run?: string }) {
   const { profile, error } = useProfile(run);
-  if (error) return <section className="gen-card problem"><p>{error}</p></section>;
+  if (error) return <section className="gen-card problem"><Notice error>{error}</Notice></section>;
+  if (profile && !profile.table && profile.run.error) return <section className="gen-card problem"><Notice error>{profile.run.error}</Notice></section>;
   if (!profile || !profile.table) {
-    return <section className="gen-card"><p className="eyebrow">[ PROFILING {profile?.run.status ?? ""} ]</p></section>;
+    const waiting = profile?.run.status === "queued";
+    return <section className="gen-card"><p className="loading">{waiting ? "Waiting to profile the table…" : "Profiling the table…"}</p></section>;
   }
   const high = profile.findings.filter((f) => f.severity === "high");
   return (
     <section className="gen-card profile" aria-label="Profile">
-      <div className="eyebrow">YOUR DATA AS MACHINE LEARNING SEES IT</div>
+      <h3 className="gen-title">Your data as machine learning sees it</h3>
       <div className="facts">
         <span><strong>{figure(profile.table.rows)}</strong> rows</span>
         <span><strong>{profile.table.columns}</strong> columns</span>
@@ -55,14 +58,14 @@ export function ProfileCard({ run }: { run?: string }) {
         <summary>Every column ({profile.columns.length})</summary>
         <div className="table-scroll">
           <table>
-            <thead><tr><th>Column</th><th>Kind</th><th>Role</th><th className="num">Missing</th>
-              <th className="num">Distinct</th><th className="num">Relation</th></tr></thead>
+            <thead><tr><th>Column</th><th>Kind</th><th>Role</th><th className="number">Missing</th>
+              <th className="number">Distinct</th><th className="number">Relation</th></tr></thead>
             <tbody>
               {profile.columns.map((c) => (
                 <tr key={c.name}>
                   <td><code>{c.name}</code></td><td>{c.kind}</td><td>{ROLES[c.role] ?? c.role}</td>
-                  <td className="num">{share(c.missing)}</td><td className="num">{figure(c.distinct)}</td>
-                  <td className="num">{c.relation ? `${c.relation.measure} ${figure(c.relation.value)}` : "—"}</td>
+                  <td className="number">{share(c.missing)}</td><td className="number">{figure(c.distinct)}</td>
+                  <td className="number">{c.relation ? `${c.relation.measure} ${figure(c.relation.value)}` : "—"}</td>
                 </tr>
               ))}
             </tbody>

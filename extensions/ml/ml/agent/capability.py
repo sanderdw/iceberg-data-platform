@@ -178,7 +178,7 @@ OPEN_GEN_UI_GUIDE = """Visual inspection with generateSandboxedUi + Chart.js (fo
 - ALWAYS load real computed data inside the sandbox via Websandbox.connection.remote:
   1. `const data = await Websandbox.connection.remote.getModelReport({ modelId: "model-..." })`
      Returns: `{ id, name, problem, target, candidate, verdict, metric, testScore, baselineScore, skill,
-     threshold, chartJsUrl, theme: { mode, colors }, report }`.
+     threshold, chartJsUrl, theme: { mode, fonts, colors }, report }`.
      Inside `data.report`:
      - `report.inspection`:
        * regression: `{ kind: "regression", xLabel, isTime, yLabel, totalPoints, bandLabel,
@@ -192,7 +192,7 @@ OPEN_GEN_UI_GUIDE = """Visual inspection with generateSandboxedUi + Chart.js (fo
      - `report.calibration?.bins`: `[{ from, to, predicted, observed, rows }]`
      - `report.candidates`: `[{ candidate, label, cv: { mean, std }, test, skill }]`
   2. `const data = await Websandbox.connection.remote.getScoreRun({ runId: "run-..." })`
-     Returns: `{ id, status, model, output, summary, chartJsUrl, theme: { mode, colors }, inspection }`.
+     Returns: `{ id, status, model, output, summary, chartJsUrl, theme: { mode, fonts, colors }, inspection }`.
      Inside `data.inspection`: `{ kind, xLabel, isTime, yLabel, totalPoints, hasActual, hasBand, bandLabel,
      series: [{ x, predicted, actual?, low?, high?, probability?, topDriver? }],
      topDrivers: [{ column, count, share }], predictionHistogram?, probabilityHistogram?, classCounts?, stats? }`.
@@ -209,28 +209,42 @@ OPEN_GEN_UI_GUIDE = """Visual inspection with generateSandboxedUi + Chart.js (fo
     });
   }
   ```
-- Styling (Nothing design system, dark + light aware):
-  * Set `html, body { margin: 0; padding: 0; font-family: system-ui, -apple-system, sans-serif; }` in CSS.
+- Styling (Iceberg Data Platform Design System, dark + light aware):
+  * Set `html, body { margin: 0; padding: 0; font-family: <data.theme.fonts.body>; }` in CSS; the mono font
+    (`data.theme.fonts.mono`) only for column names and code.
   * On init, set `document.documentElement.style.colorScheme = data.theme.mode`,
     `document.documentElement.style.background = data.theme.colors.bg`, and
     `document.body.style.background = data.theme.colors.bg`, and style the root card with
-    `data.theme.colors` (`bg`, `surface`, `border`, `textDisplay`, `textPrimary`, `textSecondary`,
-    `grid`, `actual`, `predicted`, `band`, `baseline`), `border-radius: 8px; border: 1px solid ...; padding: 20px;`
+    `data.theme.colors` (`bg`, `border`, `textDisplay`, `textPrimary`, `textSecondary`):
+    `border-radius: 16px; border: 1px solid <border>; padding: 16px;`, no shadows, no coloured borders or left bars,
     so dark mode has zero white corner slivers.
+  * Use no colour that is not in `data.theme.colors`. Series take `colors.series` in its fixed order: the first
+    series `colors.series[0]` (blue), the second `colors.series[1]` (orange), and so on, whatever the data. At most
+    six series, the rest grouped as "Other" in `colors.other`; a scatter plot at most three. One series is always
+    `colors.series[0]`: never colour the bars of one series by category.
+  * A range band is its series colour at 15% opacity. A reference line (perfect match, perfect calibration) is
+    `colors.axis`, dashed. `colors.success`, `colors.warning` and `colors.fail` only for a judged value, such as a
+    gauge or a passed/failed bar, never as a series colour. `colors.sequential` is a blue ramp for a heatmap,
+    `colors.diverging` (`low`, `mid`, `high`) is for a change or a residual.
+  * Every chart has a title in sentence case, its unit and source below it in `textSecondary`, a legend in HTML
+    when it has two series or more (none for one), and a "Show the data" button that shows a table with the same
+    numbers. Sentence case everywhere: no capitals, no text in brackets.
+  * Chart.js: grid `colors.grid`, axis lines `colors.axis`, tick labels `textSecondary` at 12px, lines 2px, points
+    only on hover or for fewer than a dozen values, bars with 4px top corners, `animation: false`, and
+    `plugins.legend.display: false`.
   * Give the chart wrapper a fixed height in CSS (`.chart-wrap { position: relative; height: 320px; width: 100%; }`)
     and pass `initialHeight: 460` (or matching card height) so the iframe never clips.
-- Chart.js recipe for regression (`series` with `low`, `high`, `predicted`, `actual`):
+- Chart.js recipe for regression (`series` with `low`, `high`, `predicted`, `actual`), with `c = data.theme.colors`:
   * Dataset 0: `{ label: "", data: series.map(p => p.low), borderWidth: 0, pointRadius: 0, fill: false }`
   * Dataset 1: `{ label: inspection.bandLabel || "10%-90% band", data: series.map(p => p.high),
-    borderWidth: 0, pointRadius: 0, fill: "-1", backgroundColor: c.band }`
+    borderWidth: 0, pointRadius: 0, fill: "-1", backgroundColor: <c.series[0] at 15% opacity> }`
   * Dataset 2: `{ label: (data.candidate || "Model") + " predicted", data: series.map(p => p.predicted),
-    borderColor: c.predicted, borderWidth: 2, pointRadius: 0, tension: 0.15 }`
+    borderColor: c.series[0], borderWidth: 2, pointRadius: 0, tension: 0.15 }`
   * Dataset 3 (when `actual` exists): `{ label: "Realized", data: series.map(p => p.actual),
-    borderColor: c.actual, borderWidth: 1.6, pointRadius: 0, tension: 0.1 }`
-  * Filter empty legend labels with `legend: { labels: { filter: item => Boolean(item.text) } }`
-    and use `{ responsive: true, maintainAspectRatio: false }`.
-  * Include interactive tab buttons (e.g. "Forecast vs actuals", "Residuals", "Feature importance")
-    that destroy the old Chart instance before creating the new one.
+    borderColor: c.series[1], borderWidth: 2, pointRadius: 0, tension: 0.15 }`
+  * Use `{ responsive: true, maintainAspectRatio: false }`.
+  * Include view tabs as pill buttons in sentence case (e.g. "Forecast and actuals", "Residuals",
+    "Feature importance") that destroy the old Chart instance before creating the new one.
 - Initialize directly in the first `jsExpressions` item (e.g. `init()`);
   never wait for DOMContentLoaded or window.onload."""
 

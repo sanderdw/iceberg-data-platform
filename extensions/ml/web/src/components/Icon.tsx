@@ -1,16 +1,32 @@
-// The platform portals' line icons (user_portal/public/app.js), 24px grid, 1.5 stroke.
+import type { ReactNode } from "react";
+
+// Line icons on a 24px grid with a 1.5 stroke, as in the platform portals.
 const PATHS = {
-  "semantic-model": (
+  alert: (
     <>
-      <circle cx="6" cy="6" r="2.5" />
-      <circle cx="18" cy="6" r="2.5" />
-      <circle cx="12" cy="18" r="2.5" />
-      <path d="M8.5 6h7M7 8.2l4 7.6M17 8.2l-4 7.6" />
+      <circle cx="12" cy="12" r="9" />
+      <path d="M12 7.5v5.5M12 16.5v.01" />
     </>
   ),
-  refresh: <path d="M20 11a8 8 0 0 0-14.9-3M4 5v4h4M4 13a8 8 0 0 0 14.9 3M20 19v-4h-4" />,
+  info: (
+    <>
+      <circle cx="12" cy="12" r="9" />
+      <path d="M12 11v5.5M12 7.5v.01" />
+    </>
+  ),
 };
 
 export function Icon({ kind }: { kind: keyof typeof PATHS }) {
-  return <svg viewBox="0 0 24 24" aria-hidden="true">{PATHS[kind]}</svg>;
+  return <svg className="icon" viewBox="0 0 24 24" aria-hidden="true">{PATHS[kind]}</svg>;
+}
+
+// A note (grey, with an icon) or an error (a red tint, with a red icon): never a coloured bar or border. An error is
+// an alert, so a screen reader reads it when it appears.
+export function Notice({ error = false, children }: { error?: boolean; children: ReactNode }) {
+  return (
+    <p className={error ? "notice error" : "notice"} role={error ? "alert" : undefined}>
+      <Icon kind={error ? "alert" : "info"} />
+      <span>{children}</span>
+    </p>
+  );
 }

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { figure, glossary, share, type Finding } from "../api";
+import { figure, glossary, metricName, share, type Finding } from "../api";
 import { useFinding, useFindings } from "../registry";
 
 // Human-readable titles for every finding code so evidence cards read like a briefing, not a log dump.
@@ -141,13 +141,13 @@ export function findingSummaryValue(finding: Finding): string | undefined {
     case "RELATIONS": {
       const cols = ev.columns as Record<string, number> | undefined;
       const top = cols ? Object.values(cols)[0] : undefined;
-      const m = typeof ev.measure === "string" ? ev.measure.toUpperCase() : "";
+      const m = metricName(ev.measure);
       return top !== undefined ? `${figure(top, 2)} ${m}`.trim() : undefined;
     }
     case "LEAKAGE_SUSPECT":
     case "STRONG_PREDICTOR": {
       const v = num(ev.value);
-      const m = typeof ev.measure === "string" ? ev.measure.toUpperCase() : "";
+      const m = metricName(ev.measure);
       return v !== undefined ? `${figure(v, 3)} ${m}`.trim() : undefined;
     }
     case "BEATS_BASELINE":
@@ -166,7 +166,7 @@ export function findingSummaryValue(finding: Finding): string | undefined {
     case "MODEL_CHOSEN":
       return typeof ev.chosen === "string" ? ev.chosen : undefined;
     case "METRIC_CHOSEN":
-      return typeof ev.metric === "string" ? ev.metric.toUpperCase() : undefined;
+      return typeof ev.metric === "string" ? metricName(ev.metric) : undefined;
     case "THRESHOLD_SUGGESTED": {
       const th = num(ev.threshold);
       return th !== undefined ? figure(th, 2) : undefined;
@@ -200,6 +200,10 @@ export function useMeaning(code?: string) {
   }, [code]);
   return meaning;
 }
+
+// The status colour of a finding's dot and words: what needs a look is amber and good news green; the rest is grey,
+// as there is no info colour. Never red: a finding is not an error.
+const DOT: Record<ReturnType<typeof dotTone>, string> = { bad: "warning", warn: "", ok: "success", info: "" };
 
 function dotTone(finding: Finding): "ok" | "warn" | "bad" | "info" {
   if (finding.severity === "high") return "bad";
@@ -278,12 +282,12 @@ function FindingVisual({ finding, plain = true }: { finding: Finding; plain?: bo
         <div className="fv-stack">
           <div className="fv-split-bar" aria-hidden="true">
             {entries.map(([name, info], idx) => (
-              <div key={name} className={`fv-seg-${idx % 4}`} style={{ width: `${Math.max(2, info.share * 100)}%` }} />
+              <div key={name} className={`fv-seg-${Math.min(idx, 6)}`} style={{ width: `${Math.max(2, info.share * 100)}%` }} />
             ))}
           </div>
           <div className="fv-legend">
             {entries.map(([name, info], idx) => (
-              <span key={name}><i className={`sw-${idx % 4}`} /><code>{name}</code> · {share(info.share)} ({figure(info.rows, 0)})</span>
+              <span key={name}><i className={`sw-${Math.min(idx, 6)}`} /><code>{name}</code> · {share(info.share)} ({figure(info.rows, 0)})</span>
             ))}
           </div>
         </div>
@@ -309,9 +313,9 @@ function FindingVisual({ finding, plain = true }: { finding: Finding; plain?: bo
           <div className="fv-row">
             <span>Min <strong>{figure(lo, 2)}</strong></span>
             <span>
-              {mean !== undefined && <>Mean <strong>{figure(mean, 2)}</strong></>}
+              {mean !== undefined && <><i className="fv-key sw-0" aria-hidden="true" />Mean <strong>{figure(mean, 2)}</strong></>}
               {mean !== undefined && med !== undefined && " · "}
-              {med !== undefined && <>Med <strong>{figure(med, 2)}</strong></>}
+              {med !== undefined && <><i className="fv-key sw-1" aria-hidden="true" />Median <strong>{figure(med, 2)}</strong></>}
             </span>
             <span>Max <strong>{figure(hi, 2)}</strong></span>
           </div>
@@ -322,7 +326,7 @@ function FindingVisual({ finding, plain = true }: { finding: Finding; plain?: bo
 
   if (finding.code === "RELATIONS") {
     const cols = ev.columns as Record<string, number> | undefined;
-    const measure = typeof ev.measure === "string" ? ev.measure.toUpperCase() : "SCORE";
+    const measure = metricName(ev.measure, "score");
     if (cols && Object.keys(cols).length > 0) {
       const rows = Object.entries(cols).slice(0, 6);
       const maxVal = Math.max(1, ...rows.map(([, v]) => v));
@@ -343,10 +347,10 @@ function FindingVisual({ finding, plain = true }: { finding: Finding; plain?: bo
 
   if (finding.code === "LEAKAGE_SUSPECT" || finding.code === "STRONG_PREDICTOR" || finding.code === "ONE_FEATURE_DOMINATES") {
     const val = num(ev.value ?? ev.share);
-    const measure = typeof ev.measure === "string" ? ev.measure.toUpperCase() : "SHARE";
+    const measure = metricName(ev.measure, "share");
     if (val !== undefined) {
       // An AUC starts at 0.5 for guessing; R² and a share at 0.
-      const auc = measure === "AUC";
+      const auc = measure === "AUC" || measure === "ROC AUC";
       const from = auc ? 0.5 : 0;
       const pct = Math.max(2, Math.min(100, ((val - from) / (1 - from)) * 100));
       const danger = finding.code === "LEAKAGE_SUSPECT";
@@ -356,7 +360,7 @@ function FindingVisual({ finding, plain = true }: { finding: Finding; plain?: bo
         <div className="fv-stack">
           <div className="fv-row">
             <span>{what} ({measure})</span>
-            <strong className={danger ? "tone-bad" : "tone-warn"}>{figure(val, 3)}</strong>
+            <strong className={danger ? "value-fail" : "value-warning"}>{figure(val, 3)}</strong>
           </div>
           <div className="fv-gauge-track" aria-hidden="true">
             <div className={`fv-gauge-fill ${danger ? "fill-bad" : "fill-warn"}`} style={{ width: `${pct}%` }} />
@@ -371,7 +375,7 @@ function FindingVisual({ finding, plain = true }: { finding: Finding; plain?: bo
 
   if (["BEATS_BASELINE", "WEAK_MODEL", "NOT_BETTER_THAN_BASELINE", "TOO_GOOD_TO_BE_TRUE", "TEST_RESULTS"].includes(finding.code)) {
     const testVal = num(ev.test), baseVal = num(ev.baseline), skillVal = num(ev.skill);
-    const metric = typeof ev.metric === "string" ? ev.metric.toUpperCase() : "TEST";
+    const metric = metricName(ev.metric, "score");
     const skillPct = skillVal !== undefined ? Math.max(0, Math.min(100, Math.round(skillVal * 100))) : 0;
     const tone = finding.code === "TOO_GOOD_TO_BE_TRUE" ? "fill-bad"
       : finding.code === "BEATS_BASELINE" || finding.code === "TEST_RESULTS" ? "fill-ok" : "fill-warn";
@@ -395,7 +399,7 @@ function FindingVisual({ finding, plain = true }: { finding: Finding; plain?: bo
   if (finding.code === "MODEL_CHOSEN") {
     const cv = ev.cv as Record<string, { mean?: number | null; std?: number | null }> | undefined;
     const chosen = typeof ev.chosen === "string" ? ev.chosen : "";
-    const metric = typeof ev.metric === "string" ? ev.metric.toUpperCase() : "CV";
+    const metric = metricName(ev.metric, "score");
     if (cv) {
       const items = Object.entries(cv).filter(([, v]) => num(v?.mean) !== undefined);
       const maxVal = Math.max(1e-9, ...items.map(([, v]) => Math.abs(num(v?.mean) ?? 0)));
@@ -407,7 +411,7 @@ function FindingVisual({ finding, plain = true }: { finding: Finding; plain?: bo
             const active = name === chosen;
             return (
               <div className={`fv-bar-row${active ? " active" : ""}`} key={name}>
-                <code>{name}{active ? " ★" : ""}</code>
+                <span className="fv-bar-name"><code>{name}</code>{active ? " · chosen" : ""}</span>
                 <div className="fv-bar-bg">
                   <div className={`fv-bar-fg${active ? " fill-ok" : ""}`} style={{ width: `${Math.max(6, Math.min(100, (Math.abs(mean) / maxVal) * 100))}%` }} />
                 </div>
@@ -415,14 +419,14 @@ function FindingVisual({ finding, plain = true }: { finding: Finding; plain?: bo
               </div>
             );
           })}
-          <span className="eyebrow">Cross-validated {metric} · simplest within 1 SD chosen</span>
+          <span className="eyebrow">Cross-validated {metric}: the simplest model within one standard deviation of the best is chosen</span>
         </div>
       );
     }
   }
 
   if (finding.code === "METRIC_CHOSEN") {
-    const metric = typeof ev.metric === "string" ? ev.metric.toUpperCase() : "—";
+    const metric = metricName(ev.metric, "—");
     const higher = ev.higherIsBetter === true;
     const reason = typeof ev.reason === "string" ? ev.reason : "";
     return (
@@ -453,7 +457,7 @@ function FindingVisual({ finding, plain = true }: { finding: Finding; plain?: bo
   return (
     <dl className="evidence">
       {lines.map(([label, value]) => (
-        <div key={label}><dt>{label}</dt><dd className="mono">{value}</dd></div>
+        <div key={label}><dt>{label}</dt><dd className="tabular">{value}</dd></div>
       ))}
     </dl>
   );
@@ -509,7 +513,7 @@ export function FindingCard({ finding, compact = false }: { finding: Finding; co
     <article className={`finding finding-card tone-${tone}${compact ? " compact" : ""}`} data-finding={finding.id}>
       <header className="fc-top">
         <span className="eyebrow">{findingTitle(finding)}{finding.column ? ` · ${finding.column}` : ""}</span>
-        <span className={`chip tone-pill-${tone}`}><span className={`fv-dot dot-${tone}`} aria-hidden="true" />{ATTENTION[tone]}</span>
+        <span className={`chip ${DOT[tone]}`.trim()}><span className={`status-dot ${DOT[tone]}`.trim()} aria-hidden="true" />{ATTENTION[tone]}</span>
       </header>
       {(figureValue || headline) && (
         <div className="fc-lead">
@@ -528,7 +532,7 @@ export function FindingCard({ finding, compact = false }: { finding: Finding; co
         <details className="fc-numbers">
           <summary>Show the numbers</summary>
           <dl className="evidence">
-            {lines.map(([label, value]) => <div key={label}><dt>{label}</dt><dd className="mono">{value}</dd></div>)}
+            {lines.map(([label, value]) => <div key={label}><dt>{label}</dt><dd className="tabular">{value}</dd></div>)}
           </dl>
         </details>
       )}
@@ -560,7 +564,7 @@ export function EvidenceGroup({ ids }: { ids: string[] }) {
   return (
     <div className="cite-group">
       <div className="based-on">
-        <span className="eyebrow">BASED ON</span>
+        <span className="eyebrow">Based on</span>
         {ids.map((id, idx) => {
           const f = loaded[idx];
           const val = f ? findingSummaryValue(f) : undefined;
@@ -576,7 +580,7 @@ export function EvidenceGroup({ ids }: { ids: string[] }) {
               title={f ? `${findingTitle(f)}${f.column ? " · " + f.column : ""}` : undefined}
               data-finding={id}
             >
-              <span className={`fv-dot dot-${tone}`} aria-hidden="true" />
+              <span className={`status-dot ${DOT[tone]}`.trim()} aria-hidden="true" />
               <span>{f ? findingTitle(f) : "Finding"}</span>
               {f?.column && !val && <span className="chip-meta">{f.column}</span>}
               {val && <span className="chip-meta">{val}</span>}
@@ -640,7 +644,7 @@ export function EvidenceGroup({ ids }: { ids: string[] }) {
                   {resolved.map((f) => (
                     <section key={f.id} className={`bento-tile severity-${f.severity}`} data-finding={f.id}>
                       <div className="bento-tile-head">
-                        <span className={`fv-dot dot-${dotTone(f)}`} aria-hidden="true" />
+                        <span className={`status-dot ${DOT[dotTone(f)]}`.trim()} aria-hidden="true" />
                         <strong>{findingTitle(f)}</strong>
                         {f.column && <code>{f.column}</code>}
                       </div>
@@ -670,7 +674,7 @@ export function FindingChip({ id }: { id: string }) {
     <span className="cite">
       <button type="button" className="chip cite-chip" aria-expanded={open} onClick={() => setOpen(!open)}
         data-finding={id}>
-        {finding && <span className={`fv-dot dot-${dotTone(finding)}`} aria-hidden="true" />}
+        {finding && <span className={`status-dot ${DOT[dotTone(finding)]}`.trim()} aria-hidden="true" />}
         {finding ? findingLabel(finding) : "Finding"}
         {val && <span className="chip-meta">{val}</span>}
       </button>
@@ -682,5 +686,5 @@ export function FindingChip({ id }: { id: string }) {
 
 export function FindingById({ id }: { id: string }) {
   const finding = useFinding(id);
-  return finding ? <FindingCard finding={finding} /> : <p className="hint" data-finding={id}>[ LOADING THE FINDING ]</p>;
+  return finding ? <FindingCard finding={finding} /> : <p className="loading" data-finding={id}>Loading the finding…</p>;
 }

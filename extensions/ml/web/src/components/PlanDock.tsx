@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api, type Plan, type Run } from "../api";
+import { api, environmentName, metricName, RUN_STATES, runTone, type Plan, type Run } from "../api";
+import { Notice } from "./Icon";
 
 // The plan the conversation is about, in the column left of the chat, so the chat keeps its full height and width
 // and the button never moves while the agent writes. The person approves here, and then follows the training run:
@@ -102,7 +103,10 @@ export function useRunMonitor(id: string | undefined, onFinished?: (run: Run) =>
   return { run, lines, now };
 }
 
-const STATE_WORD: Record<StageState["state"], string> = { done: "Done", active: "Running", failed: "Stopped", pending: "—" };
+const STATE_WORD: Record<StageState["state"], string> = { done: "Done", active: "Running", failed: "Stopped", pending: "Not yet" };
+// One segment per step: done, the current one, or still to come. A failed run turns the bar red, a finished one green.
+const SEGMENT: Record<StageState["state"], string> = { done: "done", active: "current", failed: "done", pending: "" };
+const BAR: Partial<Record<Run["status"], string>> = { success: "success", failed: "fail", error: "fail" };
 
 // The run in a few lines: its status and time, a bar of its steps and the step it is in. The steps and the log
 // open on request.
@@ -120,15 +124,16 @@ export function RunMonitor({ run, lines, now, writer, onCancel }: {
   return (
     <div className={`run-monitor status-${run.status}`}>
       {/* The time changes every second, so only the words below are a live region: they change with the step. */}
-      <p className="eyebrow run-status">
-        TRAIN · <span className="run-state">{run.status.toUpperCase()}</span>
+      <p className="run-status">
+        <span className={`status-dot ${runTone(run.status)}`} aria-hidden="true" />
+        <span>Training run · <span className="run-state">{RUN_STATES[run.status]}</span></span>
         <span className="run-time">{elapsed(run.startedAt ?? run.createdAt, active ? null : run.finishedAt, now)}</span>
       </p>
-      <div className="run-bar" aria-hidden="true">
-        {steps.map((s) => <i key={s.key} className={`seg-${s.state}`} />)}
+      <div className={`progress-segments ${BAR[run.status] ?? ""}`.trim()} aria-hidden="true">
+        {steps.map((s) => <span key={s.key} className={SEGMENT[s.state] || undefined} />)}
       </div>
       <p className="run-words" role="status">{words}</p>
-      {run.error && <p className="notice-error" role="alert">{run.error}</p>}
+      {run.error && <Notice error>{run.error}</Notice>}
       {open === "steps" && (
         <ol className="dock-stages">
           {steps.map((s) => (
@@ -142,18 +147,18 @@ export function RunMonitor({ run, lines, now, writer, onCancel }: {
       {open === "log" && <pre className="run-log">{lines.map(logText).join("\n")}</pre>}
       <div className="run-actions">
         {run.status !== "queued" && (
-          <button type="button" className="ghost" aria-expanded={open === "steps"} onClick={() => toggle("steps")}>
+          <button type="button" className="button ghost small" aria-expanded={open === "steps"} onClick={() => toggle("steps")}>
             {open === "steps" ? "Hide the steps" : "Steps"}
           </button>
         )}
         {lines.length > 0 && (
-          <button type="button" className="ghost" aria-expanded={open === "log"} onClick={() => toggle("log")}>
+          <button type="button" className="button ghost small" aria-expanded={open === "log"} onClick={() => toggle("log")}>
             {open === "log" ? "Hide the log" : "Log"}
           </button>
         )}
-        {active && writer && onCancel && <button type="button" className="ghost" onClick={onCancel}>Cancel training</button>}
+        {active && writer && onCancel && <button type="button" className="button ghost small" onClick={onCancel}>Cancel training</button>}
       </div>
-      {run.status === "success" && run.model && <a className="button" href={`#/models/${run.model}`}>Open the report</a>}
+      {run.status === "success" && run.model && <a className="button primary" href={`#/models/${run.model}`}>Open the report</a>}
     </div>
   );
 }
@@ -186,7 +191,7 @@ export function PlanDockView({ plan: id, version, onFinished }: {
   const following = started ?? (last && last.kind === "train" && ACTIVE.includes(last.status) ? last.id : undefined);
   const { run, lines, now } = useRunMonitor(following, finished);
   if (!valid) return null;
-  if (!plan) return error ? <section className="plan-dock" aria-label="Plan"><p className="notice-error">{error}</p></section> : null;
+  if (!plan) return error ? <section className="plan-dock" aria-label="Plan"><Notice error>{error}</Notice></section> : null;
   const current = version ?? plan.version;
   const d = plan.document;
   const writer = WRITERS.includes(plan.role ?? "");
@@ -215,21 +220,21 @@ export function PlanDockView({ plan: id, version, onFinished }: {
   const again = showRun && run && !ACTIVE.includes(run.status);
   return (
     <section className="plan-dock" aria-label="Plan and training">
-      <p className="eyebrow">THIS CONVERSATION</p>
       <div className="dock-title">
+        <span className="eyebrow">This conversation's plan</span>
         <strong>{plan.name}</strong>
-        <span className="eyebrow">PLAN · VERSION {current} · {plan.environment}</span>
+        <span className="hint">Version {current} · {environmentName(plan.environment)}</span>
       </div>
       <p className="dock-summary">
         Predicts <code>{d.target}</code> from {d.features.include.length} column{d.features.include.length === 1 ? "" : "s"}
-        {d.metric ? <>, judged by {d.metric}</> : null}.
+        {d.metric ? <>, judged by {metricName(d.metric)}</> : null}.
       </p>
       {canApprove && (!showRun || (again && run!.status !== "success")) && (
-        <button type="button" className="approve" disabled={busy} onClick={approve}>{again ? "Approve and train again" : "Approve and train"}</button>
+        <button type="button" className="button primary approve" disabled={busy} onClick={approve}>{again ? "Approve and train again" : "Approve and train"}</button>
       )}
       {!writer && !showRun && <p className="hint">A writer of the team approves the plan.</p>}
       {showRun && run && <RunMonitor run={run} lines={lines} now={now} writer={writer} onCancel={cancel} />}
-      {error && <p className="notice-error" role="alert">{error}</p>}
+      {error && <Notice error>{error}</Notice>}
     </section>
   );
 }

@@ -21,9 +21,12 @@ learning. Needs the platform 1.0.0 or later (Bridge contract `>=1.0,<2`).
   using a locally served Chart.js bundle. Every chart says which view it shows to a screen reader and lists its
   numbers under **Show the data**. A cut-off that cannot be saved says why. On a phone, Your plans starts folded
   above the chat.
-- **Monochrome.** Findings and evidence tiles have no coloured bars and the charts no blue or red series: series
-  differ by brightness, dash and hatching, each at least 3:1 against the card in both themes, and colour stays on
-  the values. A red bar marks only an error. A light page opens light, without a flash of dark.
+- **The Iceberg Data Platform Design System.** The app follows the platform's design system
+  (docs/develop/design-system.md). Charts use its six series colours in a fixed order (blue first, then orange)
+  in both themes, with straight lines and bars at most 48px wide; a red bar marks only an error. The model's big
+  number is in Doto, with a full stop that cannot be read as a comma. The threshold slider is a grey track,
+  blue up to the cut-off. The finding cards under **Every finding** sit apart. A light page opens light,
+  without a flash of dark.
 - **Profiles.** Findings computed by code, each with an id, a severity and its evidence: leakage, strong
   predictors, identifiers, free text, mostly empty and constant columns, rare targets, duplicates, repeated
   entities, time columns, columns known only afterwards, few rows, sampling, and an unusable target. A drafted

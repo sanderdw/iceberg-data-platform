@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
-import { api, figure, glossary, share, VERDICT_FINDINGS, VERDICTS, type Finding, type Glossary, type Plan, type Report as ModelReport,
+import { api, environmentName, figure, glossary, metricName, share, VERDICT_FINDINGS, VERDICTS, type Finding, type Glossary, type Plan, type Report as ModelReport,
   type Run } from "../api";
 import { ModelInspectionChart } from "./Charts";
 import { codeTitle, FindingCard, findingTitle } from "./Findings";
+import { Notice } from "./Icon";
 import { RunLine, useRun } from "./PlanCard";
 import { Comparison, Threshold, useModel } from "./Teaching";
 
@@ -12,8 +13,8 @@ export function Report({ id }: { id: string }) {
   const { model, error, reload } = useModel(id);
   const [terms, setTerms] = useState<Glossary>();
   useEffect(() => { glossary().then(setTerms, () => undefined); }, []);
-  if (error) return <p className="notice-error" role="alert">{error}</p>;
-  if (!model) return <p className="eyebrow">[ LOADING ]</p>;
+  if (error) return <Notice error>{error}</Notice>;
+  if (!model) return <p className="loading">Loading the model report…</p>;
   const { report } = model;
   const data = report.data;
   const verdictFinding = model.findings.find((f) => f.code === VERDICT_FINDINGS[model.verdict]);
@@ -28,15 +29,15 @@ export function Report({ id }: { id: string }) {
     <article className="report">
       <section className="workspace-heading">
         <div>
-          <div className="eyebrow">MODEL REPORT · {model.environment.toUpperCase()}</div>
-          <h1>{model.name}<span className="dot-accent">.</span></h1>
+          <p className="eyebrow">Model report · {environmentName(model.environment)}</p>
+          <h1>{model.name}</h1>
           <p className={`verdict verdict-${model.verdict}`}>{VERDICTS[model.verdict] ?? model.verdict}</p>
         </div>
         <div className="workspace-context">
-          <div className="fact"><span className="eyebrow">Predicts</span><strong>{data.target}</strong></div>
-          <div className="fact"><span className="eyebrow">{report.metric.name} on the test part</span>
-            <strong>{figure(report.test.value)}</strong>
+          <div className="fact hero"><span className="eyebrow">{metricName(report.metric.name)} on the test part</span>
+            <strong className="hero-number">{figure(report.test.value)}</strong>
             {sure && <span className="hint">likely {figure(sure.low)} to {figure(sure.high)}</span>}</div>
+          <div className="fact"><span className="eyebrow">Predicts</span><strong><code>{data.target}</code></strong></div>
           <div className="fact"><span className="eyebrow">Always guessing</span><strong>{figure(report.test.baseline)}</strong></div>
           {report.currentPractice && (
             <div className="fact"><span className="eyebrow">What you do today · {practiceMeasure(report.currentPractice)}</span>
@@ -51,12 +52,17 @@ export function Report({ id }: { id: string }) {
         <p className="hint">The model is compared with always guessing only. To see whether it beats what you do today,
           name the column that holds today's answer in the plan.</p>
       )}
-      {model.comparison && (
-        <p className={model.comparison.clearDifference ? "notice" : "hint"}>
+      {model.comparison && (model.comparison.clearDifference ? (
+        <Notice>
           In {model.comparison.environment} the same plan reached skill {figure(model.comparison.skill, 2)}; here
-          {" "}{figure(model.skill, 2)}{model.comparison.clearDifference ? ": a clear difference. Check what differs in the data." : "."}
+          {" "}{figure(model.skill, 2)}: a clear difference. Check what differs in the data.
+        </Notice>
+      ) : (
+        <p className="hint">
+          In {model.comparison.environment} the same plan reached skill {figure(model.comparison.skill, 2)}; here
+          {" "}{figure(model.skill, 2)}.
         </p>
-      )}
+      ))}
 
       <h2>1. Your data as machine learning sees it</h2>
       <p>{figure(data.rowsUsed)} rows with a target{data.sampled ? `, a random sample of ${figure(data.rows)}` : ""}
@@ -72,9 +78,14 @@ export function Report({ id }: { id: string }) {
       <h2>2. Why this model</h2>
       <Comparison model={model.id} />
       <h3>What it relies on</h3>
-      <table><tbody>{report.importance.slice(0, 10).map((i) => (
-        <tr key={i.column}><td><code>{i.column}</code></td><td className="num">{share(i.share)}</td>
-          <td className="bar"><span style={{ width: `${Math.round(i.share * 100)}%` }} /></td></tr>))}</tbody></table>
+      <div className="table-scroll">
+        <table aria-label="What the model relies on">
+          <thead><tr><th>Column</th><th className="number">Share</th><th><span className="visually-hidden">Share as a bar</span></th></tr></thead>
+          <tbody>{report.importance.slice(0, 10).map((i) => (
+            <tr key={i.column}><td><code>{i.column}</code></td><td className="number">{share(i.share)}</td>
+              <td className="bar"><span style={{ width: `${Math.round(i.share * 100)}%` }} /></td></tr>))}</tbody>
+        </table>
+      </div>
       <p className="hint">This shows what the model uses to predict, not what causes the outcome.</p>
 
       <h2>3. How to read the results</h2>
@@ -91,7 +102,7 @@ export function Report({ id }: { id: string }) {
           {" "}{figure(report.candidates.find((c) => c.candidate === "baseline")?.test.mae)} for always guessing the average.</p>
       )}
       {sure && report.test.sure && (
-        <p className="hint">How sure: the {report.metric.name} of {figure(report.test.value)} comes from {figure(report.test.rows)} test
+        <p className="hint">How sure: the {metricName(report.metric.name)} of {figure(report.test.value)} comes from {figure(report.test.rows)} test
           rows. Other rows of the same kind would give another score, between {figure(sure.low)} and {figure(sure.high)}
           {" "}about {Math.round(report.test.sure.level * 100)} times in 100. A difference smaller than that range can be chance.</p>
       )}
@@ -143,10 +154,13 @@ function ScoreForm({ modelId, verdict, database, onDone }: { modelId: string; ve
   };
   return (
     <form className="gen-card score" onSubmit={(e) => { e.preventDefault(); void score(); }}>
-      <div className="eyebrow">SCORE A TABLE · PREDICTIONS GO TO {database}.ml_predictions</div>
-      <label>Namespace <input value={namespace} onChange={(e) => setNamespace(e.target.value)} placeholder="marts" required /></label>
-      <label>Table <input value={table} onChange={(e) => setTable(e.target.value)} placeholder="customers" required /></label>
-      <label>Predictions table <input value={output} onChange={(e) => setOutput(e.target.value)} required /></label>
+      <div>
+        <h3 className="gen-title">Score a table</h3>
+        <p className="hint">The predictions go to <code>{database}.ml_predictions</code>.</p>
+      </div>
+      <label className="field">Namespace <input value={namespace} onChange={(e) => setNamespace(e.target.value)} placeholder="marts" required /></label>
+      <label className="field">Table <input value={table} onChange={(e) => setTable(e.target.value)} placeholder="customers" required /></label>
+      <label className="field">Predictions table <input value={output} onChange={(e) => setOutput(e.target.value)} required /></label>
       {!usable && (
         <label className="accept">
           <input type="checkbox" checked={accept} onChange={(e) => setAccept(e.target.checked)} />
@@ -154,9 +168,9 @@ function ScoreForm({ modelId, verdict, database, onDone }: { modelId: string; ve
           is marked with a warning.
         </label>
       )}
-      <button type="submit" disabled={!usable && !accept}>{usable ? "Score" : "Use anyway"}</button>
+      <button type="submit" className={usable ? "button primary" : "button"} disabled={!usable && !accept}>{usable ? "Score" : "Use anyway"}</button>
       <RunLine run={run} />
-      {error && <p className="notice-error" role="alert">{error}</p>}
+      {error && <Notice error>{error}</Notice>}
     </form>
   );
 }
@@ -180,12 +194,12 @@ function Promote({ planId, environment }: { planId: string; environment: string 
   };
   return (
     <section className="gen-card promote">
-      <div className="eyebrow">PROMOTE TO {next.toUpperCase()}</div>
-      <p>The plan moves; the model does not. {next[0].toUpperCase() + next.slice(1)} trains the same plan on its own data,
+      <h3 className="gen-title">Promote to {environmentName(next)}</h3>
+      <p>The plan moves; the model does not. {environmentName(next)} trains the same plan on its own data,
         in the team's database of the same name there.</p>
-      {result ? <p role="status">Training started in {next}. Its model shows under <a href="#/models">Models</a> when it is done.</p> :
-        <button type="button" className="quiet" onClick={promote}>Promote to {next}</button>}
-      {error && <p className="notice-error" role="alert">{error}</p>}
+      {result ? <p role="status">Training started in {environmentName(next)}. Its model shows under <a href="#/models">Models</a> when it is done.</p> :
+        <button type="button" className="button" onClick={promote}>Promote to {environmentName(next)}</button>}
+      {error && <Notice error>{error}</Notice>}
     </section>
   );
 }
