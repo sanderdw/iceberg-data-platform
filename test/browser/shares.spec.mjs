@@ -23,7 +23,7 @@ test('portal admin reviews and revokes data shares', async ({ page, context }) =
   });
   await page.goto('/');
   await page.getByRole('button', { name: 'Data shares', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'Data shares.', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Data shares', exact: true })).toBeVisible();
   const row = page.locator('#share-table tbody tr');
   await expect(row).toContainText(recipient);
   await expect(row.locator('img')).toHaveCount(0);
@@ -32,7 +32,7 @@ test('portal admin reviews and revokes data shares', async ({ page, context }) =
   await expect(row).toContainText('1 May 2031');
   await expect(page.getByRole('button', { name: /^Create/ })).toHaveCount(0);
   await page.getByPlaceholder('Search shares…').fill('nothing');
-  await expect(page.locator('#share-table')).toContainText('No results found');
+  await expect(page.locator('#share-table')).toContainText('No data shares match your search');
   await page.getByPlaceholder('Search shares…').fill('partner');
   await page.getByRole('button', { name: 'Revoke', exact: true }).click();
   await expect(page.locator('dialog, .modal').first()).toContainText('stops working immediately');

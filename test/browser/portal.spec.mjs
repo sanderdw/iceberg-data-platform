@@ -15,7 +15,7 @@ test('central teams, memberships, move and deletion through FastAPI', async ({ p
     await page.getByLabel('Admin password').fill(process.env.PORTAL_PASSWORD);
     await page.getByRole('button', { name: 'Open administration' }).click();
     // The portal opens on Teams, where setting up starts.
-    await expect(page.getByRole('heading', { name: 'Teams.' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Teams', exact: true })).toBeVisible();
     for (const name of [first, second]) {
       await page.getByRole('button', { name: 'Create team', exact: true }).click();
       await page.getByLabel('Team name').fill(name);

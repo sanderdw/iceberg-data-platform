@@ -47,7 +47,7 @@ test('portal admin explores namespaces, tables and views; database credentials a
     await page.goto('/');
     await page.getByRole('button', { name: 'Catalog', exact: true }).click();
     await expect(page.getByRole('heading', { name: 'Catalog', exact: true })).toBeVisible();
-    await expect(page.getByText('Portal administrator · read only')).toBeVisible();
+    await expect(page.getByText('Browsing here changes nothing')).toBeVisible();
     await page.getByRole('textbox', { name: 'Search databases' }).fill(name);
     await expect(page.locator('#explorer-tree > details:visible')).toHaveCount(1);
     // A failed branch stays retryable, without presenting a partial listing as complete.
