@@ -149,7 +149,6 @@ section.chat .notice, .result-card + .notice { max-width: 880px; }
 .result-actions { display: flex; align-items: center; gap: 16px; flex: none; margin: -10px 0; }
 .query-title { font: 500 var(--small)/1.4 var(--body); color: var(--text-display); }
 .chart-box { position: relative; height: 300px; }
-.legend-swatch { flex: none; width: 10px; height: 10px; border-radius: 3px; }
 .provenance { display: flex; flex-wrap: wrap; gap: 4px 16px; font: 400 var(--tiny)/1.5 var(--body); color: var(--text-secondary); }
 .facts { display: grid; gap: 4px; margin: 0; }
 .facts div { display: flex; gap: 12px; font-size: var(--small); }

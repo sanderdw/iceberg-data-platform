@@ -1,7 +1,7 @@
 /* Iceberg Data Platform Design System, v1.
    Nothing's calm with Home Assistant's clarity: black, white and type carry the screen, blue marks what you can do,
    and colour in a chart is data. Every portal and extension copies this file unchanged and loads it before its own
-   stylesheet, which keeps only what is specific to that app. Change it here, then in every copy (test_design_system.py
+   stylesheet, which keeps only what is specific to that app. Change it here, then in every copy (test/test_bridge.py
    checks they match). docs/develop/design-system.md explains each rule. */
 
 @font-face { font-family: 'Space Grotesk'; src: url('/fonts/space-grotesk.ttf') format('truetype'); font-weight: 300 700; font-display: swap; }
@@ -229,5 +229,10 @@ dialog h2 { font: 500 1.25rem/1.25 var(--body); color: var(--text-display); }
 .chart-subtitle { font: 400 var(--tiny)/1.4 var(--body); color: var(--text-secondary); }
 .chart-legend { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: var(--tiny); color: var(--text-secondary); }
 .chart-legend > span { display: inline-flex; align-items: center; gap: 6px; }
+/* A legend swatch shows the mark: a square for a bar, a short line for a line, a dot for a point, a dash for a reference. */
+.chart-legend .swatch { display: inline-block; flex: none; width: 12px; height: 12px; border-radius: 3px; }
+.chart-legend .swatch.line { height: 3px; border-radius: 2px; }
+.chart-legend .swatch.point { width: 8px; height: 8px; border-radius: 50%; }
+.chart-legend .swatch.reference { height: 0; border-top: 2px dashed; background: none; border-radius: 0; }
 
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; animation: none !important; scroll-behavior: auto !important; } }

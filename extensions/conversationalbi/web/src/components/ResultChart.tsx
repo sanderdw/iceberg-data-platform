@@ -185,7 +185,7 @@ function LoadedChart(props: ChartProps) {
       {built.legend && (
         <div className="chart-legend">
           {built.legend.map((entry) => (
-            <span key={entry.label}><i className="legend-swatch" style={{ background: entry.color }} />{entry.label}</span>
+            <span key={entry.label}><i className={`swatch${props.kind === "bar" ? "" : " line"}`} style={{ background: entry.color }} aria-hidden="true" />{entry.label}</span>
           ))}
         </div>
       )}

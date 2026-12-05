@@ -143,10 +143,6 @@ button.bento-tab[aria-pressed='true'] { background: var(--surface-raised); color
 .chart-head .segmented { flex-wrap: wrap; }
 .chart-box { position: relative; height: 320px; }
 .chart-foot { display: flex; justify-content: flex-end; }
-.chart-legend .swatch { display: inline-block; flex: none; width: 12px; height: 12px; border-radius: 3px; }
-.chart-legend .swatch.line { height: 3px; border-radius: 2px; }
-.chart-legend .swatch.point { width: 8px; height: 8px; border-radius: 50%; }
-.chart-legend .swatch.reference { height: 0; border-top: 2px dashed; background: none; border-radius: 0; }
 .chart-panel .table-scroll { max-height: 360px; overflow: auto; }
 .chart-panel th { position: sticky; top: 0; background: var(--surface); }
 

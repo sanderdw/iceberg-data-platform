@@ -89,9 +89,15 @@ Home Assistant's pills, at least 44px high, in four strengths:
 
 Labels are plain verbs in sentence case. A dialog's buttons sit bottom right: a plain *Cancel*, then the action. `.icon-button` is a 44px round button with only an icon and an `aria-label`.
 
+### Page heading
+
+Each page starts with a `.page-heading`: the title in Doto, a `.lead` paragraph in grey below it, and the page's one tonal button on the right. The chat screens and a team's workspace build their own heading (`.workspace-heading`) around the same title, `.page-title`. An eyebrow above the title (`.eyebrow`), where one helps, is a short phrase in grey sentence case, such as "Team semantic model".
+
 ### Header
 
-The brand on the left, the app's pages as pills (`.nav-item`), and on the right *Settings*, *Apps* and the account menu. The current page is ink: `--surface-raised` behind `--text-display`, never blue and never in brackets. The account menu, the Apps menu and the Settings page come from [`contracts/bridge/v1/`](https://github.com/sanderdw/iceberg-data-platform/tree/main/contracts/bridge/v1).
+The brand on the left, the app's pages as pills (`.nav-item`), and on the right *Settings*, *Apps* and the account menu. The current page is ink: `--surface-raised` behind `--text-display`, never blue and never in brackets. Views within one page, such as a chart's views or the sections of Settings, are a segmented control (`.segmented`): pills in one outlined group, the selected one ink.
+
+The account menu, the Apps menu and the Settings page come from [`contracts/bridge/v1/`](https://github.com/sanderdw/iceberg-data-platform/tree/main/contracts/bridge/v1).
 
 ### Cards and tiles
 
@@ -100,7 +106,8 @@ The brand on the left, the app's pages as pills (`.nav-item`), and on the right 
 
 ### Chips, badges and status
 
-- **A chip** (`.chip`) is a small pill with a neutral border. A status colours only its words (`.chip.failed`, `.chip.running`, `.chip.done`).
+- **A chip** (`.chip`) is a small pill with a neutral border. A status colours only its words (`.chip.failed`, `.chip.running`, `.chip.done`). `.chip.metric` is filled instead of outlined, for what a query measures; `.chip.quiet` has grey words, for a filter.
+- **A count** (`.count`) is grey and adds its own parentheses: `Databases <span class="count">3</span>` reads "Databases (3)".
 - **A status dot** (`.status-dot`, 8px) carries the colour of a state next to words that name it.
 - **A tag** (`.tag`) is a grey label in Space Mono for an identifier, such as a table type.
 
@@ -116,6 +123,7 @@ The brand on the left, the app's pages as pills (`.nav-item`), and on the right 
 - Help text below in `--text-secondary`; an error below in `--fail` (`.field-error`), and `aria-invalid` on the field. See [Form validation](form-validation.md).
 - Search and filters use an outlined pill (`.search-field`).
 - A setting that is on or off is a switch (`.switch`, a `button` with `role="switch"` and `aria-checked`), not a checkbox.
+- A value on a scale, such as Machine Learning's cut-off, is a slider drawn by the app, not the browser: a 4px `--border-visible` track, `--action` up to the value and a round `--action` thumb, like a switch that is on. The browser's own track is near white in dark.
 
 ### Tables
 
@@ -133,7 +141,7 @@ Sentence-case headings in `--text-secondary`, hairline rows, numbers aligned rig
 
 ## Charts
 
-A chart is a card (`.chart-card`) with a title, its unit and source in grey, a legend from two series, and **Show the data**: a table with the same numbers. Every chart also has a label that names what it shows.
+A chart is a card (`.chart-card`) with a title (`.chart-title`), its unit and source in grey (`.chart-subtitle`, such as "MW · grid_capacity"), a legend from two series (`.chart-legend`), and **Show the data**: a table with the same numbers. Every chart also has a label that names what it shows. A note under the chart says only what holds for the view on screen, such as how many rows a sample shows.
 
 ### Categorical
 
@@ -166,6 +174,7 @@ The tokens are `--series-1` to `--series-6` and `--series-other`.
 - Grid lines `--grid`, axis lines and ticks `--axis`, tick labels `--text-secondary` at 12px.
 - Lines 2px and straight from point to point: a smoothed line invents values between them. Points only on hover or for fewer than a dozen values. Bars at most 48px wide, with 4px top corners and a 2px gap between bars of a group.
 - A range band is the series colour at 15% opacity.
+- A legend swatch shows the mark: a square for a bar, a short line for a line or area, a dot for a point, a dash for a reference line such as *Perfect match* (`.swatch`, `.swatch.line`, `.swatch.point`, `.swatch.reference`).
 - Chart.js takes its colours from the tokens through `theme.ts` in Conversational BI and Machine Learning, and charts the agents generate get the same palette through their instructions.
 
 ## Writing
@@ -174,6 +183,7 @@ The tokens are `--series-1` to `--series-6` and `--series-other`.
 - **Plain words**, from the person's side: "You can't change this team, you are a member" rather than "403 FORBIDDEN".
 - **No capitals for emphasis, no text in brackets**, no eyebrows in a monospaced font. An eyebrow, where one helps, is a short phrase in grey sentence case.
 - **Counts in parentheses**: "Databases (3)".
+- **Identifiers as written.** A model, table or column name keeps its own case, even at the start of a line: `grid_capacity`, never "Grid_capacity". Sentence case is for our words, not for names.
 - **Loading in words with an ellipsis**: "Loading…".
 - **Name the environment in a confirmation**: "Turn on dbt in Production?".
 
@@ -192,6 +202,7 @@ Conversational BI and Machine Learning share one layout:
 - **New conversation** sits at the top of that column. The page heading shows only before the first question.
 - **Your messages are ink**: `--text-display` behind `--surface` text, aligned right. The answer has no bubble; it is text, a chart card or a table on the page.
 - **Suggested questions are chips** under the answer.
+- **The send button is the tonal primary button**, the one action of the chat screen. CopilotKit's own button colours are mapped to the `--action-quiet` tokens.
 - **On a phone** the column stacks above the chat, with its details folded.
 
 ## Where the code lives
