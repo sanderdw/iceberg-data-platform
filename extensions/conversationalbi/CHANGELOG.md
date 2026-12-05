@@ -11,9 +11,17 @@ is kept: update scripts and agent instructions.
 - **The chat keeps its room.** The selected model opens in the column left of the chat, with its guide; the
   guide is no longer a third column, and the model's details no longer fill the page heading once the
   conversation starts. **New conversation** (was **Clear**) is at the top of that column.
-- **Charts and exports.** Up to six series stay apart without colour: three greys, each at least 3:1 against
-  the card in both themes, then the same greys hatched. A CSV keeps negative numbers as numbers (they were
-  exported as text). A table the model cannot read is a grey note, not a red error.
+- **The Iceberg Data Platform Design System.** The chat follows the platform's design system
+  (docs/develop/design-system.md): Space Grotesk and sentence case throughout, pill buttons with blue for what you
+  can do, your questions as ink bubbles on the right, the owner's questions as chips, notes in grey and errors in a
+  red tint. Dates read "5 Jan 2026".
+- **Charts and exports.** Charts use the design system's six colours in a fixed order (blue, orange, magenta,
+  green, violet, teal) in both themes, and draw again when you switch the theme. One series is blue; from two
+  series a chart has a legend. More than six series of a metric that adds up are grouped as Other, in grey. Each
+  chart is a card with its unit and source, and **Show the data** opens the table behind it. A CSV keeps negative
+  numbers as numbers (they were exported as text). A table the model cannot read is a grey note, not a red error. A card
+  names its model as written (grid_capacity, not Grid_capacity), a KPI's decimal point no longer reads as a comma,
+  and a query chip reads "By month, per month" without a space before the comma.
 - **Light without a flash.** A page opens in the saved theme; a light page no longer shows dark first. Buttons
   in the chat's cards and the guide's questions are 44px high, for touch.
 - **A reload keeps the conversation.** The chat reconnects to its thread, and the runtime replays every run of

@@ -51,23 +51,23 @@ export function formatValue(value: unknown): string {
 export function formatLabel(value: unknown, grain?: string | null): string {
   if (grain && typeof value === "string" && /^\d{4}-\d{2}-\d{2}/.test(value)) {
     const date = new Date(value.slice(0, 10) + "T00:00:00Z");
-    const month = date.toLocaleString("en", { month: "short", timeZone: "UTC" }).toUpperCase();
+    const month = date.toLocaleString("en", { month: "short", timeZone: "UTC" });
     if (grain === "year") return String(date.getUTCFullYear());
     if (grain === "quarter") return `Q${Math.floor(date.getUTCMonth() / 3) + 1} ${date.getUTCFullYear()}`;
     if (grain === "month") return `${month} ${date.getUTCFullYear()}`;
-    return `${String(date.getUTCDate()).padStart(2, "0")} ${month} ${date.getUTCFullYear()}`;
+    return `${date.getUTCDate()} ${month} ${date.getUTCFullYear()}`;
   }
   return formatValue(value);
 }
 
-// "01 SEP 2026 08:00 UTC": when the metrics' dataset last changed, from the snapshot the query read.
+// "1 Sep 2026 08:00 UTC": when the metrics' dataset last changed, from the snapshot the query read.
 export function formatAsOf(iso?: string | null): string | undefined {
   if (!iso) return undefined;
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return undefined;
   const pad = (n: number) => String(n).padStart(2, "0");
-  const month = date.toLocaleString("en", { month: "short", timeZone: "UTC" }).toUpperCase();
-  return `${pad(date.getUTCDate())} ${month} ${date.getUTCFullYear()} ${pad(date.getUTCHours())}:${pad(date.getUTCMinutes())} UTC`;
+  const month = date.toLocaleString("en", { month: "short", timeZone: "UTC" });
+  return `${date.getUTCDate()} ${month} ${date.getUTCFullYear()} ${pad(date.getUTCHours())}:${pad(date.getUTCMinutes())} UTC`;
 }
 
 export function toCsv(result: Result): string {

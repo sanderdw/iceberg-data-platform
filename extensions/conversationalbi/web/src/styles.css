@@ -1,268 +1,197 @@
-/* The platform portals' design (user_portal/public/style.css): Nothing design system, same tokens,
-   header, headings, lists and buttons; plus the chat and its generative components. */
-@font-face { font-family: 'Space Grotesk'; src: url('/fonts/space-grotesk.ttf') format('truetype'); font-weight: 300 700; font-display: swap; }
-@font-face { font-family: 'Space Mono'; src: url('/fonts/space-mono.ttf') format('truetype'); font-weight: 400; font-display: swap; }
-@font-face { font-family: Doto; src: url('/fonts/doto.ttf') format('truetype'); font-weight: 400 700; font-display: swap; }
+/* Conversational BI's own styles. The tokens, type, header, buttons, chips, notices, tables, loading and chart card
+   come from the Iceberg Data Platform Design System (design-system.css, a copy of contracts/design-system/v1, loaded
+   first; docs/develop/design-system.md). This file keeps what is specific to this app: the sign-in page, the chat
+   layout with its column of models, CopilotKit's chat on the tokens, and the generative cards. */
+/* The line icons (components/Icon.tsx); a button or notice may size them. */
+.icon { flex-shrink: 0; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+:where(.icon) { width: 20px; height: 20px; }
+.mono { font-family: var(--mono); }
+.notice-body { display: grid; gap: 2px; min-width: 0; }
+.notice-body strong { color: var(--text-display); }
+.notice-body p { overflow-wrap: anywhere; }
 
-:root {
-  color-scheme: dark;
-  --black: #000; --surface: #111; --surface-raised: #1a1a1a; --border: #222; --border-visible: #333;
-  --text-disabled: #666; --text-secondary: #999; --text-primary: #e8e8e8; --text-display: #fff;
-  --accent: #d71921; --success: #4a9e5c; --warning: #d4a843; --fail: #ff5c63; --idle: #555;
-  --body: 'Space Grotesk', system-ui, sans-serif; --mono: 'Space Mono', monospace; --display: Doto, var(--mono);
-  --large: 4.5rem; --medium: 1rem; --small: .75rem;
-  font: var(--medium)/1.5 var(--body); font-synthesis: none; background: var(--black); color: var(--text-primary);
-}
-:root[data-theme='light'] {
-  --success: #2a7340; --warning: #7d6000; --fail: #b8141b;
-  color-scheme: light;
-  --black: #f5f5f5; --surface: #fff; --surface-raised: #f0f0f0; --border: #e8e8e8; --border-visible: #ccc;
-  --text-disabled: #999; --text-secondary: #666; --text-primary: #1a1a1a; --text-display: #000; --idle: #bbb;
-}
-* { box-sizing: border-box; }
-body { margin: 0; background: var(--black); }
-[hidden] { display: none !important; }
-h1, h2, h3, p, pre { margin: 0; }
-h2, h3, strong { font-size: var(--medium); font-weight: 500; }
-p { color: var(--text-secondary); line-height: 1.65; }
-a { color: inherit; }
-button, input, select { font: inherit; }
-/* Portal buttons everywhere except CopilotKit's own controls; our cards inside the chat keep them. */
-:is(button:not([data-copilotkit] *), .gen-card button), a.button {
-  display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 12px 24px;
-  border: 1px solid var(--text-display); border-radius: 999px; background: var(--text-display); color: var(--black);
-  font: var(--small)/1.5 var(--mono); font-weight: 400; text-transform: uppercase; letter-spacing: .06em;
-  text-decoration: none; cursor: pointer; transition: color 150ms ease-out, border-color 150ms ease-out, background-color 150ms ease-out;
-}
-:is(button:not([data-copilotkit] *), .gen-card button):hover { background: var(--text-primary); }
-button.quiet { background: transparent; border-color: var(--border-visible); color: var(--text-primary); }
-button.quiet:hover { background: transparent; border-color: var(--text-primary); color: var(--text-display); }
-button.danger { background: transparent; border-color: var(--fail); color: var(--fail); }
-button.danger:hover { background: var(--fail); color: var(--black); }
-button.ghost { background: transparent; border-color: transparent; color: var(--text-secondary); padding-inline: 8px; }
-button.ghost:hover { background: transparent; color: var(--text-display); }
-button:disabled { cursor: not-allowed; opacity: .4; }
-button:focus-visible, a:focus-visible, summary:focus-visible, .table-scroll:focus-visible { outline: 2px solid var(--text-primary); outline-offset: 4px; }
-svg { width: 20px; height: 20px; flex-shrink: 0; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
-.eyebrow, .hint { font: var(--small)/1.6 var(--mono); color: var(--text-secondary); }
-.eyebrow { text-transform: uppercase; letter-spacing: .06em; }
-/* The accent is Doto's period, a small plus of dots, as in the portals; here it stays red. */
-.dot-accent { color: var(--accent); font-family: var(--display); }
-.notice-error, .notice { margin-top: 16px; padding-left: 16px; border-left: 2px solid var(--accent); font: var(--small)/1.7 var(--mono); color: var(--text-primary); }
-/* A note or a limitation is not an interrupt: a grey bar. */
-.notice { border-left-color: var(--text-secondary); }
-
-/* Header */
-header.site { min-height: 60px; padding: 0 32px; display: flex; justify-content: space-between; align-items: center; gap: 24px; border-bottom: 1px solid var(--border); }
-.brand { display: inline-flex; align-items: center; gap: 12px; font-weight: 500; text-decoration: none; color: var(--text-display); }
-.brand img { width: 28px; height: 28px; }
-.brand span { font: var(--small) var(--mono); text-transform: uppercase; letter-spacing: .06em; color: var(--text-secondary); }
-header.site nav { display: flex; align-items: center; gap: 24px; margin-right: auto; margin-left: 24px; }
-header.site .nav-item { background: transparent; border: 0; border-radius: 0; padding: 16px 0; color: var(--text-secondary); white-space: nowrap; }
-header.site .nav-item:hover, header.site .nav-item[aria-current='page'] { color: var(--text-display); background: transparent; }
-header.site .nav-item[aria-current='page']::before { content: '['; }
-header.site .nav-item[aria-current='page']::after { content: ']'; }
-header.site a.nav-item { display: inline-flex; align-items: center; min-height: 44px; font: var(--small)/1.5 var(--mono); text-transform: uppercase; letter-spacing: .06em; text-decoration: none; }
-header.site a.nav-item.extension-link::after { content: ' ↗'; }
-.header-actions { display: flex; align-items: center; gap: 12px; min-width: 0; }
-main.initial { display: grid; place-items: center; min-height: calc(100vh - 96px); }
+/* Header: the design system's, with the page's one pill. */
+.header nav { margin-left: 8px; }
+main.initial { display: grid; place-items: center; min-height: calc(100vh - 96px); padding: 24px; }
+main.initial .loading { width: min(240px, 100%); }
 
 /* Sign in */
-h1 { font: 500 var(--large)/1.1 var(--display); letter-spacing: -.03em; color: var(--text-display); margin: 16px 0; overflow-wrap: anywhere; }
-#login-screen { max-width: 1440px; min-height: calc(100vh - 96px); margin: auto; display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); align-items: center; gap: 96px; padding: 64px 48px 96px; }
-.login > p { max-width: 440px; }
-.login button.wide { width: 100%; max-width: 400px; justify-content: space-between; margin: 40px 0 16px; }
-.intro { align-self: center; padding-left: 48px; }
-.intro h2 { margin: 16px 0; color: var(--text-display); }
-.intro p { max-width: 320px; }
-.intro ol { list-style: none; padding: 0; margin: 48px 0 0; display: grid; gap: 24px; }
-.intro li { display: flex; align-items: baseline; gap: 24px; color: var(--text-primary); }
-.intro li span { font: var(--small) var(--mono); color: var(--text-secondary); }
+#login-screen { max-width: 1280px; min-height: calc(100vh - 96px); margin: auto; display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); align-items: center; gap: 96px; padding: 64px 48px 96px; }
+.login { display: grid; gap: 12px; justify-items: start; }
+.login .page-title { font-size: 3rem; overflow-wrap: anywhere; }
+.login .lead { max-width: 440px; }
+.login .button.wide { width: 100%; max-width: 400px; justify-content: space-between; margin-top: 28px; }
+.intro { display: grid; gap: 12px; padding: 32px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-card); }
+.intro h2 { font: 500 1.5rem/1.3 var(--body); letter-spacing: -.01em; }
+.intro p { color: var(--text-secondary); max-width: 360px; }
+.intro ol { list-style: none; padding: 0; margin: 20px 0 0; display: grid; gap: 16px; }
+.intro li { display: flex; align-items: center; gap: 16px; color: var(--text-primary); }
+.step { display: grid; place-items: center; flex: none; width: 36px; height: 36px; border-radius: 50%; background: var(--surface-raised); color: var(--text-display); font: 500 var(--small)/1 var(--body); }
 
-/* Workspace */
-#workspace-screen { max-width: 1800px; margin: auto; padding: 48px 48px 24px; height: calc(100vh - 96px); min-height: 760px; display: flex; flex-direction: column; }
-.workspace-heading { display: flex; justify-content: space-between; align-items: flex-end; gap: 48px; margin-bottom: 40px; }
-.workspace-heading p { max-width: 560px; }
-.workspace-context { display: flex; flex-wrap: wrap; gap: 24px 48px; }
-.fact { display: grid; gap: 8px; min-width: 120px; }
-.fact strong { font: var(--small)/1.5 var(--mono); color: var(--text-primary); font-weight: 400; }
-/* After the first question: one line under the header, so the conversation starts at the top. */
+/* Workspace: the heading only before the first question, then the column of models left of the chat. */
+#workspace-screen { max-width: 1800px; margin: auto; padding: 32px 32px 16px; height: calc(100vh - 65px); min-height: 640px; display: flex; flex-direction: column; }
 #workspace-screen.started { padding-top: 24px; }
-#settings-screen { max-width: 1600px; margin: 0 auto; padding: 48px; }
-.workspace-heading.compact { align-items: center; gap: 32px; margin-bottom: 24px; padding-bottom: 24px; border-bottom: 1px solid var(--border); }
-.workspace-heading.compact > div:first-child { display: flex; align-items: baseline; flex-wrap: wrap; gap: 8px 24px; min-width: 0; }
-.workspace-heading.compact h1 { font-size: 2rem; margin: 0; }
-.workspace-heading.compact p { display: none; }
-.workspace-heading.compact .workspace-context { gap: 8px 32px; }
-.workspace-heading.compact .fact { display: flex; align-items: baseline; gap: 12px; min-width: 0; }
-.started section.chat { border-top: 0; }
-/* The chat fills what the heading leaves of the viewport; the page scrolls only on small screens. */
-.workbench { flex: 1; min-height: 0; display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: 64px; }
-.catalog { min-width: 0; }
-.panel-heading { display: flex; align-items: center; justify-content: space-between; gap: 24px; padding-bottom: 24px; }
-.panel-heading h2 { color: var(--text-display); }
-#refresh { width: 44px; padding: 0; }
-.database-group { min-width: 0; }
-.database-group + .database-group { margin-top: 28px; padding-top: 24px; border-top: 1px solid var(--border-visible); }
-.database-group-title { margin-bottom: 12px; color: var(--text-secondary); font: var(--small)/1.6 var(--mono); }
-.catalog button.db { width: 100%; justify-content: flex-start; align-items: flex-start; gap: 12px; background: transparent; color: var(--text-secondary);
-  border: 0; border-bottom: 1px solid var(--border); border-radius: 0; padding: 16px 0; text-align: left; text-transform: none; letter-spacing: 0;
-  font: var(--medium)/1.5 var(--body); overflow-wrap: anywhere; }
-.catalog button.db svg { margin-top: 2px; }
-.catalog button.db.selected { color: var(--text-display); border-bottom-color: var(--text-primary); }
-.catalog button.db:hover { color: var(--text-display); }
-.database-label { display: block; min-width: 0; }
-.database-label strong { font-weight: 400; }
-.database-label small, .not-enabled small { display: block; margin-top: 6px; color: var(--text-secondary); font: var(--small)/1.6 var(--mono); }
-.shared-badge { display: block; width: fit-content; margin-top: 8px; padding: 3px 8px; border: 1px solid var(--border-visible); border-radius: 4px;
-  background: var(--surface-raised); color: var(--text-primary); font: var(--small)/1.6 var(--mono); }
-.not-enabled { display: grid; gap: 12px; justify-items: start; padding: 16px 0; border-bottom: 1px solid var(--border); }
-.not-enabled small { margin: 0; }
-.not-enabled button { min-height: 44px; padding: 8px 16px; }
-section.chat { min-width: 0; min-height: 440px; display: flex; flex-direction: column; border-top: 1px solid var(--border); }
-.catalog { overflow-y: auto; }
+#settings-screen { max-width: 1600px; margin: 0 auto; padding: 48px 32px; }
+.workspace-heading { display: grid; gap: 8px; margin-bottom: 32px; }
+.workspace-heading .page-title { overflow-wrap: anywhere; }
+.workbench { flex: 1; min-height: 0; display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 48px; }
+
+/* The column: New conversation, then the models. The selected model opens into a card with its guide: what to ask of
+   it. The column scrolls on its own, so the chat keeps the full height and width. */
+.catalog { min-width: 0; display: flex; flex-direction: column; gap: 16px; overflow-y: auto; padding: 2px 4px 16px 2px; }
+.catalog > #clear { align-self: flex-start; }
+.confirm { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.confirm-question { width: 100%; font: 500 var(--small)/1.5 var(--body); color: var(--text-display); }
+.panel-heading { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding-top: 8px; }
+.panel-heading h2 { font: 500 var(--medium)/1.4 var(--body); }
+.models { display: grid; gap: 24px; }
+.database-group { display: grid; gap: 4px; min-width: 0; }
+.database-group-title { padding: 0 12px 4px; font: 500 var(--tiny)/1.5 var(--body); color: var(--text-secondary); overflow-wrap: anywhere; }
+.catalog button.db { width: 100%; display: flex; align-items: flex-start; gap: 12px; padding: 12px; border-radius: var(--radius-tile); color: var(--text-primary); text-align: left; font: 400 var(--medium)/1.4 var(--body); overflow-wrap: anywhere; transition: background-color 150ms ease-out; }
+.catalog button.db:hover { background: var(--surface); }
+.catalog button.db .icon { margin-top: 1px; color: var(--text-secondary); }
+.catalog button.db.selected { background: var(--surface-raised); color: var(--text-display); }
+.catalog button.db.selected .icon { color: var(--text-display); }
+.database-label { display: grid; gap: 4px; min-width: 0; }
+.database-label strong { font-weight: 500; }
+.database-label small { font: 400 var(--tiny)/1.5 var(--body); color: var(--text-secondary); }
+.database-label .chips { margin-top: 2px; }
+.model-panel { display: grid; gap: 4px; padding: 6px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-card); }
+.model-panel .guide-toggle { justify-self: start; padding-inline: 12px; }
+.not-enabled { display: grid; gap: 8px; justify-items: start; padding: 12px; }
+.not-enabled small { font: 400 var(--small)/1.5 var(--body); color: var(--text-secondary); }
+
+/* The model guide, in the selected model's card. */
+.guide { min-width: 0; padding: 4px 12px 12px; }
+.guide-body { display: grid; gap: 28px; }
+.guide-body section { display: grid; gap: 10px; min-width: 0; }
+.guide-body p { font-size: var(--small); }
+.guide-heading { font: 500 var(--small)/1.4 var(--body); color: var(--text-display); }
+.guide-heading .count { margin-left: 2px; }
+.guide .tag { max-width: 100%; overflow-wrap: anywhere; }
+.guide .chip { white-space: normal; overflow-wrap: anywhere; }
+.guide-questions { display: grid; gap: 8px; justify-items: start; }
+.guide button.question { min-height: 44px; padding: 10px 16px; border: 1px solid var(--border-visible); border-radius: 22px; color: var(--text-primary); font: 400 var(--small)/1.45 var(--body); text-align: left; transition: border-color 150ms ease-out, color 150ms ease-out; }
+.guide button.question:hover:not(:disabled) { border-color: var(--text-secondary); color: var(--text-display); }
+.guide-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.guide-group + .guide-group { margin-top: 12px; }
+.guide-group .database-group-title { padding: 0 0 4px; }
+.guide-row { display: grid; gap: 4px; justify-items: start; padding: 10px 0; border-bottom: 1px solid var(--border); }
+.guide-row.split { grid-template-columns: minmax(0, 1fr) auto; align-items: center; justify-items: stretch; gap: 4px 8px; padding: 4px 0; }
+.guide-row.split.several { grid-template-columns: minmax(0, 1fr); padding: 10px 0; }
+.guide-row.several .guide-asks { justify-content: flex-start; }
+.guide-asks { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; }
+.guide-asks .button.ask { padding-inline: 12px; }
+.guide-name { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-size: var(--small); color: var(--text-primary); overflow-wrap: anywhere; }
+.guide-name strong { font-weight: 400; }
+.guide-text { display: block; font-size: var(--tiny); line-height: 1.5; color: var(--text-secondary); }
+.guide button.guide-item { width: 100%; display: grid; justify-items: start; gap: 4px; padding: 10px 12px; border-radius: var(--radius-tile); text-align: left; }
+.guide button.guide-item:hover { background: var(--surface-raised); }
+.guide button.guide-item.selected { background: var(--surface-raised); }
+.guide button.guide-item.selected .guide-name { color: var(--text-display); }
+.guide details { display: grid; gap: 8px; }
+.guidance { display: grid; gap: 6px; margin: 8px 0 0; padding-left: 18px; font-size: var(--small); color: var(--text-secondary); }
+.guide-joins { margin-top: 8px; }
+.guide-joins div { flex-direction: column; gap: 2px; }
+.guide-joins dt { min-width: 0; }
+
+/* The chat */
+section.chat { min-width: 0; min-height: 440px; display: flex; flex-direction: column; }
 section.chat > * { flex: 1; min-height: 0; }
 /* CopilotKit's chat is 100% high; it takes what the heading leaves, however long the conversation. */
 section.chat .copilotKitChat { flex: 1; height: auto; min-height: 0; }
-section.chat > .panel-heading { flex: none; padding-top: 24px; }
-.started section.chat > .panel-heading { padding-top: 0; }
-#clear, #guide, .confirm button { min-height: 44px; padding: 8px 20px; }
-.chat-actions { display: flex; align-items: center; flex-wrap: wrap; justify-content: flex-end; gap: 8px 12px; }
 
-/* The column left of the chat: New conversation, then the models. The selected model opens into a panel, the one
-   filled surface of the column, with its guide: what to ask of it. The column scrolls on its own, so the chat keeps
-   the full height and width. */
-.workbench { grid-template-columns: 300px minmax(0, 1fr); }
-.catalog { display: flex; flex-direction: column; gap: 16px; }
-.catalog > #clear { align-self: flex-start; }
-.catalog > .confirm { justify-content: flex-start; }
-.catalog > .panel-heading { padding: 8px 0 0; }
-#refresh { min-height: 44px; }
-.model-panel { margin: 8px 0; padding: 0 24px 24px; border-radius: 16px; background: var(--surface); }
-.catalog .model-panel button.db { border-bottom: 0; padding-top: 24px; }
-.catalog .model-panel button.db.selected { color: var(--text-display); }
-.model-panel button.guide-toggle { padding-inline: 0; }
-.guide { min-width: 0; padding-top: 8px; }
-.guide-body { display: grid; gap: 32px; }
-.guide-body section { display: grid; gap: 12px; min-width: 0; }
-.guide .chip { overflow-wrap: anywhere; }
-.guide-questions { display: grid; gap: 8px; }
-.guide-list { list-style: none; margin: 0; padding: 0; }
-.guide-group + .guide-group { margin-top: 16px; }
-.guide-group .database-group-title { margin-bottom: 0; }
-.guide-row { display: grid; gap: 4px; justify-items: start; padding: 10px 0; border-bottom: 1px solid var(--border); }
-.guide-row.split { grid-template-columns: minmax(0, 1fr) auto; align-items: center; justify-items: stretch; gap: 8px 12px; padding: 6px 0; }
-.guide-row.split.several { grid-template-columns: minmax(0, 1fr); padding: 10px 0; }
-.guide-row.several .guide-asks { justify-content: flex-start; }
-.guide-asks { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
-.guide-asks button.ask { margin-top: 0; }
-.guide-name { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; color: var(--text-primary); overflow-wrap: anywhere; }
-.guide-name strong { font-weight: 400; }
-.guide-name .chip { font-size: .65rem; }
-.guide-text { display: block; font-size: .85rem; line-height: 1.5; color: var(--text-secondary); }
-.guide button.question, .guide button.ask, .guide button.guide-item { text-transform: none; letter-spacing: 0; background: transparent; color: var(--text-primary); }
-.guide button.question { justify-content: flex-start; min-height: 44px; padding: 10px 14px; border-color: var(--border-visible); border-radius: 12px;
-  font: .9rem/1.5 var(--body); text-align: left; }
-.guide button.ask { min-height: 44px; padding: 4px 12px; margin-top: 4px; border-color: var(--border-visible); font: var(--small)/1.5 var(--mono); }
-.guide button.guide-item { width: 100%; display: grid; justify-items: start; gap: 4px; padding: 12px 0; border: 0; border-bottom: 1px solid var(--border);
-  border-radius: 0; color: var(--text-secondary); font: var(--medium)/1.5 var(--body); text-align: left; }
-.guide button.guide-item.selected { border-bottom-color: var(--text-primary); }
-.guide button.guide-item.selected .guide-name { color: var(--text-display); }
-.guide button:is(.question, .ask):hover { background: transparent; border-color: var(--text-primary); color: var(--text-display); }
-.guide button.guide-item:hover { background: transparent; }
-.guide button.guide-item:hover .guide-name { color: var(--text-display); }
-.guidance { display: grid; gap: 6px; margin: 12px 0 0; padding-left: 18px; font-size: .85rem; color: var(--text-secondary); }
-.guide-joins { margin-top: 12px; }
-.guide-joins div { flex-direction: column; gap: 2px; }
-.guide-joins dt { min-width: 0; }
-.confirm { display: flex; align-items: center; flex-wrap: wrap; justify-content: flex-end; gap: 8px 12px; }
-
-/* CopilotKit v2 chat on the portal tokens, in both themes. */
+/* CopilotKit v2 on the design system's tokens, in both themes. CopilotKit names some of its variables like ours
+   (--border, --accent); inside the chat they are CopilotKit's, so the cards put the page's back (--page-*). */
+:root { --page-border: var(--border); --page-accent: var(--accent); }
 html [data-copilotkit] {
   --background: var(--black); --foreground: var(--text-primary); --card: var(--surface); --card-foreground: var(--text-primary);
-  --popover: var(--surface); --popover-foreground: var(--text-primary); --primary: var(--text-display); --primary-foreground: var(--black);
+  --popover: var(--surface); --popover-foreground: var(--text-primary); --primary: var(--text-display); --primary-foreground: var(--surface);
   --secondary: var(--surface-raised); --secondary-foreground: var(--text-primary); --muted: var(--surface); --muted-foreground: var(--text-secondary);
-  --accent: var(--surface-raised); --accent-foreground: var(--text-primary); --destructive: #d71921; --destructive-foreground: #fff;
-  /* --destructive is our --accent's value: CopilotKit's own --accent, set above, hides ours inside the chat. */
-  --border: var(--border-visible); --input: var(--border-visible); --ring: var(--text-secondary); --radius: 12px;
+  --accent: var(--surface-raised); --accent-foreground: var(--text-primary); --destructive: var(--fail); --destructive-foreground: var(--on-action);
+  --border: var(--border-visible); --input: var(--border-visible); --ring: var(--focus); --radius: 12px;
   --cpk-font-sans: var(--body); --cpk-font-mono: var(--mono);
   --cpk-default-font-family: var(--body); --cpk-default-mono-font-family: var(--mono);
   background: var(--black);
 }
 html [data-copilotkit] * { box-shadow: none !important; }
+[data-copilotkit] :is(.result-card, .query-card, .notice) { --border: var(--page-border); --accent: var(--page-accent); }
+/* The design system's base styles are not in a cascade layer, so they win over CopilotKit's layered ones: its own
+   buttons keep their fill and border, and its answers keep the spacing between paragraphs. */
+[data-copilotkit] button[class*='cpk:'] { background: revert-layer; border: revert-layer; }
+.copilotKitAssistantMessage [class~='cpk:prose'] :is(p, ul, ol, h1, h2, h3, h4, pre, table):not(.result-card *, .query-card *) { margin: revert-layer; }
+/* The answer has no bubble: text, a chart card or a table on the page. */
+.copilotKitAssistantMessage { color: var(--text-primary); font: 400 var(--medium)/1.6 var(--body); }
+.copilotKitAssistantMessage :is(h1, h2, h3, h4, strong) { color: var(--text-display); }
+/* A heading inside an answer is text, not the page title. */
+.copilotKitAssistantMessage h1 { font-family: var(--body); letter-spacing: -.01em; }
+.copilotKitAssistantMessage a { color: var(--action-text); }
+/* Your messages are ink, on the right. */
+.copilotKitUserMessage [class*='bg-muted'] { background: var(--text-display); color: var(--surface); border-radius: var(--radius-card); font: 400 var(--medium)/1.5 var(--body); }
+.copilotKitUserMessage [class*='bg-muted'] * { color: inherit; }
+/* Suggested questions are chips. */
+[data-slot='suggestion-pill'] { height: auto; min-height: 44px; padding: 8px 16px; border: 1px solid var(--border-visible); border-radius: 22px; background: transparent; color: var(--text-primary); font: 500 var(--small)/1.3 var(--body); }
+[data-slot='suggestion-pill']:hover:not(:disabled) { background: transparent; border-color: var(--text-secondary); color: var(--text-display); }
+[data-slot='suggestion-pill'] > span:last-child { white-space: normal; text-align: left; line-height: 1.3; }
+/* The question field: an outlined field on the card's surface; Send is the view's one accent button. */
+.copilotKitInput { background: var(--surface); border: 1px solid var(--border-visible); border-radius: var(--radius-dialog); }
+.copilotKitInput:focus-within { border-color: var(--action); }
+.copilotKitInput textarea { color: var(--text-primary); font: 400 var(--medium)/1.5 var(--body); }
+[data-testid='copilot-send-button'] { background: var(--action-quiet); color: var(--action-quiet-text); border: 1px solid var(--action-quiet-border); }
+[data-testid='copilot-send-button']:disabled { background: var(--surface-raised); color: var(--text-disabled); border-color: transparent; }
 
-/* Generative components */
-.gen-card, .query-card { display: grid; gap: 12px; padding: 20px 24px; margin: 8px 0; border: 1px solid var(--border);
-  border-radius: 16px; background: var(--surface); max-width: 880px; }
-.gen-card.problem, .query-card.failed { border-color: var(--accent); }
-.gen-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-.gen-head button { min-height: 44px; padding: 6px 14px; }
-.gen-title { font: 500 1.1rem var(--body); color: var(--text-display); }
+/* Generative components: a chart, table or KPI in a .chart-card; the query that produced it in a quieter card. */
+.result-card, .query-card { max-width: 880px; margin: 8px 0; }
+section.chat .notice, .result-card + .notice { max-width: 880px; }
+.query-card { display: grid; gap: 12px; padding: 16px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-card); min-width: 0; }
+.result-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.result-heading { display: grid; gap: 2px; min-width: 0; }
+.result-actions { display: flex; align-items: center; gap: 16px; flex: none; margin: -10px 0; }
+.query-title { font: 500 var(--small)/1.4 var(--body); color: var(--text-display); }
 .chart-box { position: relative; height: 300px; }
-.loading { font: var(--small) var(--mono); color: var(--text-disabled); letter-spacing: .08em; }
-.provenance { display: flex; flex-wrap: wrap; gap: 4px 16px; font: .65rem var(--mono); color: var(--text-disabled); letter-spacing: .04em; text-transform: uppercase; }
-.chips { display: flex; flex-wrap: wrap; gap: 6px; }
-.chip { font: var(--small) var(--mono); padding: 2px 10px; border-radius: 4px; border: 1px solid var(--border-visible); color: var(--text-secondary); }
-.chip.metric { color: var(--text-display); border-color: var(--text-primary); }
-.chip.quiet { border-style: dashed; }
-.query-error { color: var(--text-primary); border-left: 2px solid var(--accent); padding-left: 12px; font-size: .9rem; }
+.legend-swatch { flex: none; width: 10px; height: 10px; border-radius: 3px; }
+.provenance { display: flex; flex-wrap: wrap; gap: 4px 16px; font: 400 var(--tiny)/1.5 var(--body); color: var(--text-secondary); }
 .facts { display: grid; gap: 4px; margin: 0; }
-.facts div { display: flex; gap: 12px; font: var(--small) var(--mono); }
+.facts div { display: flex; gap: 12px; font-size: var(--small); }
 .facts dt { color: var(--text-secondary); min-width: 180px; }
 .facts dd { margin: 0; color: var(--text-primary); }
-details summary { cursor: pointer; font: var(--small) var(--mono); letter-spacing: .06em; color: var(--text-secondary); }
-details pre { margin-top: 8px; padding: 16px; background: var(--black); border: 1px solid var(--border); border-radius: 4px; overflow-x: auto;
-  color: var(--text-primary); white-space: pre; font: var(--small)/1.7 var(--mono); }
-.tool-line { font-size: .8rem; color: var(--text-disabled); margin: 4px 0; }
-.mono { font-family: var(--mono); }
-.table-scroll { overflow: auto; max-height: 420px; }
-table { border-collapse: collapse; width: 100%; font-size: .85rem; }
-th { font: var(--small) var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--text-secondary); text-align: left;
-  padding: 12px; border-bottom: 1px solid var(--border-visible); position: sticky; top: 0; background: var(--surface); }
-td { padding: 10px 12px; border-bottom: 1px solid var(--border); color: var(--text-primary); }
-th:first-child, td:first-child { padding-left: 0; }
-.num { text-align: right; font-family: var(--mono); font-variant-numeric: tabular-nums; }
-.unit { color: var(--text-disabled); text-transform: none; }
-.kpi { display: flex; align-items: baseline; gap: 12px; }
-.kpi-value { font: 500 4rem/1 var(--display); color: var(--text-display); letter-spacing: -.02em; }
-.kpi-unit { font: var(--small) var(--mono); color: var(--text-secondary); }
-.kpi-label { color: var(--text-primary); }
+details summary { display: list-item; padding: 8px 0; cursor: pointer; font: 500 var(--small)/1.5 var(--body); color: var(--action-text); }
+details summary:hover { color: var(--text-display); }
+details pre { margin-top: 4px; white-space: pre; font-size: var(--tiny); color: var(--text-primary); }
+.tool-line { display: flex; align-items: center; gap: 8px; margin: 4px 0; font-size: var(--small); color: var(--text-secondary); }
+.table-scroll { max-height: 420px; overflow: auto; }
+.result-card th { position: sticky; top: 0; background: var(--surface); }
+.result-card :is(th, td):first-child { padding-left: 0; }
+.unit { color: var(--text-secondary); font-weight: 400; }
+.kpi { display: flex; align-items: baseline; flex-wrap: wrap; gap: 12px; }
+.kpi-value { overflow-wrap: anywhere; }
+.kpi-unit { font: 400 var(--medium)/1.4 var(--body); color: var(--text-secondary); }
 
 @media (max-width: 1100px) {
-  :root { --large: 3rem; }
-  header.site { padding-inline: 24px; }
   #login-screen { gap: 48px; padding-inline: 32px; }
-  .intro { padding-left: 0; }
-  #workspace-screen { padding-inline: 32px; }
-  #settings-screen { padding-inline: 32px; }
+  #workspace-screen { padding-inline: 24px; }
+  #settings-screen { padding-inline: 24px; }
   .workbench { grid-template-columns: 260px minmax(0, 1fr); gap: 32px; }
-  .model-panel { padding: 0 16px 16px; }
 }
 @media (max-width: 700px) {
-  :root { --large: 2.25rem; }
-  header.site { min-height: 56px; padding: 6px 20px; flex-wrap: wrap; gap: 8px 16px; }
-  header.site nav { order: 3; width: 100%; margin: 0; gap: 20px; overflow-x: auto; }
-  header.site .nav-item { font-size: .65rem; }
-  .header-actions { gap: 8px; }
-  .header-actions { margin-left: auto; }
-  .brand span { display: none; }
-  #login-screen { display: block; min-height: calc(100vh - 80px); padding: 64px 24px; }
+  .header { min-height: 56px; flex-wrap: wrap; gap: 8px 16px; }
+  .header nav { order: 3; width: 100%; margin: 0; overflow-x: auto; }
+  #login-screen { display: block; min-height: calc(100vh - 80px); padding: 48px 16px; }
+  .login .page-title { font-size: 2.25rem; }
   .intro { display: none; }
-  #workspace-screen { padding: 48px 24px 24px; height: auto; min-height: 0; display: block; }
+  #workspace-screen { padding: 32px 16px 16px; height: auto; min-height: 0; display: block; }
   #settings-screen { padding: 32px 16px; }
   /* The chat fills the visible screen; the keyboard shrinks it (interactive-widget=resizes-content),
      so the question field stays directly above the keyboard. */
   section.chat { height: 100dvh; min-height: 320px; padding-bottom: 8px; }
-  .workspace-heading { align-items: stretch; flex-direction: column; gap: 32px; margin-bottom: 48px; }
-  .workspace-heading.compact { flex-direction: row; align-items: center; gap: 16px; }
-  .workspace-heading.compact .workspace-context { display: none; }
+  .workspace-heading { margin-bottom: 24px; }
+  /* On a phone the column stacks above the chat. */
   .workbench { display: block; }
-  .catalog { margin-bottom: 48px; }
+  .catalog { margin-bottom: 32px; overflow: visible; }
+  .facts div { flex-direction: column; gap: 2px; }
+  .facts dt { min-width: 0; }
 }
-@media (prefers-reduced-motion: reduce) {
-  * { transition: none !important; scroll-behavior: auto !important; }
-}
-/* Phones: the header's pills (Read-only, Settings, Apps and the account) tighten so they fit one row. */
+/* Phones: the header's pills (Settings, Apps and the account) tighten so they fit one row. */
 @media (max-width: 480px) {
   .header-actions { gap: 6px; }
   .header-actions .settings-link, .header-actions .apps-anchor .apps-toggle { padding-inline: 10px; }

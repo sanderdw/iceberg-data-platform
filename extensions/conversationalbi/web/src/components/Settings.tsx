@@ -65,8 +65,8 @@ export function useConfirm() {
         <h2 id={heading}>{question.title}</h2>
         <p>{question.text}</p>
         <div className="environments-dialog-actions">
-          <button type="button" className="quiet" ref={cancel} onClick={() => answer(false)}>Cancel</button>
-          <button type="button" className={question.danger ? "danger" : ""} onClick={() => answer(true)}>{question.action}</button>
+          <button type="button" className="button ghost" ref={cancel} onClick={() => answer(false)}>Cancel</button>
+          <button type="button" className={question.danger ? "button danger primary" : "button primary"} onClick={() => answer(true)}>{question.action}</button>
         </div>
       </form>
     </dialog>
@@ -116,7 +116,7 @@ export function EnvironmentsNotice({ membership, environment, onChange }:
     <div className="environments-notice" role="status">
       <span>{`${TITLE} is not enabled for ${membership.teamName} in ${LABELS[environment]}.`}</span>
       {isAdmin(membership) ? (
-        <button type="button" className="quiet" aria-disabled={busy || undefined} onClick={enable}
+        <button type="button" className="button" aria-disabled={busy || undefined} onClick={enable}
           aria-label={`Enable ${TITLE} for ${membership.teamName} in ${LABELS[environment]}`}>Enable</button>
       ) : (
         <span>A team administrator enables it in <a href={settingsHref(membership.team)}>Settings</a>.</span>
@@ -153,7 +153,7 @@ function Cell({ membership, environment, entry, details, onAction }: {
           {on && details ? details(entry, membership) : null}
           {/* The pressed button stays enabled while it works (aria-disabled), so the confirmation gives focus back to it. */}
           {isAdmin(membership) && (
-            <button type="button" className={on ? "danger" : "quiet"} aria-disabled={busy || undefined} onClick={act}
+            <button type="button" className={on ? "button danger" : "button"} aria-disabled={busy || undefined} onClick={act}
               aria-label={`${on ? "Disable" : "Enable"} ${TITLE} for ${membership.teamName} in ${LABELS[environment]}`}>
               {on ? "Disable" : "Enable"}
             </button>
@@ -215,7 +215,7 @@ function Environments({ memberships, details, onChange }: {
   ];
   return (
     <>
-      <p className="eyebrow">ENVIRONMENTS</p>
+      <p className="eyebrow">Environments</p>
       <h2>{`Turn ${TITLE} on per team environment`}</h2>
       <p className="settings-lead">{`${TITLE} only works for a team in an environment (development, acceptance or ` +
         "production) where a team administrator turned it on. Each team decides this per environment, so a team can " +
@@ -246,7 +246,7 @@ export function SettingsPage({ memberships, focusTeam, section, onChange, detail
   return (
     <div className="settings-page">
       <div className="settings-head">
-        <p className="eyebrow">SETTINGS</p>
+        <p className="eyebrow">{TITLE}</p>
         <h1>Settings</h1>
         <p className="settings-lead">{`How ${TITLE} works for your teams. Choose a setting to see what it does and change it.`}</p>
       </div>

@@ -2,6 +2,7 @@ import { type ReactNode, useState } from "react";
 import { sameRef, type ModelEntry, type ModelRef, type NotEnabled } from "../api";
 import { settingsHref, useEnvironmentChange } from "./Settings";
 import { Icon } from "./Icon";
+import { Notice } from "./Notice";
 
 type Props = {
   models: ModelEntry[];
@@ -46,10 +47,12 @@ export function ModelPicker({ models, notEnabled, selected, onSelect, onEnabled,
                 <Icon kind="semantic-model" />
                 <span className="database-label">
                   <strong>{m.model.name}</strong>
-                  {m.shared && <span className="shared-badge">Shared · Read-only</span>}
-                  <small>{m.databaseName} · {m.model.namespace.join(".")}</small>
+                  <small>{m.databaseName} · <span className="mono">{m.model.namespace.join(".")}</span></small>
                   {m.shared && <small>Owner: {m.teamName}</small>}
-                  <small>{m.environment[0].toUpperCase() + m.environment.slice(1)}</small>
+                  <span className="chips">
+                    <span className="chip quiet">{m.environment[0].toUpperCase() + m.environment.slice(1)}</span>
+                    {m.shared && <span className="chip quiet">Shared, read-only</span>}
+                  </span>
                 </span>
               </button>
             );
@@ -64,15 +67,15 @@ export function ModelPicker({ models, notEnabled, selected, onSelect, onEnabled,
           <div className="database-group-title">Not enabled</div>
           {notEnabled.map((n) => (
             <div key={n.team + n.environment} className="not-enabled">
-              <small>{n.teamName} · {n.environment}</small>
+              <small>{n.teamName} · {n.environment[0].toUpperCase() + n.environment.slice(1)}</small>
               {n.canEnable ? (
-                <button type="button" className="quiet" disabled={busy === n.team + n.environment} onClick={() => enable(n)}>Enable</button>
+                <button type="button" className="button" disabled={busy === n.team + n.environment} onClick={() => enable(n)}>Enable</button>
               ) : (
                 <small>A team administrator enables it in <a href={settingsHref(n.team)}>Settings</a>.</small>
               )}
             </div>
           ))}
-          {error && <p className="notice-error" role="alert">{error}</p>}
+          {error && <Notice error>{error}</Notice>}
           {dialog}
         </section>
       )}

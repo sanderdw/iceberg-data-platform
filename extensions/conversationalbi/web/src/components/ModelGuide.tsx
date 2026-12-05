@@ -1,6 +1,7 @@
 import { useState } from "react";
 import type { ModelDescription } from "../api";
 import { type Dimension, splitQuestion, splits, starterQuestions } from "../guide";
+import { Notice } from "./Notice";
 
 type Props = {
   model?: ModelDescription;
@@ -9,7 +10,7 @@ type Props = {
   onAsk: (question: string) => void;
 };
 
-const GRAINS = "DAY · WEEK · MONTH · QUARTER · YEAR";
+const GRAINS = "Per day, week, month, quarter or year";
 
 // What a person can ask of the selected model, from the owner's own text: its metrics, what each can be
 // split by, the guidance and how the datasets join. Every question it offers names fields as the model does.
@@ -19,24 +20,25 @@ export function ModelGuide({ model, error, busy, onAsk }: Props) {
   const metric = model?.metrics.find((m) => m.name === picked);
   return (
     <div className="guide" role="region" aria-label="Model guide">
-      {error && <p className="notice-error" role="alert">{error}</p>}
-      {!model && !error && <p className="hint">[ LOADING ]</p>}
+      {error && <Notice error>{error}</Notice>}
+      {!model && !error && <p className="loading">Loading the guide…</p>}
       {model && (
         <div className="guide-body">
           <section>
-            <div className="eyebrow">About</div>
+            <h3 className="guide-heading">About</h3>
             {model.description ? <p>{model.description}</p> : <p className="hint">The owner gave no description.</p>}
             <div className="chips">
-              {model.datasets.map((d) => <span key={d.name} className="chip" title={d.description}>{d.name} · {d.table}</span>)}
+              {model.datasets.map((d) => <span key={d.name} className="tag" title={d.description}>{d.name} · {d.table}</span>)}
             </div>
             {model.unreadableTables.length > 0 && (
-              <p className="notice">Not readable, so not answerable: {model.unreadableTables.join(", ")}.</p>
+              <Notice>Not readable, so not answerable: {model.unreadableTables.join(", ")}.</Notice>
             )}
-            {model.problems.map((p) => <p key={p.metric} className="notice-error">{p.error}</p>)}
+            {model.problems.map((p) => <Notice key={p.metric} error>{p.error}</Notice>)}
           </section>
 
           <section>
-            <div className="eyebrow">{model.examples.length ? "Try asking · from the owner" : "Try asking"}</div>
+            <h3 className="guide-heading">Try asking</h3>
+            {model.examples.length > 0 && <p className="hint">Questions from the model's owner.</p>}
             <div className="guide-questions">
               {starterQuestions(model, 6).map((q) => (
                 <button key={q} type="button" className="question" disabled={busy} onClick={() => onAsk(q)}>{q}</button>
@@ -45,7 +47,7 @@ export function ModelGuide({ model, error, busy, onAsk }: Props) {
           </section>
 
           <section>
-            <div className="eyebrow">Metrics · {model.metrics.length}</div>
+            <h3 className="guide-heading">Metrics <span className="count">{model.metrics.length}</span></h3>
             <p className="hint">Pick a metric to see what it can be split by.</p>
             <ul className="guide-list">
               {model.metrics.map((m) => (
@@ -54,7 +56,7 @@ export function ModelGuide({ model, error, busy, onAsk }: Props) {
                     onClick={() => setPicked(m.name === picked ? null : m.name)}>
                     <span className="guide-name">
                       <strong className="mono">{m.name}</strong>
-                      {m.unit && <span className="chip">{m.unit}</span>}
+                      {m.unit && <span className="chip quiet">{m.unit}</span>}
                     </span>
                     {m.description && <span className="guide-text">{m.description}</span>}
                     {m.synonyms.length > 0 && <span className="guide-text">Also: {m.synonyms.join(", ")}</span>}
@@ -65,13 +67,13 @@ export function ModelGuide({ model, error, busy, onAsk }: Props) {
           </section>
 
           <section>
-            <div className="eyebrow">{metric ? `Split ${metric.name} by` : "Dimensions"}</div>
+            <h3 className="guide-heading">{metric ? <>Split <span className="mono">{metric.name}</span> by</> : "Dimensions"}</h3>
             {metric ? <Splits model={model} metric={metric.name} busy={busy} onAsk={onAsk} /> : <Dimensions model={model} />}
           </section>
 
           {model.instructions && (
             <details>
-              <summary>OWNER GUIDANCE</summary>
+              <summary>Owner guidance</summary>
               <ul className="guidance">
                 {model.instructions.split("\n").filter((l) => l.trim()).map((line, i) => <li key={i}>{line}</li>)}
               </ul>
@@ -80,12 +82,12 @@ export function ModelGuide({ model, error, busy, onAsk }: Props) {
 
           {model.relationships.length > 0 && (
             <details>
-              <summary>HOW THE DATASETS JOIN</summary>
+              <summary>How the datasets join</summary>
               <dl className="facts guide-joins">
                 {model.relationships.map((r) => (
                   <div key={r.name}>
-                    <dt>{r.name}</dt>
-                    <dd>{r.from}.{r.fromColumns.join(", ")} → {r.to}.{r.toColumns.join(", ")}</dd>
+                    <dt className="mono">{r.name}</dt>
+                    <dd className="mono">{r.from}.{r.fromColumns.join(", ")} → {r.to}.{r.toColumns.join(", ")}</dd>
                   </div>
                 ))}
               </dl>
@@ -101,7 +103,7 @@ function Field({ name, meta }: { name: string; meta: Dimension["meta"] }) {
   return (
     <span className="guide-name">
       <span className="mono">{name}</span>
-      {meta.time && <span className="chip">{GRAINS}</span>}
+      {meta.time && <span className="chip quiet">{GRAINS}</span>}
     </span>
   );
 }
@@ -113,7 +115,7 @@ function Dimensions({ model }: { model: ModelDescription }) {
     <>
       {groups.map((d) => (
         <div key={d.name} className="guide-group">
-          <div className="database-group-title">{d.name}</div>
+          <div className="database-group-title mono">{d.name}</div>
           <ul className="guide-list">
             {d.fields.map((f) => (
               <li key={f.name} className="guide-row">
@@ -144,19 +146,19 @@ function Splits({ model, metric, busy, onAsk }: { model: ModelDescription; metri
         const fields = found.filter((d) => d.dataset === dataset);
         return (
           <div key={dataset} className="guide-group">
-            <div className="database-group-title">{dataset} · {how(fields[0])}</div>
+            <div className="database-group-title"><span className="mono">{dataset}</span>, {how(fields[0])}</div>
             <ul className="guide-list">
               {fields.map((d) => (
                 <li key={d.field} className={`guide-row split${d.ambiguous ? " several" : ""}`}>
                   <Field name={d.meta.name} meta={d.meta} />
                   <span className="guide-asks">
                     {d.ambiguous ? d.via?.map((path) => (
-                      <button key={path.join()} type="button" className="ask" disabled={busy} title={splitQuestion(metric, d, path)}
+                      <button key={path.join()} type="button" className="button ghost ask" disabled={busy} title={splitQuestion(metric, d, path)}
                         onClick={() => onAsk(splitQuestion(metric, d, path))}>
                         Ask via {path.at(-1)}
                       </button>
                     )) : (
-                      <button type="button" className="ask" disabled={busy} title={splitQuestion(metric, d)}
+                      <button type="button" className="button ghost ask" disabled={busy} title={splitQuestion(metric, d)}
                         onClick={() => onAsk(splitQuestion(metric, d))}>Ask</button>
                     )}
                   </span>

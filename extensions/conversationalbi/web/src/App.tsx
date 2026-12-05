@@ -7,6 +7,7 @@ import { SettingsLink, SettingsPage, type Membership } from "./components/Settin
 import { Icon } from "./components/Icon";
 import { ModelGuide } from "./components/ModelGuide";
 import { ModelPicker } from "./components/ModelPicker";
+import { Notice } from "./components/Notice";
 import { useGenerativeUI } from "./generative";
 import { starterQuestions } from "./guide";
 
@@ -62,8 +63,8 @@ function Header({ nav, children, user, details, signOut }: {
   nav?: ReactNode; children?: ReactNode; user?: string; details?: string[]; signOut?: () => Promise<void>;
 }) {
   return (
-    <header className="site">
-      <a className="brand" href="/"><img src="/favicon.svg" alt="" />iceberg<span>/ conversational bi</span></a>
+    <header className="header">
+      <a className="brand" href="/"><img src="/favicon.svg" alt="" />iceberg<span>Conversational BI</span></a>
       {nav}
       <div className="header-actions">
         {children}
@@ -90,7 +91,7 @@ export function App() {
     return (
       <>
         <Header />
-        <main className="initial"><p className="eyebrow">{error ?? "[ LOADING ]"}</p></main>
+        <main className="initial">{error ? <Notice error>{error}</Notice> : <p className="loading">Loading…</p>}</main>
       </>
     );
   }
@@ -117,20 +118,20 @@ function SignIn() {
       <Header />
       <main id="login-screen">
         <section className="login">
-          <div className="eyebrow">YOUR QUESTIONS. GOVERNED ANSWERS.</div>
-          <h1>Conversational BI<span className="dot-accent">.</span></h1>
-          <p>Ask questions of your teams' semantic models and the data products shared with them.</p>
-          <button type="button" className="wide" onClick={signIn}>Sign in with Keycloak <span aria-hidden="true">↗</span></button>
+          <span className="eyebrow">Your questions, governed answers</span>
+          <h1 className="page-title">Conversational BI</h1>
+          <p className="lead">Ask questions of your teams' semantic models and the data products shared with them.</p>
+          <button type="button" className="button primary wide" onClick={signIn}>Sign in with Keycloak <span aria-hidden="true">↗</span></button>
           <p className="hint">Use your linked Keycloak account.</p>
         </section>
         <aside className="intro">
-          <div className="eyebrow">FROM QUESTION TO ANSWER</div>
-          <h2>Every answer is a query you can inspect.</h2>
+          <span className="eyebrow">From question to answer</span>
+          <h2>Every answer is a query you can inspect</h2>
           <p>Metrics, joins and definitions come from the model's owner, not from the AI.</p>
           <ol>
-            <li><span>[ 01 ]</span>Pick a semantic model</li>
-            <li><span>[ 02 ]</span>Ask in plain language</li>
-            <li><span>[ 03 ]</span>Check the query behind every chart</li>
+            <li><span className="step" aria-hidden="true">1</span>Pick a semantic model</li>
+            <li><span className="step" aria-hidden="true">2</span>Ask in plain language</li>
+            <li><span className="step" aria-hidden="true">3</span>Check the query behind every chart</li>
           </ol>
         </aside>
       </main>
@@ -313,7 +314,7 @@ function Workspace({ user }: { user: string }) {
       {settings && (
         <main id="settings-screen">
           {apps ? <SettingsPage memberships={apps.memberships} focusTeam={settings.team} section={settings.section} onChange={load} />
-            : <p className="eyebrow">[ LOADING ]</p>}
+            : <p className="loading">Loading the settings…</p>}
         </main>
       )}
       {/* Hidden, not removed, on the Settings page: the conversation stays. */}
@@ -322,9 +323,9 @@ function Workspace({ user }: { user: string }) {
         {!started && (
           <section className="workspace-heading">
             <div>
-              <div className="eyebrow">{current ? (current.shared ? "SHARED SEMANTIC MODEL" : "TEAM SEMANTIC MODEL") : "CONVERSATIONAL BI"}</div>
-              <h1>{current ? current.model.name : "Ask"}<span className="dot-accent">.</span></h1>
-              <p>{current
+              <span className="eyebrow">{current ? (current.shared ? "Shared semantic model" : "Team semantic model") : "Conversational BI"}</span>
+              <h1 className="page-title">{current ? current.model.name : "Ask"}</h1>
+              <p className="lead">{current
                 ? "Ask about its metrics in plain language. Every answer shows the query, the join path and the metric definitions."
                 : "Pick a semantic model of your team, or one shared with your team, and ask about its metrics."}</p>
             </div>
@@ -335,31 +336,33 @@ function Workspace({ user }: { user: string }) {
           <aside className="catalog">
             {confirming && started ? (
               <div className="confirm" role="group" aria-label="Clear the conversation?">
-                <span className="eyebrow">Clear the conversation?</span>
-                <button type="button" className="quiet" onClick={() => setConfirming(false)} autoFocus>Cancel</button>
-                <button type="button" id="clear-confirm" onClick={clear}>Clear</button>
+                <span className="confirm-question">Clear the conversation?</span>
+                <button type="button" className="button ghost" onClick={() => setConfirming(false)} autoFocus>Cancel</button>
+                <button type="button" id="clear-confirm" className="button danger" onClick={clear}>Clear</button>
               </div>
             ) : (
-              <button type="button" id="clear" className="quiet" onClick={() => setConfirming(true)} disabled={!started}>New conversation</button>
+              <button type="button" id="clear" className="button" onClick={() => setConfirming(true)} disabled={!started}>
+                <Icon kind="plus" />New conversation
+              </button>
             )}
             <div className="panel-heading">
-              <div className="eyebrow">MODELS</div>
-              <button type="button" id="refresh" className="ghost" aria-label="Refresh models" onClick={load}><Icon kind="refresh" /></button>
+              <h2>Models{models && <> <span className="count">{models.semanticModels.length}</span></>}</h2>
+              <button type="button" id="refresh" className="icon-button" aria-label="Refresh models" title="Refresh models" onClick={load}><Icon kind="refresh" /></button>
             </div>
             {models ? (
               <ModelPicker models={models.semanticModels} notEnabled={models.notEnabled} selected={selected} onSelect={pick} onEnabled={load}
                 detail={current && (
                   <>
-                    <button type="button" className="ghost guide-toggle" aria-expanded={guideOpen} onClick={() => setGuideOpen(!guideOpen)}>
-                      {guideOpen ? "Hide the guide" : "Guide"}
+                    <button type="button" className="text-button guide-toggle" aria-expanded={guideOpen} onClick={() => setGuideOpen(!guideOpen)}>
+                      {guideOpen ? "Hide the guide" : "Show the guide"}
                     </button>
                     {guideOpen && <ModelGuide key={current.key} model={description?.model} error={description?.error} busy={agent.isRunning} onAsk={ask} />}
                   </>
                 )} />
             ) : (
-              <p className="hint">[ LOADING ]</p>
+              <p className="loading">Loading the models…</p>
             )}
-            {problem && <p className="notice-error" role="alert">{problem}</p>}
+            {problem && <Notice error>{problem}</Notice>}
           </aside>
           <section className="chat" aria-label="Chat" ref={chat}>
             <CopilotChat key={threadId} threadId={threadId} agentId="analyst"

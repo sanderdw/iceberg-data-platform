@@ -30,5 +30,7 @@
   (`semantic/compiler.py`); expressions from a model pass `semantic/expressions.py`.
 - The agent is `conversationalbi/agent/analyst.yaml`. Keep dynamic context in the capability's
   instructions, never in the YAML, and pass model owner text as quoted data.
-- The chat UI is `web/` (React, CopilotKit v2, Chart.js) and follows the Nothing design system
-  (github.com/dominikmartn/nothing-design-skill). Generative components bind to result ids.
+- The chat UI is `web/` (React, CopilotKit v2, Chart.js) and follows the Iceberg Data Platform Design System
+  (`docs/develop/design-system.md` in the platform). `web/src/design-system.css` is an unchanged copy of
+  `contracts/design-system/v1/design-system.css`, loaded first; `styles.css` keeps only what is specific to this
+  app. Chart colours come from its tokens through `web/src/theme.ts`. Generative components bind to result ids.

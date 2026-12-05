@@ -9,11 +9,11 @@ describe("the query card", () => {
     const { container } = render(
       <QueryCard status="inProgress" parameters={{ metrics: ["m"], filters: [{ field: "PERIODE.periodetype" }], dimensions: [{}] }} />,
     );
-    expect(container.textContent).toContain("WHERE PERIODE.periodetype");
+    expect(container.textContent).toContain("Where PERIODE.periodetype");
   });
 
   it("spells every underscore of an operator as a space", () => {
     const { container } = render(<QueryCard status="complete" parameters={{ filters: [{ field: "X.y", op: "is_not_null" }] }} />);
-    expect(container.textContent).toContain("WHERE X.y is not null");
+    expect(container.textContent).toContain("Where X.y is not null");
   });
 });

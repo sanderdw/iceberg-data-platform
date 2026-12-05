@@ -75,7 +75,8 @@ export function useGenerativeUI() {
   useDefaultRenderTool({
     render: ({ name, status }) => (
       <p className="tool-line">
-        <span className="eyebrow">{status === "complete" ? "DONE" : "…"}</span> {TOOL_LABELS[name] ?? name}
+        <span className={`status-dot${status === "complete" ? " success" : " warning"}`} aria-hidden="true" />
+        {TOOL_LABELS[name] ?? name}{status === "complete" ? ": done" : "…"}
       </p>
     ),
   });
