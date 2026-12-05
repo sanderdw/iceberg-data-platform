@@ -46,7 +46,7 @@
     return lines;
   }
 
-  const label = theme => (theme === 'dark' ? 'Light / ○' : 'Dark / ●');
+  const label = theme => (theme === 'dark' ? 'Light theme' : 'Dark theme');
 
   function themeButton(className) {
     const button = make('button', className, label(current()));

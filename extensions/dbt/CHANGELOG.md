@@ -5,6 +5,9 @@
 The REST API and the MCP tools follow the platform's one set of conventions. Nothing of the old shapes
 is kept: update scripts and agent instructions.
 
+- **The Iceberg Data Platform Design System.** The pages follow the platform's design system
+  (docs/develop/design-system.md): Doto for the page title, Space Grotesk for other text, pill buttons with a
+  held-back tonal blue for the main action, and sentence case throughout, in both themes.
 - **Signed in from the user portal.** Opened while you are signed in to Keycloak, for example from the
   user portal's Apps menu, the page signs you in without asking; **Sign in** shows only when Keycloak does
   not know you.

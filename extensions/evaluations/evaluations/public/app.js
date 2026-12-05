@@ -7,6 +7,7 @@ const GUIDE = 'https://sanderdw.github.io/iceberg-data-platform/evaluations/';
 const $ = (id) => document.getElementById(id);
 const state = { me: null, roles: {}, sets: [], set: null, view: 'runs', picked: [] };
 const WRITERS = ['writer', 'admin', 'bucket-admin'];
+const ENVIRONMENTS = { development: 'Development', acceptance: 'Acceptance', production: 'Production' };
 const ADMINS = ['admin', 'bucket-admin'];
 const TEMPLATE = `cases:
 - name: delay_by_carrier
@@ -105,13 +106,13 @@ function confirmDialog(title, text, action, name = null) {
   const dialog = $('dialog');
   return new Promise((resolve) => {
     const typed = name ? el('input', { type: 'text', autocomplete: 'off', spellcheck: 'false' }) : null;
-    const yes = el('button', { type: 'submit', class: 'danger', disabled: Boolean(name) }, action);
-    const no = el('button', { type: 'button', class: 'quiet', onclick: () => dialog.close('cancel') }, 'Cancel');
+    const yes = el('button', { type: 'submit', class: 'button danger primary', disabled: Boolean(name) }, action);
+    const no = el('button', { type: 'button', class: 'button ghost', onclick: () => dialog.close('cancel') }, 'Cancel');
     if (typed) typed.addEventListener('input', () => { yes.disabled = typed.value !== name; });
     dialog.replaceChildren(el('form', { method: 'dialog', class: 'stack', onsubmit: (event) => { event.preventDefault(); if (!yes.disabled) dialog.close('ok'); } },
       el('h2', { id: 'dialog-title' }, title), el('p', {}, text),
-      typed ? el('label', { class: 'field' }, el('span', { class: 'eyebrow' }, `Type ${name} to confirm`), typed) : null,
-      el('div', { class: 'actions' }, yes, no)));
+      typed ? el('label', { class: 'field' }, el('span', {}, `Type ${name} to confirm`), typed) : null,
+      el('div', { class: 'dialog-actions' }, no, yes)));
     dialog.onclose = () => resolve(dialog.returnValue === 'ok');
     dialog.returnValue = '';
     dialog.showModal();
@@ -136,6 +137,7 @@ function databaseOptions(team, environment, selected) {
 // Times from the API are RFC 3339 strings in UTC.
 const when = (t) => (t ? new Date(t).toLocaleString() : '');
 const pct = (r) => (r === null || r === undefined ? '–' : `${Math.round(r * 100)}%`);
+const RATE_TONES = { high: 'success', mid: 'warning', low: 'fail' };
 const rateClass = (r) => (r === null || r === undefined ? '' : r >= 0.9 ? 'high' : r >= 0.6 ? 'mid' : 'low');
 const teamName = (team) => (state.me.memberships.find((m) => m.team === team) || {}).teamName || team;
 const membership = (team) => state.me.memberships.find((m) => m.team === team) || { team, teamName: team, role: state.roles[team] };
@@ -144,12 +146,25 @@ const enabledIn = (team, environment) =>
 
 // A finished run with too many unanswered questions has no pass rate: it measured the outage, not the agent.
 const unreliable = (run) => run.status === 'success' && run.summary.reliable === false;
-const startedBy = (run) => [run.triggeredBy, run.agent ? el('span', { class: 'agent' }, 'through an AI agent') : null];
+const startedBy = (run) => [run.triggeredBy, run.agent ? el('span', { class: 'agent' }, 'Through an AI agent') : null];
 
-function statusChip(run) {
-  return unreliable(run) ? el('span', { class: 'chip failed' }, 'not reliable')
-    : el('span', { class: `chip ${run.status}` }, run.status);
+// A status colours its dot and its words (design-system.css): success, warning, fail, or grey for the rest.
+const TONES = { success: 'success', queued: 'warning', running: 'warning', failed: 'fail', error: 'fail' };
+const STATUS_LABELS = { success: 'Succeeded', cancelled: 'Stopped' };
+const statusLabel = (status) => STATUS_LABELS[status] || (status ? status[0].toUpperCase() + status.slice(1) : '');
+const environmentLabel = (environment) => ENVIRONMENTS[environment] || environment;
+function chip(tone, label, title) {
+  return el('span', { class: `chip ${tone}`, title }, el('i', { class: `status-dot ${tone}`, 'aria-hidden': 'true' }), label);
 }
+function statusChip(run) {
+  return unreliable(run) ? chip('fail', 'Not reliable') : chip(TONES[run.status] || 'idle', statusLabel(run.status));
+}
+// An on/off setting is a switch: a button with role="switch", named by the label around it.
+function sw(checked, disabled = false) {
+  return el('button', { type: 'button', class: 'switch', role: 'switch', 'aria-checked': String(checked), disabled,
+    onclick: (event) => event.currentTarget.setAttribute('aria-checked', String(event.currentTarget.getAttribute('aria-checked') !== 'true')) });
+}
+const switchedOn = (control) => control.getAttribute('aria-checked') === 'true';
 
 // Home: question sets
 
@@ -158,17 +173,22 @@ async function home() {
   crumbs({ label: 'Question sets' });
   const { questionSets } = await api('GET', '/question-sets');
   state.sets = questionSets;
-  $('new-set').hidden = !state.me.memberships.some((m) => WRITERS.includes(m.role));
+  $('new-set').hidden = !state.me.memberships.some((m) => WRITERS.includes(m.role)) || !$('new-set-form').hidden;
   $('set-list').replaceChildren(...(questionSets.length ? questionSets.map((s) => {
     const last = s.lastRun;
     const rate = last && last.summary ? last.summary.passRate : null;
+    const scored = last && last.status === 'success' && !unreliable(last);
     return el('a', { class: 'card set-card', href: `#/sets/${s.id}` },
-      el('p', { class: 'eyebrow' }, `${teamName(s.team)} · ${s.environment}`),
+      el('p', { class: 'eyebrow' }, `${teamName(s.team)} · ${environmentLabel(s.environment)}`),
       el('h2', {}, s.name),
-      el('div', { class: `rate ${last && last.status === 'success' ? rateClass(rate) : ''}` },
-        last && last.status === 'success' ? pct(rate) : '–'),
-      el('p', { class: 'small' }, last ? `Last run ${when(last.createdAt)} · ${unreliable(last) ? 'not reliable' : last.status}` : 'Not run yet'));
-  }) : [el('p', {}, 'No question sets yet.')]));
+      // The pass rate is a judged value: its dot says how good it is, the number says how much.
+      el('div', { class: 'rate' }, scored ? el('i', { class: `status-dot ${RATE_TONES[rateClass(rate)] || ''}`, 'aria-hidden': 'true' }) : null,
+        scored ? pct(rate) : '–'),
+      el('p', { class: 'small' }, last ? `Last run ${when(last.createdAt)} · ${unreliable(last) ? 'not reliable' : statusLabel(last.status).toLowerCase()}` : 'Not run yet'));
+  }) : [el('div', { class: 'card empty-state' }, el('h3', {}, 'No question sets yet'),
+    el('p', {}, state.me.memberships.some((m) => WRITERS.includes(m.role))
+      ? 'Create one with New question set, or ask your AI agent to write cases for a semantic model.'
+      : 'A writer in your team creates them; their runs show here.'))]));
   $('mcp-command').textContent = `Address    ${location.origin}/mcp\nClient ID  iceberg-evaluations-mcp`;
 }
 
@@ -177,7 +197,7 @@ async function newSetForm() {
   const teams = state.me.memberships.filter((m) => WRITERS.includes(m.role));
   const team = el('select', { name: 'team' }, teams.map((m) => el('option', { value: m.team }, m.teamName)));
   const environment = el('select', { name: 'environment' },
-    ['development', 'acceptance', 'production'].map((e) => el('option', { value: e }, e)));
+    Object.entries(ENVIRONMENTS).map(([value, label]) => el('option', { value }, label)));
   const model = el('select', { name: 'model' }, el('option', { value: '' }, 'Choose a team and environment'));
   const name = el('input', { type: 'text', name: 'name', placeholder: 'flights_checks', required: true });
   const target = el('select', { name: 'target' });
@@ -221,17 +241,17 @@ async function newSetForm() {
   form.replaceChildren(
     el('h2', {}, 'New question set'),
     el('div', { class: 'form-grid' },
-      el('label', { class: 'field' }, el('span', { class: 'eyebrow' }, 'Team'), team),
-      el('label', { class: 'field' }, el('span', { class: 'eyebrow' }, 'Environment'), environment),
-      el('label', { class: 'field' }, el('span', { class: 'eyebrow' }, 'Name'), name)),
+      el('label', { class: 'field' }, el('span', {}, 'Team'), team),
+      el('label', { class: 'field' }, el('span', {}, 'Environment'), environment),
+      el('label', { class: 'field' }, el('span', {}, 'Name'), name)),
     off,
-    el('label', { class: 'field' }, el('span', { class: 'eyebrow' }, 'Semantic model'), model),
-    el('label', { class: 'field' }, el('span', { class: 'eyebrow' }, 'Results to this team database (Iceberg)'), target),
-    el('label', { class: 'field' }, el('span', { class: 'eyebrow' }, 'Cases (YAML)'), yaml),
+    el('label', { class: 'field' }, el('span', {}, 'Semantic model'), model),
+    el('label', { class: 'field' }, el('span', {}, 'Results to this team database (Iceberg)'), target),
+    el('label', { class: 'field' }, el('span', {}, 'Cases (YAML)'), yaml),
     error,
     el('div', { class: 'actions' },
-      el('button', { type: 'submit' }, 'Create'),
-      el('button', { type: 'button', class: 'quiet', onclick: () => { form.hidden = true; state.afterEnable = null; } }, 'Cancel')));
+      el('button', { type: 'submit', class: 'button primary' }, 'Create'),
+      el('button', { type: 'button', class: 'button ghost', onclick: () => { form.hidden = true; $('new-set').hidden = false; state.afterEnable = null; } }, 'Cancel')));
   form.onsubmit = async (event) => {
     event.preventDefault();
     const chosen = models[Number(model.value)];
@@ -245,6 +265,8 @@ async function newSetForm() {
     } catch (e) { error.textContent = e.message; }
   };
   form.hidden = false;
+  // One accent button per view: while the form is open, its Create is the one.
+  $('new-set').hidden = true;
   state.afterEnable = loadModels;
   await loadModels();
 }
@@ -258,18 +280,18 @@ async function questionSet(id, view) {
   state.view = view || state.view;
   state.picked = [];
   crumbs({ label: 'Question sets', href: '#/' }, { label: set.name });
-  $('set-team').textContent = `${teamName(set.team)} · ${set.environment} · version ${set.version}`;
+  $('set-team').textContent = `${teamName(set.team)} · ${environmentLabel(set.environment)} · version ${set.version}`;
   $('set-name').textContent = set.name;
   const mayRun = set.role && (set.environment === 'development' ? WRITERS : ADMINS).includes(set.role);
   const model = el('input', { type: 'text', placeholder: 'The agent\'s default', size: 28 });
-  $('set-actions').replaceChildren(...(mayRun ? [el('label', { class: 'field' }, el('span', { class: 'eyebrow' }, 'LLM'), model), el('button', { type: 'button', onclick: async () => {
+  $('set-actions').replaceChildren(...(mayRun ? [el('label', { class: 'field' }, el('span', {}, 'LLM'), model), el('button', { type: 'button', class: 'button primary', onclick: async () => {
     try {
       const run = await api('POST', `/question-sets/${id}/runs`, { llmModel: model.value.trim() });
       state.view = 'runs';
       await questionSet(id);
       notice(`Run ${run.id} started.`);
     } catch (e) { notice(e.message, true); }
-  } }, 'Run now'), el('button', { type: 'button', class: 'quiet', title: 'One run with the semantic model and one where the same LLM has only the table schemas', onclick: async () => {
+  } }, 'Run now'), el('button', { type: 'button', class: 'button', title: 'One run with the semantic model and one where the same LLM has only the table schemas', onclick: async () => {
     try {
       await api('POST', `/question-sets/${id}/measure-semantic-model`, { llmModel: model.value.trim() });
       state.view = 'runs';
@@ -318,7 +340,7 @@ function watchRuns() {
 
 function runsView(set) {
   if (!set.runs.length) return [el('p', {}, 'No runs yet. Run the question set to see how the agent does.')];
-  const compare = el('button', { type: 'button', class: 'quiet', id: 'compare-runs', disabled: state.picked.length !== 2, onclick: () => {
+  const compare = el('button', { type: 'button', class: 'button', id: 'compare-runs', disabled: state.picked.length !== 2, onclick: () => {
     const [a, b] = state.picked;
     location.hash = `#/compare/${a}/${b}`;
   } }, 'Compare two runs');
@@ -340,9 +362,9 @@ function runsTable(set) {
       el('td', {}, statusChip(run)),
       el('td', { class: 'nowrap' }, unreliable(run) ? `${s.errors} of ${s.cases} got no answer`
         : run.status === 'success' ? `${pct(s.passRate)} (${s.passed}/${s.answered ?? s.cases})` : run.error || ''),
-      el('td', {}, run.llmModel || 'default',
-        run.arm === 'control' ? el('span', { class: 'agent' }, 'schemas only') : null,
-        measured ? el('a', { class: 'agent', href: `#/compare/${run.id}/${partner.id}` }, 'what the model adds') : null),
+      el('td', {}, run.llmModel || 'Default',
+        run.arm === 'control' ? el('span', { class: 'agent' }, 'Schemas only') : null,
+        measured ? el('a', { class: 'agent', href: `#/compare/${run.id}/${partner.id}` }, 'What the model adds') : null),
       el('td', { class: 'nowrap' }, s.inputTokens !== undefined ? `${s.inputTokens + s.outputTokens} tokens` : ''),
       el('td', {}, startedBy(run)));
   });
@@ -374,13 +396,13 @@ function casesView(set) {
   return [
     el('section', { class: 'card' }, el('h2', {}, 'Cases'),
       el('p', { class: 'small' }, 'Each case has a question and one expected outcome: query (the governed query that answers it), refusal (an error code the agent must explain), clarify (ask back) or decline (no answer from this model).'),
-      el('label', { class: 'field' }, el('span', { class: 'eyebrow' }, 'Cases (YAML)'), yaml),
-      editable ? el('div', { class: 'actions' }, el('label', { class: 'field' }, el('span', { class: 'eyebrow' }, 'What changed'), note),
-        el('button', { type: 'button', onclick: save }, 'Save')) : null),
+      el('label', { class: 'field' }, el('span', {}, 'Cases (YAML)'), yaml),
+      editable ? el('div', { class: 'actions' }, el('label', { class: 'field' }, el('span', {}, 'What changed'), note),
+        el('button', { type: 'button', class: 'button', onclick: save }, 'Save')) : null),
     editable ? el('section', { class: 'card' }, el('h2', {}, 'Import questions'),
       el('p', { class: 'small' }, 'Paste a semantic model\'s <name>.questions.sql. Questions with the same name are replaced.'),
-      el('label', { class: 'field' }, el('span', { class: 'eyebrow' }, 'Questions (SQL)'), sql),
-      el('div', { class: 'actions' }, el('button', { type: 'button', class: 'quiet', onclick: importSql }, 'Import'))) : null,
+      el('label', { class: 'field' }, el('span', {}, 'Questions (SQL)'), sql),
+      el('div', { class: 'actions' }, el('button', { type: 'button', class: 'button', onclick: importSql }, 'Import'))) : null,
     el('section', { class: 'card' }, el('h2', {}, 'Versions'),
       el('table', {}, el('tbody', {}, set.versions.map((v) => el('tr', {},
         el('td', { class: 'nowrap' }, `v${v.version}`), el('td', {}, `${v.cases} cases`), el('td', {}, v.note),
@@ -401,18 +423,19 @@ function schedulesView(set) {
   };
   // A schedule that is off has no next run.
   const rows = set.schedules.map((s) => el('tr', {},
-    el('td', {}, el('code', {}, s.cron)), el('td', {}, s.llmModel || 'default'),
-    el('td', {}, s.enabled ? 'on' : 'off'), el('td', { class: 'nowrap' }, s.nextRunAt ? `next ${when(s.nextRunAt)}` : ''),
+    el('td', {}, el('code', {}, s.cron)), el('td', {}, s.llmModel || 'Default'),
+    el('td', {}, chip(s.enabled ? 'success' : 'idle', s.enabled ? 'On' : 'Off')), el('td', { class: 'nowrap' }, s.nextRunAt ? `Next ${when(s.nextRunAt)}` : ''),
     el('td', {}, admin ? el('div', { class: 'actions' },
-      el('button', { type: 'button', class: 'quiet', onclick: () => change(() => api('PATCH', `/schedules/${s.id}`, { enabled: !s.enabled })) }, s.enabled ? 'Turn off' : 'Turn on'),
-      el('button', { type: 'button', class: 'quiet', onclick: () => change(() => api('DELETE', `/schedules/${s.id}`)) }, 'Delete')) : '')));
+      el('button', { type: 'button', class: 'button small', onclick: () => change(() => api('PATCH', `/schedules/${s.id}`, { enabled: !s.enabled })) }, s.enabled ? 'Turn off' : 'Turn on'),
+      el('button', { type: 'button', class: 'button danger small', onclick: () => change(() => api('DELETE', `/schedules/${s.id}`)) }, 'Delete')) : '')));
   return [
-    rows.length ? el('table', {}, el('tbody', {}, rows)) : el('p', {}, 'No schedules.'),
+    rows.length ? el('section', { class: 'card' }, el('h2', {}, `Schedules (${rows.length})`), el('table', {}, el('tbody', {}, rows)))
+      : el('p', {}, 'No schedules. A scheduled run asks the same questions on a cron schedule, in UTC.'),
     admin ? el('section', { class: 'card' }, el('h2', {}, 'Add a schedule'),
       el('div', { class: 'form-grid' },
-        el('label', { class: 'field' }, el('span', { class: 'eyebrow' }, 'Cron (UTC)'), cron),
-        el('label', { class: 'field' }, el('span', { class: 'eyebrow' }, 'LLM'), model)),
-      el('div', { class: 'actions' }, el('button', { type: 'button', onclick: async () => {
+        el('label', { class: 'field' }, el('span', {}, 'Cron (UTC)'), cron),
+        el('label', { class: 'field' }, el('span', {}, 'LLM'), model)),
+      el('div', { class: 'actions' }, el('button', { type: 'button', class: 'button', onclick: async () => {
         try {
           await api('POST', `/question-sets/${set.id}/schedules`, { cron: cron.value.trim(), llmModel: model.value.trim() });
           state.view = 'schedules';
@@ -432,11 +455,11 @@ function settingsView(set) {
       el('dt', {}, 'Agent'), el('dd', {}, set.agent),
       el('dt', {}, 'Model'), el('dd', {}, `${set.model.database} / ${set.model.namespace.join('.')} / ${set.model.name}`),
       el('dt', {}, 'Created'), el('dd', {}, `${when(set.createdAt)} by ${set.createdBy}`)),
-    el('label', { class: 'field' }, el('span', { class: 'eyebrow' }, 'Description'), description),
-    el('label', { class: 'field' }, el('span', { class: 'eyebrow' }, 'Judge rubric (with an LLM judge configured)'), rubric),
-    el('label', { class: 'field' }, el('span', { class: 'eyebrow' }, 'Results to this team database (Iceberg)'), target),
+    el('label', { class: 'field' }, el('span', {}, 'Description'), description),
+    el('label', { class: 'field' }, el('span', {}, 'Judge rubric (with an LLM judge configured)'), rubric),
+    el('label', { class: 'field' }, el('span', {}, 'Results to this team database (Iceberg)'), target),
     editable ? el('div', { class: 'actions' },
-      el('button', { type: 'button', onclick: async () => {
+      el('button', { type: 'button', class: 'button', onclick: async () => {
         try {
           await api('PATCH', `/question-sets/${set.id}`, { description: description.value, rubric: rubric.value,
             targetDatabase: target.value.trim() });
@@ -445,7 +468,7 @@ function settingsView(set) {
           notice('Saved.');
         } catch (e) { notice(e.message, true); }
       } }, 'Save'),
-      el('button', { type: 'button', class: 'danger', onclick: async () => {
+      el('button', { type: 'button', class: 'button danger', onclick: async () => {
         // The API wants the exact name back, so a slip of the hand deletes nothing.
         if (!await confirmDialog(`Delete ${set.name}?`, 'Its versions, runs and schedules go. The results in Iceberg stay.', 'Delete question set', set.name)) return;
         try { await api('DELETE', `/question-sets/${set.id}?confirmName=${encodeURIComponent(set.name)}`); location.hash = '#/'; } catch (e) { notice(e.message, true); }
@@ -456,7 +479,7 @@ function settingsView(set) {
 
 function scoreChips(scores) {
   return el('div', { class: 'chips' }, Object.entries(scores || {}).map(([name, s]) =>
-    el('span', { class: `chip ${s.value ? 'pass' : 'fail'}`, title: s.reason }, name)));
+    chip(s.value ? 'success' : 'fail', name, s.reason)));
 }
 
 // While the run is going it is drawn again in place every few seconds: open answers stay open, focus
@@ -469,9 +492,9 @@ async function runPage(id, refresh = false) {
   const before = $('run-view').dataset.status;
   crumbs({ label: 'Question sets', href: '#/' }, { label: run.questionSetName, href: `#/sets/${run.questionSet}` },
     { label: 'Run' });
-  $('run-eyebrow').textContent = `${run.questionSetName} · version ${run.version} · ${run.llmModel || 'default LLM'}`;
+  $('run-eyebrow').textContent = `${run.questionSetName} · version ${run.version} · ${run.llmModel || 'the default LLM'}`;
   $('run-title').textContent = unreliable(run) ? 'Not reliable'
-    : run.status === 'success' ? `${pct(run.summary.passRate)} passed` : run.status;
+    : run.status === 'success' ? `${pct(run.summary.passRate)} passed` : statusLabel(run.status);
   const s = run.summary || {};
   const view = $('run-view');
   (refresh ? redraw : (node, ...children) => node.replaceChildren(...children))(view,
@@ -486,8 +509,8 @@ async function runPage(id, refresh = false) {
     el('table', { class: 'stacked' }, el('thead', {}, el('tr', {}, ['Case', 'Expected', 'Result', 'Scores', 'Answer'].map((h) => el('th', {}, h)))),
       el('tbody', {}, run.cases.map((c) => el('tr', {},
         el('td', {}, el('strong', {}, c.name), el('div', { class: 'reason' }, c.question)),
-        el('td', { 'data-label': 'Expected' }, c.kind),
-        el('td', { 'data-label': 'Result' }, el('span', { class: `chip ${c.passed ? 'pass' : 'fail'}` }, c.passed ? 'pass' : 'fail')),
+        el('td', { 'data-label': 'Expected' }, el('span', { class: 'tag' }, c.kind)),
+        el('td', { 'data-label': 'Result' }, chip(c.passed ? 'success' : 'fail', c.passed ? 'Passed' : 'Failed')),
         el('td', { 'data-label': 'Scores' }, scoreChips(c.scores), ...Object.entries(c.scores || {}).filter(([, v]) => !v.value)
           .map(([k, v]) => el('div', { class: 'reason' }, `${k}: ${v.reason}`))),
         el('td', { 'data-label': 'Answer' }, c.error ? el('span', { class: 'small error' }, c.error) : el('details', { 'data-key': c.name },
@@ -499,13 +522,16 @@ async function runPage(id, refresh = false) {
   if (run.status === 'queued' || run.status === 'running') schedulePoll(() => runPage(id, true), 3000);
 }
 
+const CHANGES = { fixed: 'Fixed', broken: 'Broken', same: 'Same', no_answer: 'No answer' };
+const CHANGE_TONES = { fixed: 'success', broken: 'fail', no_answer: 'warning' };
+
 async function comparePage(a, b) {
   show('run');
   $('run-notice').textContent = '';
   delete $('run-view').dataset.status;
   const result = await api('GET', `/runs/${a}/compare/${b}`);
   crumbs({ label: 'Question sets', href: '#/' }, { label: 'Compare' });
-  $('run-eyebrow').textContent = `${result.baseline.llmModel || 'default'} → ${result.candidate.llmModel || 'default'}`;
+  $('run-eyebrow').textContent = `${result.baseline.llmModel || 'Default LLM'} → ${result.candidate.llmModel || 'default LLM'}`;
   $('run-title').textContent = result.reliable ? `${result.change.fixed} fixed · ${result.change.broken} broken`
     : 'Not reliable';
   if (!result.reliable) $('run-eyebrow').textContent += ' · one of these runs got too few answers to compare';
@@ -519,11 +545,11 @@ async function comparePage(a, b) {
     el('p', { class: 'small' }, `${up.questions} questions both answered, on the checks both have. The right answer is the semantic model's own query, so this measures matching its definitions: agreed definitions are part of what it adds.`),
     el('table', {}, el('thead', {}, el('tr', {}, ['Expected', 'Questions', 'Schemas only', 'Semantic model', 'Points'].map((h) => el('th', {}, h)))),
       el('tbody', {}, Object.entries(up.byKind).map(([kind, r]) => el('tr', {},
-        el('td', {}, kind), el('td', {}, r.questions), el('td', {}, pct(r.control)), el('td', {}, pct(r.semantic)), el('td', {}, r.points)))))) : '', el('table', { class: 'stacked' },
+        el('td', {}, el('span', { class: 'tag' }, kind)), el('td', {}, r.questions), el('td', {}, pct(r.control)), el('td', {}, pct(r.semantic)), el('td', {}, r.points)))))) : '', el('table', { class: 'stacked' },
     el('thead', {}, el('tr', {}, ['Case', 'Change', 'Before', 'After'].map((h) => el('th', {}, h)))),
     el('tbody', {}, result.cases.map((c) => el('tr', {},
       el('td', {}, el('strong', {}, c.name), el('div', { class: 'reason' }, c.question)),
-      el('td', { 'data-label': 'Change' }, el('span', { class: `chip ${c.change}` }, c.change)),
+      el('td', { 'data-label': 'Change' }, chip(CHANGE_TONES[c.change] || 'idle', CHANGES[c.change] || c.change)),
       el('td', { 'data-label': 'Before' }, c.baseline ? scoreChips(c.baseline.scores) : '–', c.baseline ? el('p', { class: 'answer' }, c.baseline.answer) : null),
       el('td', { 'data-label': 'After' }, c.candidate ? scoreChips(c.candidate.scores) : '–', c.candidate ? el('p', { class: 'answer' }, c.candidate.answer) : null))))));
 }
@@ -533,7 +559,7 @@ async function comparePage(a, b) {
 async function livePage(team, environment) {
   show('live');
   crumbs({ label: 'Question sets', href: '#/' }, { label: 'Settings', href: IcebergSettings.href(team) }, { label: 'Live' });
-  $('live-eyebrow').textContent = `${teamName(team)} · ${environment}`;
+  $('live-eyebrow').textContent = `${teamName(team)} · ${environmentLabel(environment)}`;
   const say = (text, error = false) => tell('live-notice', 'live-alert', text, error);
   const setting = await api('GET', `/teams/${team}/environments/${environment}/live`);
   const { reviews } = await api('GET', `/teams/${team}/environments/${environment}/reviews?status=open`);
@@ -541,7 +567,7 @@ async function livePage(team, environment) {
   const targets = sets.filter((s) => s.team === team && s.environment === environment);
   const admin = ADMINS.includes(state.roles[team]);
   const writer = WRITERS.includes(state.roles[team]);
-  const enabled = el('input', { type: 'checkbox', checked: setting.enabled });
+  const enabled = sw(setting.enabled, !ADMINS.includes(state.roles[team]));
   const sample = el('input', { type: 'number', min: 1, max: 100, value: setting.samplePct });
   const cron = el('input', { type: 'text', value: setting.cron });
   const target = el('select', {}, databaseOptions(team, environment, setting.targetDatabase));
@@ -552,12 +578,12 @@ async function livePage(team, environment) {
       el('p', { class: 'small' }, 'While this is on, Conversational BI keeps this team\'s conversations in this environment for its retention period, and only the Evaluations extension reads them. Switching it off deletes them.'),
       el('label', { class: 'check' }, enabled, 'Score new conversations'),
       el('div', { class: 'form-grid' },
-        el('label', { class: 'field' }, el('span', { class: 'eyebrow' }, 'Sample %'), sample),
-        el('label', { class: 'field' }, el('span', { class: 'eyebrow' }, 'Check (cron, UTC)'), cron),
-        el('label', { class: 'field' }, el('span', { class: 'eyebrow' }, 'Scores to database'), target)),
-      admin ? el('div', { class: 'actions' }, el('button', { type: 'button', onclick: async () => {
+        el('label', { class: 'field' }, el('span', {}, 'Sample %'), sample),
+        el('label', { class: 'field' }, el('span', {}, 'Check (cron, UTC)'), cron),
+        el('label', { class: 'field' }, el('span', {}, 'Scores to database'), target)),
+      admin ? el('div', { class: 'actions' }, el('button', { type: 'button', class: 'button primary', onclick: async () => {
         try {
-          await api('PATCH', `/teams/${team}/environments/${environment}/live`, { enabled: enabled.checked,
+          await api('PATCH', `/teams/${team}/environments/${environment}/live`, { enabled: switchedOn(enabled),
             samplePct: Number(sample.value), cron: cron.value.trim(), targetDatabase: target.value.trim() });
           await livePage(team, environment);
           say('Saved.');
@@ -568,14 +594,14 @@ async function livePage(team, environment) {
     el('section', { class: 'card' }, el('h2', {}, `To review (${reviews.length})`),
       reviews.length ? el('table', {}, el('tbody', {}, reviews.map((r) => {
         const into = el('select', {}, targets.map((s) => el('option', { value: s.id }, s.name)));
-        const intoField = el('label', { class: 'field' }, el('span', { class: 'eyebrow' }, 'Into question set'), into);
+        const intoField = el('label', { class: 'field' }, el('span', {}, 'Into question set'), into);
         return el('tr', {},
           el('td', {}, el('strong', {}, r.question), el('p', { class: 'answer' }, r.answer),
-            el('div', { class: 'reason' }, `${when(r.askedAt)} · ${r.llmModel || 'default LLM'}`)),
+            el('div', { class: 'reason' }, `${when(r.askedAt)} · ${r.llmModel || 'the default LLM'}`)),
           el('td', {}, scoreChips(r.scores), ...Object.entries(r.scores).filter(([, v]) => !v.value)
             .map(([k, v]) => el('div', { class: 'reason' }, `${k}: ${v.reason}`))),
           el('td', {}, writer ? el('div', { class: 'actions' },
-            el('button', { type: 'button', class: 'quiet', onclick: async () => {
+            el('button', { type: 'button', class: 'button ghost', onclick: async () => {
               try {
                 await api('PATCH', `/reviews/${r.id}`, { status: 'dismissed' });
                 await livePage(team, environment);
@@ -583,7 +609,7 @@ async function livePage(team, environment) {
               } catch (e) { say(e.message, true); }
             } }, 'Dismiss'),
             targets.length ? intoField : null,
-            targets.length ? el('button', { type: 'button', onclick: async () => {
+            targets.length ? el('button', { type: 'button', class: 'button', onclick: async () => {
               try {
                 const done = await api('POST', `/reviews/${r.id}/promote`, { questionSet: into.value });
                 await livePage(team, environment);
@@ -617,7 +643,7 @@ async function route() {
     else await home();
   } catch (e) {
     show('home');
-    $('set-list').replaceChildren(el('p', { class: 'small error', role: 'alert' }, e.message));
+    $('set-list').replaceChildren(el('div', { class: 'notice error', role: 'alert' }, e.message));
   }
 }
 
@@ -661,7 +687,7 @@ async function start() {
   } catch (error) {
     if (!$('signin').hidden) return;
     show('loading');
-    document.querySelector('#loading p').textContent = error.message;
+    Object.assign(document.querySelector('#loading p'), { className: 'notice error', textContent: error.message });
   }
 }
 

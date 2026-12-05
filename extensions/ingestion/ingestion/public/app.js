@@ -73,7 +73,19 @@ function duration(run) {
   if (s < 3600) return `${Math.floor(s / 60)} min ${s % 60} s`;
   return `${Math.floor(s / 3600)} h ${Math.round((s % 3600) / 60)} min`;
 }
-function chip(status, label) { return h('span', {class: `chip ${status}`}, h('i', {class: `status ${status}`, 'aria-hidden': 'true'}), label || status); }
+// A status in words, in sentence case.
+const STATUS_WORDS = {success: 'Succeeded', failed: 'Failed', error: 'Error', running: 'Running', queued: 'Queued', cancelled: 'Stopped',
+  incomplete: 'Incomplete', partial: 'Partial'};
+const capital = text => text ? text[0].toUpperCase() + text.slice(1) : text;
+const statusWord = status => STATUS_WORDS[status] || capital(String(status).replace('_', ' '));
+function chip(status, label) { return h('span', {class: `chip ${status}`}, h('i', {class: `status ${status}`, 'aria-hidden': 'true'}), label || statusWord(status)); }
+// An on/off setting: a switch (role="switch"); put it in a label that names it. isOn reads it.
+function switchControl(checked) {
+  const control = h('button', {type: 'button', class: 'switch', role: 'switch', 'aria-checked': String(Boolean(checked))});
+  control.addEventListener('click', () => control.setAttribute('aria-checked', String(!isOn(control))));
+  return control;
+}
+const isOn = control => control.getAttribute('aria-checked') === 'true';
 function typeChip(type) { return h('span', {class: 'chip type', text: SOURCE_LABELS[type] || type}); }
 function target(p) {
   return h('span', {class: 'target'}, p.databaseName || p.database, h('span', {class: 'sep', 'aria-hidden': 'true', text: '›'}),
@@ -191,7 +203,7 @@ async function render(keep = false) {
     if (token === renderToken && !keep) window.scrollTo(0, 0);
   } catch (error) {
     if (error.signin) return;
-    if (!me) { show('loading'); $('#loading p').textContent = error.message; return; }
+    if (!me) { show('loading'); fill($('#loading'), h('p', {class: 'notice error', role: 'alert', text: error.message})); return; }
     show('page'); failure(error);
   }
 }
@@ -220,9 +232,9 @@ async function renderList(token) {
         h('button', {type: 'button', 'aria-pressed': String(route.environment === value), text: label, onclick: () => setFilter({environment: value})}))));
   const body = pipelines.length ? pipelineTable(pipelines) : emptyState(adminTeams.length > 0);
   fill($('#content'),
-    heading('INGESTION', h('h1', {}, 'Your pipelines', h('span', {class: 'dot-accent', text: '.'})),
+    heading('Ingestion', h('h1', {text: 'Your pipelines'}),
       'Declarative dlt pipelines that load REST APIs, databases and files into your teams\' Iceberg databases, as each team\'s service account.',
-      adminTeams.length ? h('a', {class: 'button', href: '#/new', text: 'New pipeline'}) : null),
+      adminTeams.length ? h('a', {class: 'button primary', href: '#/new', text: 'New pipeline'}) : null),
     filters, body, agentCard());
   if (pipelines.some(p => ACTIVE.has(p.lastRun?.status))) watchList(token, query, pipelines);
 }
@@ -262,13 +274,13 @@ function pipelineTable(pipelines) {
 
 function emptyState(admin) {
   return h('section', {class: 'card empty-state'},
-    h('p', {class: 'eyebrow', text: 'NO PIPELINES YET'}),
-    h('h2', {text: 'Bring data in, without code.'}),
+    h('h2', {text: 'No pipelines yet'}),
+    h('p', {class: 'lead', text: 'Bring data in, without code.'}),
     h('p', {text: 'A pipeline names a source — a REST API, a PostgreSQL or MySQL table, or a CSV, JSONL or Parquet file — and the database and namespace it loads into. Runs happen in an isolated container as the team\'s service account, now or on a schedule. Loaded tables show "Produced by dlt" in the catalog.'}),
     h('ol', {class: 'how'},
-      h('li', {}, h('span', {text: '[ 01 ]'}), 'Start from a template'),
-      h('li', {}, h('span', {text: '[ 02 ]'}), 'Set the source\'s secrets'),
-      h('li', {}, h('span', {text: '[ 03 ]'}), 'Run it now or on a schedule')),
+      h('li', {}, h('span', {'aria-hidden': 'true', text: '1'}), 'Start from a template'),
+      h('li', {}, h('span', {'aria-hidden': 'true', text: '2'}), 'Set the source\'s secrets'),
+      h('li', {}, h('span', {'aria-hidden': 'true', text: '3'}), 'Run it now or on a schedule')),
     admin ? h('div', {class: 'actions'}, h('a', {class: 'button', href: '#/new', text: 'Start from a template'}))
       : h('p', {class: 'small-print', text: 'A team administrator creates pipelines. You can follow their runs here.'}));
 }
@@ -307,8 +319,8 @@ async function renderEditor(token) {
   const adminTeams = me.memberships.filter(m => isAdmin(m.role));
   if (!editing && !adminTeams.length) {
     crumbs(['New pipeline']);
-    return fill($('#content'), heading('NEW PIPELINE', h('h1', {class: 'compact', text: 'Only team administrators create pipelines.'}),
-      'Ask an administrator of your team, or follow existing pipelines.', h('a', {class: 'button quiet', href: '#/', text: 'Back to pipelines'})));
+    return fill($('#content'), heading('New pipeline', h('h1', {text: 'Only team administrators create pipelines'}),
+      'Ask an administrator of your team, or follow existing pipelines.', h('a', {class: 'button', href: '#/', text: 'Back to pipelines'})));
   }
   const template = !editing && route.template ? templates.find(t => t.id === route.template) : null;
   const blankType = !editing && !template && BLANKS[route.type] ? route.type : null;
@@ -324,8 +336,8 @@ async function renderEditor(token) {
       Object.keys(BLANKS).map(type => h('button', {type: 'button', class: 'template blank', 'aria-pressed': String(blankType === type),
         onclick: () => { location.hash = `#/new?type=${type}`; }},
         typeChip(type), h('h3', {text: `Blank ${SOURCE_LABELS[type]}`}), h('p', {text: 'Write the definition yourself.'})))));
-  const head = heading(editing ? 'EDIT PIPELINE' : 'NEW PIPELINE',
-    h('h1', {class: 'compact', text: editing ? existing.name : 'Bring data in'}),
+  const head = heading(editing ? 'Edit pipeline' : 'New pipeline',
+    h('h1', {text: editing ? existing.name : 'Bring data in'}),
     editing ? 'Changes apply from the next run. A new host removes the secrets; a new database or namespace starts loading from scratch.'
       : 'Pick a template, adapt the definition and check it. Secrets are set after the pipeline exists.');
   if (!chosen) return fill($('#content'), head, picker);
@@ -357,9 +369,9 @@ async function renderEditor(token) {
   const editor = h('textarea', {id: 'f-source', class: 'editor', spellcheck: 'false', autocapitalize: 'off', 'aria-describedby': 'source-tab source-status'});
   editor.value = JSON.stringify(start.source, null, 2);
   tabIndents(editor);
-  const sourceStatus = h('span', {id: 'source-status', class: 'help', 'aria-live': 'polite'});
+  const sourceStatus = h('small', {id: 'source-status', 'aria-live': 'polite'});
   const sourceField = h('label', {class: 'field'}, h('span', {text: `Source definition · ${SOURCE_LABELS[type]}`}), editor,
-    h('span', {id: 'source-tab', class: 'help', text: TAB_HINT}), sourceStatus);
+    h('small', {id: 'source-tab', text: TAB_HINT}), sourceStatus);
   const hintsBody = h('tbody');
   const result = h('div', {class: 'card result', 'aria-live': 'polite'});
 
@@ -367,11 +379,11 @@ async function renderEditor(token) {
     try {
       const value = JSON.parse(editor.value);
       if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('The definition must be a JSON object.');
-      sourceField.classList.remove('invalid'); sourceStatus.className = 'help';
+      editor.removeAttribute('aria-invalid'); sourceStatus.className = '';
       sourceStatus.textContent = 'Refer to secrets as "$secret:<name>"; never put their values here.';
       state.source = value; return value;
     } catch (error) {
-      sourceField.classList.add('invalid'); sourceStatus.className = 'error-text';
+      editor.setAttribute('aria-invalid', 'true'); sourceStatus.className = 'field-error';
       sourceStatus.textContent = `Not valid JSON: ${error.message}`; return null;
     }
   }
@@ -381,11 +393,11 @@ async function renderEditor(token) {
       const hint = hints[n] = hints[n] || {writeDisposition: 'append', primaryKey: [], partition: []};
       return h('tr', {},
         h('td', {text: n}),
-        h('td', {}, h('select', {'aria-label': `How ${n} is written`, onchange: e => { hint.writeDisposition = e.target.value; }},
+        h('td', {}, h('select', {class: 'input', 'aria-label': `How ${n} is written`, onchange: e => { hint.writeDisposition = e.target.value; }},
           Object.entries(DISPOSITIONS).map(([v, label]) => h('option', {value: v, text: label, selected: (hint.writeDisposition || 'append') === v})))),
-        h('td', {}, h('input', {class: 'inline', 'aria-label': `Primary key of ${n}`, value: (hint.primaryKey || []).join(', '), placeholder: 'id',
+        h('td', {}, h('input', {class: 'input', 'aria-label': `Primary key of ${n}`, value: (hint.primaryKey || []).join(', '), placeholder: 'id',
           oninput: e => { hint.primaryKey = list(e.target.value); }})),
-        h('td', {}, h('input', {class: 'inline', 'aria-label': `Partition columns of ${n}`, value: (hint.partition || []).join(', '), placeholder: '—',
+        h('td', {}, h('input', {class: 'input', 'aria-label': `Partition columns of ${n}`, value: (hint.partition || []).join(', '), placeholder: '—',
           oninput: e => { hint.partition = list(e.target.value); }})));
     }) : h('tr', {}, h('td', {colspan: 4, class: 'muted', text: 'The definition names no endpoints, tables or file yet.'})));
   }
@@ -406,7 +418,7 @@ async function renderEditor(token) {
     try {
       const checked = await send('/pipelines/validate', 'POST', {sourceType: type, source: data.source, resources: data.resources,
         team: state.team, environment: state.environment, database: data.database || undefined, namespace: data.namespace || undefined});
-      fill(result, h('div', {class: `notice ${checked.valid ? 'ok' : 'error'}`},
+      fill(result, h('div', {class: `notice ${checked.valid ? 'success' : 'error'}`},
         checked.valid ? 'The definition is valid.' : h('ul', {class: 'plain'}, checked.problems.map(p => h('li', {text: p})))),
         h('dl', {class: 'facts'},
           h('dt', {text: 'Loads'}), h('dd', {text: checked.resourceNames.join(', ')}),
@@ -448,7 +460,7 @@ async function renderEditor(token) {
         h('label', {class: 'field'}, h('span', {text: 'Team'}), teamSelect),
         h('label', {class: 'field'}, h('span', {text: 'Environment'}), envSelect),
         h('label', {class: 'field'}, h('span', {text: 'Database'}), dbSelect),
-        h('label', {class: 'field'}, h('span', {text: 'Namespace'}), namespace, h('span', {class: 'help', text: 'Lowercase, such as raw_crm.'}))),
+        h('label', {class: 'field'}, h('span', {text: 'Namespace'}), namespace, h('small', {text: 'Lowercase, such as raw_crm.'}))),
       h('label', {class: 'field'}, h('span', {text: 'Description'}), description)),
     h('section', {class: 'card'},
       template && h('p', {class: 'small', text: template.description}),
@@ -460,9 +472,9 @@ async function renderEditor(token) {
         h('thead', {}, h('tr', {}, ['Resource', 'Write', 'Primary key', 'Partition by'].map(t => h('th', {scope: 'col', text: t})))), hintsBody))),
     result,
     h('div', {class: 'actions'},
-      h('button', {type: 'button', class: 'quiet', text: 'Check', onclick: check}),
-      h('button', {type: 'submit', text: editing ? 'Save changes' : 'Create pipeline'}),
-      h('a', {class: 'button quiet', href: editing ? `#/pipelines/${existing.id}` : '#/', text: 'Cancel'})));
+      h('a', {class: 'button ghost', href: editing ? `#/pipelines/${existing.id}` : '#/', text: 'Cancel'}),
+      h('button', {type: 'button', class: 'button', text: 'Check', onclick: check}),
+      h('button', {type: 'submit', class: 'button primary', text: editing ? 'Save changes' : 'Create pipeline'})));
   refreshDatabases(); parse(); renderHints();
   environmentChanged = refreshDatabases;
   fill($('#content'), head, picker, form);
@@ -475,21 +487,22 @@ async function renderPipeline(token) {
   crumbs([`${teamName(p.team)} · ${p.name}`]);
   const writer = isWriter(p.role), admin = isAdmin(p.role);
   const now = runState(p), {active, enabled} = now;
-  const fullRefresh = h('input', {type: 'checkbox', id: 'full-refresh'});
-  const runButton = writer && h('button', {type: 'button',
+  const fullRefresh = switchControl(false);
+  fullRefresh.id = 'full-refresh';
+  const runButton = writer && h('button', {type: 'button', class: 'button primary',
     onclick: async event => {
       event.target.disabled = true;
       try {
-        const run = await send(`/pipelines/${p.id}/runs`, 'POST', {fullRefresh: fullRefresh.checked});
+        const run = await send(`/pipelines/${p.id}/runs`, 'POST', {fullRefresh: isOn(fullRefresh)});
         go(location.hash, [`Run started${run.fullRefresh ? ' with a full refresh' : ''}.`]);
       } catch (error) { failure(error); event.target.disabled = false; }
     }});
   if (runButton) setRunButton(runButton, now);
   fill($('#content'),
-    heading(`${teamName(p.team)} · ${LABELS[p.environment]}`.toUpperCase(), h('h1', {class: 'compact', text: p.name}), p.description,
-      runButton, writer && h('label', {class: 'check', title: 'Ignore incremental state and replace the tables\' rows'}, fullRefresh, 'Full refresh'),
-      admin && h('a', {class: 'button quiet', href: `#/pipelines/${p.id}/edit`, text: 'Edit'}),
-      admin && h('button', {type: 'button', class: 'danger', text: 'Delete', onclick: () => deletePipeline(p)})),
+    heading(`${teamName(p.team)} · ${LABELS[p.environment]}`, h('h1', {text: p.name}), p.description,
+      runButton, writer && h('label', {class: 'check', title: 'Ignore incremental state and replace the tables\' rows'}, fullRefresh, h('span', {text: 'Full refresh'})),
+      admin && h('a', {class: 'button', href: `#/pipelines/${p.id}/edit`, text: 'Edit'}),
+      admin && h('button', {type: 'button', class: 'button danger', text: 'Delete', onclick: () => deletePipeline(p)})),
     enabled ? null : IcebergSettings.notice(membership(p.team), p.environment),
     statusLine(p, now),
     h('div', {class: 'columns'},
@@ -512,7 +525,7 @@ function setRunButton(button, {active, blocked}) {
 }
 function statusLine(p, {active, blocked}) {
   return h('div', {class: 'status-line spaced', id: 'pipeline-status'},
-    p.lastRun ? chip(p.lastRun.status, `Last run ${p.lastRun.status}`) : chip('idle', 'Never run'),
+    p.lastRun ? chip(p.lastRun.status, `Last run ${statusWord(p.lastRun.status).toLowerCase()}`) : chip('idle', 'Never run'),
     typeChip(p.sourceType), h('span', {class: 'chip'}, target(p)),
     p.schedule && h('span', {class: 'chip', text: p.schedule.enabled ? `Every ${p.schedule.cron} UTC` : 'Schedule paused'}),
     blocked && !active ? h('span', {class: 'small-print', text: blocked}) : null);
@@ -539,14 +552,14 @@ function runsTable(runs) {
   if (!runs.length) return h('p', {class: 'muted small', id: 'pipeline-runs', text: 'No runs yet.'});
   return h('div', {class: 'table-wrap', id: 'pipeline-runs'}, h('table', {class: 'responsive'},
     h('thead', {}, h('tr', {}, h('th', {scope: 'col', text: 'Status'}), h('th', {scope: 'col', text: 'Started'}),
-      h('th', {scope: 'col', text: 'Duration'}), h('th', {scope: 'col', class: 'num', text: 'Rows'}), h('th', {scope: 'col', text: 'By'}))),
+      h('th', {scope: 'col', text: 'Duration'}), h('th', {scope: 'col', class: 'number', text: 'Rows'}), h('th', {scope: 'col', text: 'By'}))),
     h('tbody', {}, runs.map(r => h('tr', {class: 'run-row', onclick: event => { if (!event.target.closest('a')) location.hash = `#/runs/${r.id}`; }},
       h('td', {}, h('a', {href: `#/runs/${r.id}`, 'aria-label': `Run ${r.status}, ${when(r.createdAt)}`}, chip(r.status))),
       h('td', {class: 'nowrap'}, time(r.startedAt || r.createdAt)),
       h('td', {class: 'nowrap mono', text: duration(r)}),
-      h('td', {class: 'num', text: rows(r)}),
-      h('td', {class: 'wide small'}, r.scheduled ? 'schedule' : r.triggeredBy, r.agent && h('span', {class: 'agent', text: 'agent'}),
-        r.fullRefresh && h('span', {class: 'agent', text: 'full refresh'})))))));
+      h('td', {class: 'number', text: rows(r)}),
+      h('td', {class: 'wide small'}, r.scheduled ? 'Schedule' : r.triggeredBy, r.agent && h('span', {class: 'agent', text: 'Agent'}),
+        r.fullRefresh && h('span', {class: 'agent', text: 'Full refresh'})))))));
 }
 
 function runsCard(p) {
@@ -571,10 +584,10 @@ function secretsCard(p) {
   const names = [...new Set([...p.secretsSet, ...p.secretsMissing])].sort();
   const rowsFor = names.map(name => {
     const set = p.secretsSet.includes(name);
-    const input = h('input', {type: 'password', class: 'inline', autocomplete: 'new-password', 'aria-label': `New value for ${name}`,
+    const input = h('input', {type: 'password', class: 'input', autocomplete: 'new-password', 'aria-label': `New value for ${name}`,
       placeholder: set ? 'Replace value' : 'Value', required: true});
     return h('div', {class: 'secret-row'},
-      h('div', {class: 'head'}, h('span', {text: name}), chip(set ? 'set' : 'missing', set ? 'set' : 'missing')),
+      h('div', {class: 'head'}, h('span', {text: name}), chip(set ? 'set' : 'missing', set ? 'Set' : 'Missing')),
       admin && h('form', {onsubmit: async event => {
         event.preventDefault();
         if (!input.value) return input.focus();
@@ -582,8 +595,8 @@ function secretsCard(p) {
           await send(`/pipelines/${p.id}/secrets`, 'PATCH', {secrets: {[name]: input.value}});
           input.value = ''; go(location.hash, [`${name} is ${set ? 'replaced' : 'set'}.`]);
         } catch (error) { failure(error); }
-      }}, input, h('button', {type: 'submit', class: 'small', text: set ? 'Replace' : 'Set'}),
-        set && h('button', {type: 'button', class: 'quiet small', text: 'Remove', onclick: async () => {
+      }}, input, h('button', {type: 'submit', class: 'button small', text: set ? 'Replace' : 'Set'}),
+        set && h('button', {type: 'button', class: 'button danger small', text: 'Remove', onclick: async () => {
           if (!await confirmDialog(`Remove ${name}?`, 'Runs fail until it is set again.', 'Remove', true)) return;
           try { await send(`/pipelines/${p.id}/secrets`, 'PATCH', {secrets: {[name]: null}}); go(location.hash, [`${name} is removed.`]); }
           catch (error) { failure(error); }
@@ -597,8 +610,8 @@ function secretsCard(p) {
 
 function scheduleCard(p) {
   const admin = isAdmin(p.role), s = p.schedule;
-  const cron = h('input', {class: 'inline', value: s?.cron || '0 5 * * *', 'aria-label': 'Cron expression in UTC', autocomplete: 'off', spellcheck: 'false'});
-  const enabled = h('input', {type: 'checkbox', checked: s ? s.enabled : true});
+  const cron = h('input', {class: 'input', value: s?.cron || '0 5 * * *', 'aria-label': 'Cron expression in UTC', autocomplete: 'off', spellcheck: 'false'});
+  const enabled = switchControl(s ? s.enabled : true);
   return h('section', {class: 'card'}, h('h2', {text: 'Schedule'}),
     s ? h('dl', {class: 'facts'},
       h('dt', {text: 'Cron (UTC)'}), h('dd', {text: s.cron + (s.enabled ? '' : ' · paused')}),
@@ -608,15 +621,15 @@ function scheduleCard(p) {
       : h('p', {class: 'small', text: 'Not scheduled. Runs start only when someone runs the pipeline.'}),
     admin && h('form', {class: 'stack', onsubmit: async event => {
       event.preventDefault();
-      try { await send(`/pipelines/${p.id}/schedule`, 'PUT', {cron: cron.value.trim(), enabled: enabled.checked}); go(location.hash, ['Schedule saved.']); }
+      try { await send(`/pipelines/${p.id}/schedule`, 'PUT', {cron: cron.value.trim(), enabled: isOn(enabled)}); go(location.hash, ['Schedule saved.']); }
       catch (error) { failure(error); }
     }},
       h('div', {class: 'presets', role: 'group', 'aria-label': 'Presets'}, CRON_PRESETS.map(([label, value]) =>
-        h('button', {type: 'button', class: 'quiet', text: label, onclick: () => { cron.value = value; cron.focus(); }}))),
-      h('div', {class: 'cron-row'}, cron, h('label', {class: 'check'}, enabled, 'Enabled')),
+        h('button', {type: 'button', class: 'button quiet small', text: label, onclick: () => { cron.value = value; cron.focus(); }}))),
+      h('div', {class: 'cron-row'}, cron, h('label', {class: 'check'}, enabled, h('span', {text: 'On'}))),
       h('p', {class: 'small-print', text: 'Five fields in UTC, at most every 5 minutes. A due run is skipped while the pipeline is still running.'}),
-      h('div', {class: 'actions'}, h('button', {type: 'submit', class: 'small', text: s ? 'Save schedule' : 'Schedule'}),
-        s && h('button', {type: 'button', class: 'quiet small', text: 'Remove', onclick: async () => {
+      h('div', {class: 'actions'}, h('button', {type: 'submit', class: 'button small', text: s ? 'Save schedule' : 'Schedule'}),
+        s && h('button', {type: 'button', class: 'button ghost small', text: 'Remove', onclick: async () => {
           try { await send(`/pipelines/${p.id}/schedule`, 'DELETE'); go(location.hash, ['Schedule removed.']); } catch (error) { failure(error); }
         }}))));
 }
@@ -631,7 +644,7 @@ function detailsCard(p) {
 }
 
 async function deletePipeline(p) {
-  const input = h('input', {class: 'inline', autocomplete: 'off', 'aria-label': 'Pipeline name'});
+  const input = h('input', {class: 'input', autocomplete: 'off', 'aria-label': 'Pipeline name'});
   const ok = await confirmDialog(`Delete ${p.name}?`,
     'Its runs, schedule and secrets go. The tables it loaded stay in the database, with their data. Type the pipeline\'s name to confirm.',
     'Delete', true, input, () => input.value === p.name);
@@ -651,12 +664,12 @@ async function renderRun(token) {
   const stick = !previous || previous.scrollTop + previous.clientHeight >= previous.scrollHeight - 24;
   const log = h('pre', {id: 'run-log', class: 'log', tabindex: '0', 'aria-label': 'Run log', text: logText(logs, active)});
   fill($('#content'),
-    heading(`RUN · ${LABELS[run.environment]}`.toUpperCase(), h('h1', {class: 'compact'}, p.name), null,
-      active && isWriter(p.role) && h('button', {type: 'button', class: 'danger', id: 'stop-run', text: 'Stop run', onclick: async event => {
+    heading(`Run · ${LABELS[run.environment]}`, h('h1', {}, p.name), null,
+      active && isWriter(p.role) && h('button', {type: 'button', class: 'button danger', id: 'stop-run', text: 'Stop run', onclick: async event => {
         event.target.disabled = true;
         try { await send(`/runs/${run.id}/cancel`, 'POST'); go(location.hash, ['Stopping the run…']); } catch (error) { failure(error); }
       }}),
-      h('a', {class: 'button quiet', href: `#/pipelines/${p.id}`, text: 'Back to pipeline'})),
+      h('a', {class: 'button', href: `#/pipelines/${p.id}`, text: 'Back to pipeline'})),
     h('div', {class: 'columns'},
       h('div', {class: 'stack'},
         h('section', {class: 'card'}, h('div', {class: 'section-title'}, h('h2', {text: 'Log'}),
@@ -666,7 +679,7 @@ async function renderRun(token) {
         runFacts(run),
         h('section', {class: 'card'}, h('h2', {text: 'Where the data is'}),
           h('p', {class: 'small'}, 'Tables land in ', target(p), '. They show "Produced by dlt" in the catalog of the user portal.'),
-          me.userPortalUrl && h('a', {class: 'button quiet small', href: me.userPortalUrl, target: '_blank', rel: 'noopener', text: 'Open the catalog ↗'})))));
+          me.userPortalUrl && h('a', {class: 'button small', href: me.userPortalUrl, target: '_blank', rel: 'noopener', text: 'Open the catalog ↗'})))));
   if (stick) log.scrollTop = log.scrollHeight; else log.scrollTop = previous.scrollTop;
   if (active) watchRun(token, run, p);
 }
@@ -677,9 +690,9 @@ function runTables(run, p) {
   const tables = run.results || [], summary = run.summary || {};
   return h('section', {class: 'card', id: 'run-tables'}, h('h2', {text: 'Tables'}),
     tables.length ? h('div', {class: 'table-wrap'}, h('table', {},
-      h('thead', {}, h('tr', {}, h('th', {scope: 'col', text: 'Table'}), h('th', {scope: 'col', class: 'num', text: 'Rows loaded'}))),
-      h('tbody', {}, tables.map(t => h('tr', {}, h('td', {class: 'mono', text: `${p.namespace}.${t.name}`}), h('td', {class: 'num', text: number.format(t.rows)}))),
-        h('tr', {class: 'total'}, h('td', {text: 'Total'}), h('td', {class: 'num', text: number.format(summary.rows || 0)})))))
+      h('thead', {}, h('tr', {}, h('th', {scope: 'col', text: 'Table'}), h('th', {scope: 'col', class: 'number', text: 'Rows loaded'}))),
+      h('tbody', {}, tables.map(t => h('tr', {}, h('td', {class: 'mono', text: `${p.namespace}.${t.name}`}), h('td', {class: 'number', text: number.format(t.rows)}))),
+        h('tr', {class: 'total'}, h('td', {text: 'Total'}), h('td', {class: 'number', text: number.format(summary.rows || 0)})))))
       : h('p', {class: 'small muted', text: ACTIVE.has(run.status) ? 'Tables appear when the run finishes.' : 'No tables were loaded.'}),
     summary.published?.errors?.length ? h('div', {class: 'notice error'}, 'Table properties could not be set:',
       h('ul', {class: 'plain'}, summary.published.errors.map(e => h('li', {text: typeof e === 'string' ? e : JSON.stringify(e)})))) : null);
@@ -687,14 +700,14 @@ function runTables(run, p) {
 
 function runFacts(run) {
   const summary = run.summary || {}, active = ACTIVE.has(run.status);
-  return h('section', {class: 'card', id: 'run-facts'}, h('div', {class: 'status-line'}, chip(run.status), run.fullRefresh && h('span', {class: 'chip', text: 'full refresh'})),
+  return h('section', {class: 'card', id: 'run-facts'}, h('div', {class: 'status-line'}, chip(run.status), run.fullRefresh && h('span', {class: 'chip', text: 'Full refresh'})),
     run.error && h('p', {class: 'error-text', text: run.error}),
     h('dl', {class: 'facts'},
       h('dt', {text: 'Queued'}), h('dd', {}, time(run.createdAt)),
       h('dt', {text: 'Started'}), h('dd', {}, time(run.startedAt)),
       h('dt', {text: 'Finished'}), h('dd', {}, active ? '—' : time(run.finishedAt)),
       h('dt', {text: 'Duration'}), h('dd', {text: duration(run)}),
-      h('dt', {text: 'Started by'}), h('dd', {}, run.scheduled ? 'schedule' : run.triggeredBy, run.agent && h('span', {class: 'agent', text: run.agent})),
+      h('dt', {text: 'Started by'}), h('dd', {}, run.scheduled ? 'Schedule' : run.triggeredBy, run.agent && h('span', {class: 'agent', text: run.agent})),
       h('dt', {text: 'Revision'}), h('dd', {text: String(run.revision)}),
       summary.loadId && h('dt', {text: 'dlt load id'}), summary.loadId && h('dd', {text: summary.loadId}),
       summary.dltVersion && h('dt', {text: 'dlt'}), summary.dltVersion && h('dd', {text: summary.dltVersion}),
@@ -727,11 +740,11 @@ function watchRun(token, before, p) {
 function confirmDialog(title, text, action, danger = false, extra = null, valid = null) {
   const dialog = $('#dialog');
   return new Promise(resolve => {
-    const confirm = h('button', {type: 'submit', class: danger ? 'danger' : '', text: action, disabled: valid ? !valid() : false});
+    const confirm = h('button', {type: 'submit', class: danger ? 'button danger primary' : 'button primary', text: action, disabled: valid ? !valid() : false});
     if (extra && valid) extra.addEventListener('input', () => { confirm.disabled = !valid(); });
     fill(dialog, h('form', {method: 'dialog', class: 'stack', onsubmit: event => { event.preventDefault(); dialog.close('ok'); }},
       h('h2', {id: 'dialog-title', text: title}), h('p', {text}), extra,
-      h('div', {class: 'actions'}, confirm, h('button', {type: 'button', class: 'quiet', text: 'Cancel', onclick: () => dialog.close('cancel')}))));
+      h('div', {class: 'dialog-actions'}, h('button', {type: 'button', class: 'button ghost', text: 'Cancel', onclick: () => dialog.close('cancel')}), confirm)));
     dialog.onclose = () => resolve(dialog.returnValue === 'ok');
     dialog.returnValue = '';
     dialog.showModal();

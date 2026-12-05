@@ -105,8 +105,16 @@ function bytes(b) {
   return `${(b / 1024 ** i).toFixed(i ? 1 : 0)} ${units[i]}`;
 }
 function days(value) { return value === 1 ? '1 day' : `${value} days`; }
-function chip(status, label) { return h('span', {class: `chip ${status}`}, h('i', {class: `status ${status}`, 'aria-hidden': 'true'}), label || status); }
-function runChip(status) { return chip(RUN_STATUSES.has(status) ? status : 'idle', status); }
+// A status colours its dot and its words (design-system.css): success, warning, fail, or grey for the rest.
+const TONES = {success: 'success', done: 'success', healthy: 'success', queued: 'warning', running: 'warning', attention: 'warning',
+  partial: 'warning', incomplete: 'warning', failed: 'fail', error: 'fail'};
+const STATUS_LABELS = {success: 'Succeeded', cancelled: 'Stopped'};
+function statusLabel(status) { return STATUS_LABELS[status] || (status ? status[0].toUpperCase() + status.slice(1) : ''); }
+function chip(status, label) {
+  const tone = TONES[status] || 'idle';
+  return h('span', {class: `chip ${tone}`}, h('i', {class: `status-dot ${tone}`, 'aria-hidden': 'true'}), label || statusLabel(status));
+}
+function runChip(status) { return chip(RUN_STATUSES.has(status) ? status : 'idle', statusLabel(status)); }
 function stateChip(state) { return chip(STATE_CLASS[state] || 'idle', STATES[state] || state); }
 function teamName(id) { return (me?.memberships.find(m => m.team === id) || {}).teamName || id; }
 function membership(team) { return me.memberships.find(m => m.team === team); }
@@ -262,7 +270,7 @@ async function render(keep = false, poll = false) {
     if (token === renderToken && !poll) arrive(keep);
   } catch (error) {
     if (error.signin) return;
-    if (!me) { show('loading'); $('#loading p').textContent = error.message; return; }
+    if (!me) { show('loading'); Object.assign($('#loading p'), {className: 'notice error', textContent: error.message}); return; }
     show('page'); failure(error);
   }
 }
@@ -303,10 +311,10 @@ async function renderHome(token) {
       [['', 'All'], ...ENVIRONMENTS.map(e => [e, LABELS[e]])].map(([value, label]) =>
         h('button', {type: 'button', 'aria-pressed': String(route.environment === value), text: label, onclick: () => setFilter({environment: value})}))),
     h('div', {class: 'segmented', role: 'group', 'aria-label': 'Health'},
-      h('button', {type: 'button', 'aria-pressed': String(!route.attention), text: `All ${total}`, onclick: () => setFilter({attention: ''})}),
-      h('button', {type: 'button', 'aria-pressed': String(route.attention), text: `Needs attention ${needs.length}`, onclick: () => setFilter({attention: '1'})})));
+      h('button', {type: 'button', 'aria-pressed': String(!route.attention), onclick: () => setFilter({attention: ''})}, 'All ', h('span', {class: 'count', text: number.format(total)})),
+      h('button', {type: 'button', 'aria-pressed': String(route.attention), onclick: () => setFilter({attention: '1'})}, 'Needs attention ', h('span', {class: 'count', text: number.format(needs.length)}))));
   paint(runsBusy,
-    heading('MAINTENANCE', h('h1', {}, 'Table health', h('span', {class: 'dot-accent', text: '.'})),
+    heading('Maintenance', h('h1', {text: 'Table health'}),
       'Snapshots, small files and delete files in your teams\' Iceberg databases, and the policies that keep them in check. Runs act as each team\'s service account.'),
     live('filters', filters), live('stats', statsRow(databases, total, needs)),
     live('limit', total > tables.length && h('div', {class: 'notice', text: `Showing the first ${number.format(tables.length)} of ${number.format(total)} tables. Choose a team or an environment, or open a database, to see the rest.`})),
@@ -324,12 +332,12 @@ function statsRow(databases, total, needs) {
   return h('div', {class: 'stats'},
     h('div', {class: 'stat'}, h('span', {class: 'label', text: 'Tables'}), h('span', {class: 'value', text: number.format(total)}),
       h('span', {class: 'sub', text: `${databases.length} databases · ${policies} with a policy`})),
-    h('div', {class: 'stat'}, h('span', {class: 'label', text: 'Needs attention'}), h('span', {class: `value ${needs.length ? 'warn' : ''}`, text: number.format(needs.length)}),
-      h('span', {class: 'sub', text: needs.length ? 'small files, snapshots or deletes' : 'all tables are in shape'})),
-    h('div', {class: 'stat'}, h('span', {class: 'label', text: 'Expired · last runs'}), h('span', {class: 'value', text: number.format(expired)}),
-      h('span', {class: 'sub', text: 'snapshots'})),
-    h('div', {class: 'stat'}, h('span', {class: 'label', text: 'Compacted · last runs'}), h('span', {class: 'value', text: number.format(compacted)}),
-      h('span', {class: 'sub', text: 'data files rewritten'})));
+    h('div', {class: 'stat'}, h('span', {class: 'label'}, needs.length ? h('i', {class: 'status-dot warning', 'aria-hidden': 'true'}) : null, 'Needs attention'), h('span', {class: 'value', text: number.format(needs.length)}),
+      h('span', {class: 'sub', text: needs.length ? 'Small files, snapshots or deletes' : 'All tables are in shape'})),
+    h('div', {class: 'stat'}, h('span', {class: 'label', text: 'Expired in the last runs'}), h('span', {class: 'value', text: number.format(expired)}),
+      h('span', {class: 'sub', text: 'Snapshots'})),
+    h('div', {class: 'stat'}, h('span', {class: 'label', text: 'Compacted in the last runs'}), h('span', {class: 'value', text: number.format(compacted)}),
+      h('span', {class: 'sub', text: 'Data files rewritten'})));
 }
 
 function smallMeter(health) {
@@ -341,51 +349,50 @@ function smallMeter(health) {
 
 function lastRunCell(t) {
   if (!t.lastRun) return h('span', {class: 'muted small', text: 'Never'});
-  return h('div', {class: 'run-cell'}, h('a', {href: `#/runs/${t.lastRun}`, class: 'plain-link'}, chip(t.lastStatus === 'success' ? 'success' : t.lastStatus || 'idle', t.lastStatus || 'run')),
+  return h('div', {class: 'run-cell'}, h('a', {href: `#/runs/${t.lastRun}`, class: 'plain-link'}, chip(t.lastStatus || 'idle', t.lastStatus ? statusLabel(t.lastStatus) : 'Run')),
     h('span', {class: 'small-print'}, SEEN_BY[t.inspectedBy] || t.inspectedBy, ' · ', time(t.inspectedAt)));
 }
 
 function tableList(tables, withDatabase = true) {
   if (!tables.length) return h('section', {class: 'card'}, h('p', {class: 'small', text: 'No tables need attention.'}));
-  return h('div', {class: 'card table-wrap'}, labelCells(h('table', {class: 'responsive'},
+  return h('div', {class: 'card table-scroll'}, labelCells(h('table', {class: 'responsive'},
     h('thead', {}, h('tr', {}, ['Table', 'Health', 'Snapshots', 'Small files', 'Delete files', 'Last run'].map((t, i) =>
-      h('th', {scope: 'col', class: [2, 4].includes(i) ? 'num' : null, text: t})))),
+      h('th', {scope: 'col', class: [2, 4].includes(i) ? 'number' : null, text: t})))),
     h('tbody', {}, tables.map(t => h('tr', {},
       h('td', {class: 'name-cell wide'}, h('a', {href: tableHref(t), text: withDatabase ? `${t.databaseName} · ${t.name}` : t.name}),
         h('p', {}, `${teamName(t.team)} · ${LABELS[t.environment]}`, t.health?.producer && h('span', {class: 'agent', text: `Produced by ${t.health.producer}`}))),
       h('td', {class: 'wide'}, stateChip(t.state), t.reasons.length ? h('div', {class: 'reasons', text: t.reasons.join(' · ')}) : null),
-      h('td', {class: 'num'}, number.format(t.health?.snapshots || 0), h('div', {class: 'small-print', text: `oldest ${age(t.health?.oldestSnapshotMs)}`})),
+      h('td', {class: 'number'}, number.format(t.health?.snapshots || 0), h('div', {class: 'small-print', text: `oldest ${age(t.health?.oldestSnapshotMs)}`})),
       h('td', {class: 'wide'}, smallMeter(t.health)),
-      h('td', {class: 'num', text: number.format(deleteFiles(t.health))}),
+      h('td', {class: 'number', text: number.format(deleteFiles(t.health))}),
       h('td', {class: 'wide'}, lastRunCell(t))))))));
 }
 
 function emptyState(databases) {
   const first = databases.find(d => isWriter(d.role) && enabledIn(d.team).includes(d.environment));
   return h('section', {class: 'card empty-state'},
-    h('p', {class: 'eyebrow', text: 'NO TABLE HEALTH YET'}),
-    h('h2', {text: 'Check your tables first.'}),
+    h('h2', {text: 'No table health yet: check your tables first'}),
     h('p', {text: 'A health check reads every table\'s snapshots, files and delete files from the catalog, and changes nothing. Then a team administrator sets a policy per database: how long history stays, how big files should be and when maintenance runs.'}),
     h('ol', {class: 'how'},
-      h('li', {}, h('span', {text: '[ 01 ]'}), 'Enable an environment'),
-      h('li', {}, h('span', {text: '[ 02 ]'}), 'Check a database\'s health'),
-      h('li', {}, h('span', {text: '[ 03 ]'}), 'Set a policy and a schedule')),
-    first ? h('div', {class: 'actions'}, h('button', {type: 'button', text: `Check ${first.name}`, onclick: () => startRun(first, 'inspect')}))
+      h('li', {}, h('span', {text: '1'}), 'Enable an environment'),
+      h('li', {}, h('span', {text: '2'}), 'Check a database\'s health'),
+      h('li', {}, h('span', {text: '3'}), 'Set a policy and a schedule')),
+    first ? h('div', {class: 'actions'}, h('button', {type: 'button', class: 'button primary', text: `Check ${first.name}`, onclick: () => startRun(first, 'inspect')}))
       : databases.length ? h('p', {class: 'small-print'}, 'Enable Maintenance for an environment in ', h('a', {href: IcebergSettings.href(), text: 'Settings'}), ' to check its databases.')
       : h('p', {class: 'small-print', text: 'Your teams have no databases yet.'}));
 }
 
 function databasesCard(databases) {
   if (!databases.length) return null;
-  return h('section', {class: 'card table-wrap spaced-top'},
+  return h('section', {class: 'card table-scroll spaced-top'},
     h('div', {class: 'section-title'}, h('h2', {text: 'Databases'}), h('span', {class: 'small-print', text: 'Policies live in Apache Polaris'})),
     labelCells(h('table', {class: 'responsive'},
-      h('thead', {}, h('tr', {}, ['Database', 'Policy', 'Schedule (UTC)', 'Tables', 'Last run'].map((t, i) => h('th', {scope: 'col', class: i === 3 ? 'num' : null, text: t})))),
+      h('thead', {}, h('tr', {}, ['Database', 'Policy', 'Schedule (UTC)', 'Tables', 'Last run'].map((t, i) => h('th', {scope: 'col', class: i === 3 ? 'number' : null, text: t})))),
       h('tbody', {}, databases.map(d => h('tr', {},
         h('td', {class: 'name-cell wide'}, h('a', {href: `#/databases/${d.id}`, text: d.name}), h('p', {text: `${d.teamName} · ${LABELS[d.environment]}`})),
         h('td', {}, d.policy ? chip('success', 'Policy') : d.policy === false ? chip('idle', 'No policy') : h('span', {class: 'muted small', title: 'Maintenance is not enabled here, so it cannot read the policies.', text: '—'})),
         h('td', {class: 'mono'}, d.schedule ? (d.schedule.enabled ? d.schedule.cron : `${d.schedule.cron} (paused)`) : h('span', {class: 'muted', text: '—'})),
-        h('td', {class: 'num'}, number.format(d.tables), d.attention ? h('div', {class: 'reasons', text: `${d.attention} need attention`}) : null),
+        h('td', {class: 'number'}, number.format(d.tables), d.attention ? h('div', {class: 'reasons', text: `${d.attention} need attention`}) : null),
         h('td', {class: 'wide'}, d.lastRun ? h('div', {class: 'run-cell'}, h('a', {href: `#/runs/${d.lastRun.id}`}, runChip(d.lastRun.status)),
           h('span', {class: 'small-print'}, MODES[d.lastRun.mode], ' · ', time(d.lastRun.createdAt))) : h('span', {class: 'muted small', text: 'Never'}))))))));
 }
@@ -426,9 +433,9 @@ async function renderDatabase(token) {
   };
   watchStatus(runs[0], runs[0] && `${MODES[runs[0].mode]}: ${runs[0].status}.`);
   paint(Boolean(active),
-    heading(`${d.teamName} · ${LABELS[d.environment]}`.toUpperCase(), h('h1', {class: 'compact', text: d.name}), null,
-      button('inspect', 'Check health', 'quiet'), button('dry-run', 'Dry run', 'quiet'), button('maintain', 'Run maintenance'),
-      h('a', {class: 'button quiet', href: `#/databases/${d.id}/policy`, text: isAdmin(d.role) ? 'Edit policy' : 'Policy'})),
+    heading(`${d.teamName} · ${LABELS[d.environment]}`, h('h1', {text: d.name}), null,
+      h('a', {class: 'button', href: `#/databases/${d.id}/policy`, text: isAdmin(d.role) ? 'Edit policy' : 'Policy'}),
+      button('inspect', 'Check health', 'button'), button('dry-run', 'Dry run', 'button'), button('maintain', 'Run maintenance', 'button primary')),
     enabled ? null : IcebergSettings.notice(membership(d.team), d.environment),
     live('status', h('div', {class: 'status-line spaced'}, policy?.exists ? chip('success', 'Policy') : chip('idle', policy ? 'No policy' : 'Policies unknown'),
       policy?.schedule && h('span', {class: 'chip', text: policy.schedule.enabled ? `Every ${policy.schedule.cron} UTC` : 'Schedule paused'}),
@@ -445,14 +452,14 @@ async function renderDatabase(token) {
 
 function runsTable(runs) {
   if (!runs.length) return h('p', {class: 'muted small', text: 'No runs yet.'});
-  return h('div', {class: 'table-wrap'}, labelCells(h('table', {class: 'responsive'},
+  return h('div', {class: 'table-scroll'}, labelCells(h('table', {class: 'responsive'},
     h('thead', {}, h('tr', {}, ['Status', 'Kind', 'Started', 'Duration', 'By'].map(t => h('th', {scope: 'col', text: t})))),
     h('tbody', {}, runs.map(r => h('tr', {class: 'run-row', onclick: event => { if (!event.target.closest('a')) location.hash = `#/runs/${r.id}`; }},
       h('td', {}, h('a', {href: `#/runs/${r.id}`, 'aria-label': `Run ${r.status}, ${when(r.createdAt)}`}, runChip(r.status))),
       h('td', {class: 'small', text: MODES[r.mode] + (r.tables.length ? ` · ${r.tables.length} tables` : '')}),
       h('td', {class: 'nowrap'}, time(r.startedAt || r.createdAt)),
       h('td', {class: 'nowrap mono', text: duration(r)}),
-      h('td', {class: 'wide small'}, r.scheduled ? 'schedule' : r.triggeredBy, r.agent && h('span', {class: 'agent', text: 'agent'}))))))));
+      h('td', {class: 'wide small'}, r.scheduled ? 'Schedule' : r.triggeredBy, r.agent && h('span', {class: 'agent', text: 'Agent'}))))))));
 }
 
 // A database's policies are read as the team's service account: without one (Maintenance not enabled), null.
@@ -498,7 +505,7 @@ function policySummary(policy, d) {
     policy.exclusions.length ? h('p', {class: 'small-print', text: `Excluded: ${policy.exclusions.map(exclusionText).join(', ')}`}) : null,
     foreign.length ? h('p', {class: 'small-print', text: `Set by another tool: ${foreign.map(p => `${p.namespace}.${p.name}`).join(', ')}`}) : null,
     !policy.exists && h('p', {class: 'small-print', text: 'No policy yet. These are the defaults a new policy starts with; a type without a policy is not maintained.'}),
-    h('a', {class: 'button quiet small', href: `#/databases/${d.id}/policy`, text: isAdmin(d.role) ? (policy.exists ? 'Edit policy' : 'Create policy') : 'Open policy'}));
+    h('a', {class: 'button small', href: `#/databases/${d.id}/policy`, text: isAdmin(d.role) ? (policy.exists ? 'Edit policy' : 'Create policy') : 'Open policy'}));
 }
 
 // A database's schedule: one per database, set and removed on its own (PUT and DELETE …/schedule). It applies the
@@ -512,13 +519,13 @@ function scheduleFacts(s) {
 
 function scheduleCard(policy, d) {
   const admin = isAdmin(d.role), s = policy.schedule;
-  const cron = h('input', {class: 'inline', value: s?.cron || '0 2 * * *', placeholder: '0 2 * * *', required: true, maxlength: '100',
+  const cron = h('input', {class: 'input', value: s?.cron || '0 2 * * *', placeholder: '0 2 * * *', required: true, maxlength: '100',
     'aria-label': 'Cron expression in UTC', autocomplete: 'off', spellcheck: 'false'});
-  const enabled = h('input', {type: 'checkbox', checked: s ? s.enabled : true});
+  const enabled = sw(s ? s.enabled : true, null, false, () => { edited = true; });
   const result = h('div', {class: 'result', role: 'alert'});
   const save = async event => {
     event.preventDefault();
-    try { await send(`/databases/${d.id}/schedule`, 'PUT', {cron: cron.value.trim(), enabled: enabled.checked}); go(location.hash, ['Schedule saved.']); }
+    try { await send(`/databases/${d.id}/schedule`, 'PUT', {cron: cron.value.trim(), enabled: enabled.getAttribute('aria-checked') === 'true'}); go(location.hash, ['Schedule saved.']); }
     catch (error) { formError(result, error, {invalid_cron: cron}); }
   };
   const remove = async () => {
@@ -528,11 +535,11 @@ function scheduleCard(policy, d) {
     s ? scheduleFacts(s) : h('p', {class: 'small', text: 'Not scheduled. Maintenance runs only when someone starts it.'}),
     admin && policy.exists && h('form', {class: 'stack', onsubmit: save},
       h('div', {class: 'presets', role: 'group', 'aria-label': 'Presets'}, CRON_PRESETS.map(([label, value]) =>
-        h('button', {type: 'button', class: 'quiet', text: label, onclick: () => { cron.value = value; cron.focus(); }}))),
+        h('button', {type: 'button', class: 'button quiet small', text: label, onclick: () => { cron.value = value; cron.focus(); }}))),
       h('div', {class: 'cron-row'}, cron, h('label', {class: 'check'}, enabled, 'Enabled')),
       h('p', {class: 'small-print', text: 'Five fields in UTC, at most once an hour.'}),
-      h('div', {class: 'actions'}, h('button', {type: 'submit', class: 'small', text: s ? 'Save schedule' : 'Schedule'}),
-        s && h('button', {type: 'button', class: 'quiet small', text: 'Remove', onclick: remove})), result),
+      h('div', {class: 'actions'}, h('button', {type: 'submit', class: 'button small', text: s ? 'Save schedule' : 'Schedule'}),
+        s && h('button', {type: 'button', class: 'button ghost small', text: 'Remove', onclick: remove})), result),
     !policy.exists && h('p', {class: 'small-print', text: admin ? 'A schedule applies the policy: create the policy first.' : 'A schedule needs a policy, which a team administrator creates.'}),
     policy.exists && !admin && h('p', {class: 'small-print', text: 'A team administrator sets the schedule.'}),
     h('p', {class: 'small-print', text: 'A scheduled run applies the policies that apply to each table when it starts, and is skipped while another run of the database is in progress.'}));
@@ -561,7 +568,7 @@ async function renderPolicy(token) {
   if (!d) throw new Error('No such database in your teams.');
   crumbs([`${d.teamName} · ${d.name}`, `#/databases/${d.id}`], ['Policy']);
   if (!policy) {
-    fill($('#content'), heading(`${d.teamName} · ${LABELS[d.environment]}`.toUpperCase(), h('h1', {class: 'compact', text: `${d.name} · policy`}), null),
+    fill($('#content'), heading(`${d.teamName} · ${LABELS[d.environment]}`, h('h1', {text: `Policy of ${d.name}`}), null),
       IcebergSettings.notice(membership(d.team), d.environment),
       h('section', {class: 'card'}, h('p', {class: 'small', text: 'Its policies are Apache Polaris policies that Maintenance reads and writes as the team\'s service account, so Maintenance is enabled here first.'})));
     return;
@@ -615,7 +622,7 @@ async function renderPolicy(token) {
     !locked && h('button', {type: 'button', 'aria-label': `Stop excluding ${e.target}`, text: '×', onclick: () => { exclusions = exclusions.filter(x => x !== e); drawRows(); update(); }})))
     : h('span', {class: 'small-print', text: 'Nothing is excluded.'}));
   drawRows();
-  const addInput = h('input', {class: 'inline', list: 'known-targets', placeholder: 'namespace or namespace.table', 'aria-label': 'Namespace or table to exclude', disabled: locked});
+  const addInput = h('input', {class: 'input', list: 'known-targets', placeholder: 'namespace or namespace.table', 'aria-label': 'Namespace or table to exclude', disabled: locked});
   const checks = Object.entries(TYPES).map(([key, title]) => h('label', {class: 'check'}, h('input', {type: 'checkbox', value: key, checked: true, disabled: locked}), title));
   const excludeSection = h('div', {class: 'op'}, h('h3', {text: 'Exclusions'}),
     h('p', {class: 'small', text: `Switch policy types off for a namespace or a table. Maintenance still reads their health. ${known.length} tables were seen in the last run.`}), rows,
@@ -629,7 +636,7 @@ async function renderPolicy(token) {
         .sort((a, b) => a.target.localeCompare(b.target));
       addInput.value = '';
       drawRows(); update();
-    }}, h('div', {class: 'cron-row'}, addInput, h('button', {type: 'submit', class: 'quiet small', text: 'Exclude'})),
+    }}, h('div', {class: 'cron-row'}, addInput, h('button', {type: 'submit', class: 'button small', text: 'Exclude'})),
       h('div', {class: 'presets', role: 'group', 'aria-label': 'Policy types to switch off'}, checks)),
     h('datalist', {id: 'known-targets'}, [...namespaces, ...known].map(n => h('option', {value: n}))));
   // Estimate from the last inspection
@@ -675,11 +682,11 @@ async function renderPolicy(token) {
   // Save submits the settings' form, so the browser checks each number's bounds first.
   const form = h('form', {id: 'policy-form', class: 'policy-form', onsubmit: save}, sections);
   fill($('#content'),
-    heading(`${d.teamName} · ${LABELS[d.environment]}`.toUpperCase(), h('h1', {class: 'compact', text: `${d.name} · policy`}),
+    heading(`${d.teamName} · ${LABELS[d.environment]}`, h('h1', {text: `Policy of ${d.name}`}),
       admin ? 'Applies to every table in the database, except where an exclusion or a policy on a namespace or table overrides it.' : 'Only a team administrator changes the policy.',
-      isWriter(d.role) && h('button', {type: 'button', class: 'quiet', text: 'Dry run', disabled: !enabled, title: enabled ? 'Plans the saved policies' : 'Not enabled in this environment.', onclick: () => startRun(d, 'dry-run')}),
-      admin && policy.exists && h('button', {type: 'button', class: 'danger', text: 'Remove', onclick: remove}),
-      admin && h('button', {type: 'submit', form: 'policy-form', text: policy.exists ? 'Save policy' : 'Create policy'})),
+      isWriter(d.role) && h('button', {type: 'button', class: 'button', text: 'Dry run', disabled: !enabled, title: enabled ? 'Plans the saved policies' : 'Not enabled in this environment.', onclick: () => startRun(d, 'dry-run')}),
+      admin && policy.exists && h('button', {type: 'button', class: 'button danger', text: 'Remove', onclick: remove}),
+      admin && h('button', {type: 'submit', class: 'button primary', form: 'policy-form', text: policy.exists ? 'Save policy' : 'Create policy'})),
     result,
     enabled ? null : IcebergSettings.notice(membership(d.team), d.environment),
     !policy.exists && h('div', {class: 'notice', text: 'No policy yet. These are the defaults, as in Apache Iceberg and Amazon S3 Tables. Saving creates one Apache Polaris policy per type and attaches it to the database.'}),
@@ -688,9 +695,9 @@ async function renderPolicy(token) {
       h('div', {class: 'stack'},
         h('section', {class: 'card'}, h('h2', {text: 'Schedule'}),
           policy.schedule ? scheduleFacts(policy.schedule) : h('p', {class: 'small', text: 'Not scheduled. Maintenance runs only when someone starts it.'}),
-          h('a', {class: 'button quiet small', href: `#/databases/${d.id}`, text: !admin || !policy.exists ? 'Back to database' : policy.schedule ? 'Change the schedule' : 'Set the schedule'})),
+          h('a', {class: 'button small', href: `#/databases/${d.id}`, text: !admin || !policy.exists ? 'Back to database' : policy.schedule ? 'Change the schedule' : 'Set the schedule'})),
         h('section', {class: 'card estimate'}, h('div', {class: 'section-title'}, h('h2', {text: 'From the last check'}),
-          h('span', {class: 'small-print', text: tables.length ? 'estimated' : 'no health yet'})), estimate,
+          h('span', {class: 'small-print', text: tables.length ? 'Estimated' : 'No health yet'})), estimate,
           h('p', {class: 'small-print', text: 'A dry run plans the saved policies exactly and changes nothing.'})),
         h('section', {class: 'card agent-hint'}, h('h2', {text: 'How a run behaves'}),
           h('ul', {class: 'plain'},
@@ -712,25 +719,33 @@ async function renderTable(token) {
   const writer = isWriter(t.role), enabled = enabledIn(t.team).includes(t.environment);
   const [namespace, ...rest] = t.name.split('.');
   fill($('#content'),
-    heading(`${t.databaseName} · ${namespace} · ${LABELS[t.environment]}`.toUpperCase(), h('h1', {class: 'compact', text: rest.join('.') || t.name}),
+    heading(`${t.databaseName} · ${namespace} · ${LABELS[t.environment]}`, h('h1', {text: rest.join('.') || t.name}),
       health.producer ? `Produced by ${health.producer}.` : null,
-      writer && h('button', {type: 'button', class: 'quiet', text: 'Check health', disabled: !enabled, onclick: () => startRun(d, 'inspect', [t.name])}),
-      writer && h('button', {type: 'button', class: 'quiet', text: 'Dry run', disabled: !enabled, onclick: () => startRun(d, 'dry-run', [t.name])}),
-      writer && t.state !== 'no-policy' && h('button', {type: 'button', text: 'Maintain table', disabled: !enabled || t.state === 'excluded', onclick: () => startRun(d, 'maintain', [t.name])})),
+      writer && h('button', {type: 'button', class: 'button', text: 'Check health', disabled: !enabled, onclick: () => startRun(d, 'inspect', [t.name])}),
+      writer && h('button', {type: 'button', class: 'button', text: 'Dry run', disabled: !enabled, onclick: () => startRun(d, 'dry-run', [t.name])}),
+      writer && t.state !== 'no-policy' && h('button', {type: 'button', class: 'button primary', text: 'Maintain table', disabled: !enabled || t.state === 'excluded', onclick: () => startRun(d, 'maintain', [t.name])})),
     enabled ? null : IcebergSettings.notice(membership(t.team), t.environment),
     h('div', {class: 'status-line spaced'}, stateChip(t.state), h('span', {class: 'small-print'}, 'Seen ', time(t.inspectedAt), ` by a ${SEEN_BY[t.inspectedBy] || t.inspectedBy}`)),
-    t.reasons.length ? h('div', {class: 'notice warn', text: `Needs attention: ${t.reasons.join(', ')}.`}) : null,
+    t.reasons.length ? h('div', {class: 'notice', text: `Needs attention: ${t.reasons.join(', ')}.`}) : null,
     t.lastError ? h('div', {class: 'notice error', text: t.lastError}) : null,
     h('div', {class: 'columns'},
       h('div', {class: 'stack'}, sizesCard(health), snapshotsCard(health), lastActionsCard(t),
         h('section', {class: 'card'}, h('h2', {text: 'Recent runs'}), runsTable(t.recentRuns))),
       h('div', {class: 'stack'}, tableFacts(health),
         h('section', {class: 'card'}, h('div', {class: 'section-title'}, h('h2', {text: 'Policies that applied'}),
-          t.state === 'excluded' ? chip('idle', 'Excluded') : t.state === 'no-policy' ? chip('idle', 'None') : h('span', {class: 'small-print', text: 'at the last run'})),
+          t.state === 'excluded' ? chip('idle', 'Excluded') : t.state === 'no-policy' ? chip('idle', 'None') : h('span', {class: 'small-print', text: 'At the last run'})),
           appliedFacts(t.policies),
           h('p', {class: 'small-print', text: 'Polaris resolves them per table: a policy on the table wins over its namespace\'s, which wins over the database\'s.'}),
           Object.keys(health.expiryOverrides || {}).length ? h('p', {class: 'small-print', text: `Table properties override the expiry: ${Object.entries(health.expiryOverrides).map(([k, v]) => `${k}=${v}`).join(', ')}`}) : null,
-          h('a', {class: 'button quiet small', href: `#/databases/${t.database}/policy`, text: 'Open policy'})))));
+          h('a', {class: 'button small', href: `#/databases/${t.database}/policy`, text: 'Open policy'})))));
+}
+
+// "Show the data": the numbers behind a chart, as a table.
+function chartData(columns, rows) {
+  return h('details', {class: 'chart-data'}, h('summary', {class: 'text-button', text: 'Show the data'}),
+    h('div', {class: 'table-scroll'}, h('table', {},
+      h('thead', {}, h('tr', {}, columns.map((c, i) => h('th', {class: i ? 'number' : null, scope: 'col', text: c})))),
+      h('tbody', {}, rows.map(r => h('tr', {}, r.map((v, i) => h('td', {class: i ? 'number' : null, text: v}))))))));
 }
 
 function sizesCard(health) {
@@ -744,8 +759,9 @@ function sizesCard(health) {
       BUCKETS.map((label, i) => h('div', {title: `${counts[i] || 0} files`},
         h('i', {class: (i === 0 ? 0 : bounds[i - 1]) < threshold ? 'small' : '', style: `height:${Math.round(((counts[i] || 0) / max) * 100)}%`}),
         h('span', {text: label})))),
-    h('div', {class: 'legend'}, h('span', {}, h('i', {style: 'background:var(--warning)'}), `Below the small-file size (${bytes(threshold)})`),
-      h('span', {}, h('i', {style: 'background:var(--border-visible)'}), 'A good size')),
+    h('div', {class: 'legend'}, h('span', {}, h('i', {class: 'small'}), `Below the small-file size (${bytes(threshold)})`),
+      h('span', {}, h('i', {}), 'A good size')),
+    chartData(['File size', 'Data files'], BUCKETS.map((b, i) => [b, number.format(counts[i] || 0)])),
     health.compactableFiles ? h('p', {class: 'small-print', text: `Compaction would rewrite ${number.format(health.compactableFiles)} files (${bytes(health.compactableBytes)}) into about ${number.format(health.estimatedFilesAfter)}.`}) : null);
 }
 
@@ -755,8 +771,9 @@ function snapshotsCard(health) {
   return h('section', {class: 'card'},
     h('div', {class: 'section-title'}, h('h2', {text: 'Snapshots'}), h('span', {class: 'small-print', text: `${number.format(health.snapshots || 0)} snapshots · oldest ${age(health.oldestSnapshotMs)}`})),
     h('div', {class: 'timeline', role: 'img', 'aria-label': `Snapshots per day over the last 14 days: ${days.join(', ')}`},
-      days.map((n, i) => h('i', {title: `${n} snapshots, ${13 - i} days ago`, style: `height:${Math.round((n / max) * 100)}%;${n ? 'background:var(--text-secondary)' : ''}`}))),
-    h('div', {class: 'legend'}, h('span', {text: '14 days ago'}), h('span', {style: 'margin-left:auto', text: 'today'})),
+      days.map((n, i) => h('i', {class: n ? 'on' : null, title: `${n} snapshots, ${13 - i} days ago`, style: `height:${Math.round((n / max) * 100)}%`}))),
+    h('div', {class: 'legend'}, h('span', {text: '14 days ago'}), h('span', {class: 'end', text: 'Today'})),
+    chartData(['Day', 'Snapshots'], days.map((n, i) => [13 - i === 0 ? 'Today' : 13 - i === 1 ? 'Yesterday' : `${13 - i} days ago`, number.format(n)])),
     h('dl', {class: 'facts'},
       h('dt', {text: 'To expire'}), h('dd', {text: number.format(health.expirableSnapshots || 0)}),
       h('dt', {text: 'Branches'}), h('dd', {text: number.format(health.branches || 0)}),
@@ -767,7 +784,7 @@ function snapshotsCard(health) {
 function actionsList(actions) {
   if (!actions?.length) return h('p', {class: 'small muted', text: 'No actions.'});
   return h('ul', {class: 'actions-list'}, actions.map(a => h('li', {},
-    h('span', {text: OPERATIONS[a.operation] || a.operation}), chip(ACTION_CLASS[a.status] || 'idle', a.status),
+    h('span', {text: OPERATIONS[a.operation] || a.operation}), chip(ACTION_CLASS[a.status] || 'idle', statusLabel(a.status)),
     a.detail ? h('p', {text: a.detail}) : null,
     a.policy ? h('p', {class: 'small-print', text: `Policy ${a.policy.namespace}.${a.policy.name} (version ${a.policy.version}), on ${ATTACHED[a.policy.appliedAt]}`}) : null)));
 }
@@ -816,13 +833,13 @@ async function renderRun(token) {
   }
   watchStatus(run, `${MODES[run.mode]}: ${run.status}.`);
   paint(active,
-    heading(`${run.databaseName} · ${LABELS[run.environment]} · ${run.scheduled ? 'scheduled' : run.triggeredBy}`.toUpperCase(), h('h1', {class: 'compact', text: MODES[run.mode]}), null,
-      active && isWriter(run.role) && h('button', {type: 'button', class: 'danger', text: 'Stop run', onclick: async event => {
+    heading(`${run.databaseName} · ${LABELS[run.environment]} · ${run.scheduled ? 'scheduled' : run.triggeredBy}`, h('h1', {text: MODES[run.mode]}), null,
+      h('a', {class: 'button ghost', href: `#/databases/${run.database}`, text: 'Back to database'}),
+      active && isWriter(run.role) && h('button', {type: 'button', class: 'button danger', text: 'Stop run', onclick: async event => {
         event.target.disabled = true;
         try { await send(`/runs/${run.id}/cancel`, 'POST'); go(location.hash, ['Stopping the run…']); } catch (error) { failure(error); }
-      }}),
-      h('a', {class: 'button quiet', href: `#/databases/${run.database}`, text: 'Back to database'})),
-    live('status', h('div', {class: 'status-line spaced'}, runChip(run.status), run.mode === 'dry-run' && h('span', {class: 'chip', text: 'nothing changed'}),
+      }})),
+    live('status', h('div', {class: 'status-line spaced'}, runChip(run.status), run.mode === 'dry-run' && h('span', {class: 'chip', text: 'Nothing changed'}),
       h('span', {class: 'small-print', text: `${duration(run)}${run.tables.length ? ` · ${run.tables.join(', ')}` : ''}`}))),
     live('error', run.error && h('div', {class: 'notice error', text: run.error})),
     live('stats', maintain && !active && h('div', {class: 'stats'},
@@ -832,24 +849,24 @@ async function renderRun(token) {
       stat('Orphan files', number.format(totals.orphanFiles || 0), totals.orphanBytes ? bytes(totals.orphanBytes) : null))),
     h('div', {class: 'columns'},
       h('div', {class: 'stack'},
-        live('results', h('section', {class: 'card table-wrap'}, h('div', {class: 'section-title'}, h('h2', {text: 'Per table'}),
+        live('results', h('section', {class: 'card table-scroll'}, h('div', {class: 'section-title'}, h('h2', {text: 'Per table'}),
           h('span', {class: 'small-print', text: `${number.format(totals.tables || results.length)} tables${totals.failed ? ` · ${totals.failed} failed` : ''}`})),
           results.length ? labelCells(h('table', {class: 'responsive'},
             h('thead', {}, h('tr', {}, h('th', {scope: 'col', text: 'Table'}), h('th', {scope: 'col', text: 'Status'}), h('th', {scope: 'col', text: maintain ? 'Actions' : 'Health'}))),
             h('tbody', {}, results.map(r => h('tr', {},
               h('td', {class: 'name-cell wide'}, h('a', {href: tableHref({database: run.database, name: r.name}), text: r.name}), r.error && h('p', {class: 'error-text', text: r.error})),
-              h('td', {}, chip(r.status === 'success' ? 'success' : r.status === 'skipped' ? 'idle' : 'failed', r.status)),
+              h('td', {}, chip(r.status === 'success' ? 'success' : r.status === 'skipped' ? 'idle' : 'failed', statusLabel(r.status))),
               h('td', {class: 'wide'}, maintain ? actionsList(r.actions.filter(a => a.status !== 'off')) : h('span', {class: 'small muted', text: 'Health read'})))))))
             : h('p', {class: 'small muted', text: active ? 'Tables appear when the run finishes.' : 'No tables.'}))),
         h('section', {class: 'card'}, h('div', {class: 'section-title'}, h('h2', {text: 'Log'}),
-          live('log-note', h('span', {class: 'small-print', text: active ? 'Updates every 2 seconds' : `runner ${run.summary?.runnerVersion || '—'} · iceberg-go ${run.summary?.icebergGo || '—'}`}))), log)),
+          live('log-note', h('span', {class: 'small-print', text: active ? 'Updates every 2 seconds' : `Runner ${run.summary?.runnerVersion || '—'} · iceberg-go ${run.summary?.icebergGo || '—'}`}))), log)),
       h('div', {class: 'stack'},
         live('facts', h('section', {class: 'card'}, h('dl', {class: 'facts'},
           h('dt', {text: 'Kind'}), h('dd', {text: MODES[run.mode]}),
           h('dt', {text: 'Queued'}), h('dd', {}, time(run.createdAt)),
           h('dt', {text: 'Started'}), h('dd', {}, time(run.startedAt)),
           h('dt', {text: 'Finished'}), h('dd', {}, active ? '—' : time(run.finishedAt)),
-          h('dt', {text: 'Started by'}), h('dd', {}, run.scheduled ? 'schedule' : run.triggeredBy, run.agent && h('span', {class: 'agent', text: run.agent})),
+          h('dt', {text: 'Started by'}), h('dd', {}, run.scheduled ? 'Schedule' : run.triggeredBy, run.agent && h('span', {class: 'agent', text: run.agent})),
           run.exitCode !== null && run.exitCode !== undefined && h('dt', {text: 'Exit code'}),
           run.exitCode !== null && run.exitCode !== undefined && h('dd', {text: String(run.exitCode)})))),
         h('section', {class: 'card'}, h('h2', {text: 'What a run changes'}),
@@ -873,11 +890,11 @@ function appendLog(log, text) {
 function confirmDialog(title, text, action, danger = false, extra = null, valid = null) {
   const dialog = $('#dialog');
   return new Promise(resolve => {
-    const confirm = h('button', {type: 'submit', class: danger ? 'danger' : '', text: action, disabled: valid ? !valid() : false});
+    const confirm = h('button', {type: 'submit', class: danger ? 'button danger primary' : 'button primary', text: action, disabled: valid ? !valid() : false});
     if (extra && valid) extra.addEventListener('input', () => { confirm.disabled = !valid(); });
     fill(dialog, h('form', {method: 'dialog', class: 'stack', onsubmit: event => { event.preventDefault(); dialog.close('ok'); }},
       h('h2', {id: 'dialog-title', text: title}), h('p', {text}), extra,
-      h('div', {class: 'actions'}, confirm, h('button', {type: 'button', class: 'quiet', text: 'Cancel', onclick: () => dialog.close('cancel')}))));
+      h('div', {class: 'dialog-actions'}, h('button', {type: 'button', class: 'button ghost', text: 'Cancel', onclick: () => dialog.close('cancel')}), confirm)));
     dialog.onclose = () => resolve(dialog.returnValue === 'ok');
     dialog.returnValue = '';
     dialog.showModal();

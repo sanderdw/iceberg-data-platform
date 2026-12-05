@@ -18,6 +18,11 @@ const STATUS_GROUPS = {built: ['success', 'pass'], failed: ['fail', 'error', 'fa
 const filters = {hiddenStatus: new Set(), hiddenTypes: new Set(), focus: ''};
 let includePreviews = false;
 const statusGroup = status => Object.keys(STATUS_GROUPS).find(key => STATUS_GROUPS[key].includes(status)) || 'not run';
+// A status in words, in sentence case.
+const STATUS_WORDS = {success: 'Succeeded', pass: 'Passed', fail: 'Failed', failed: 'Failed', error: 'Error', warn: 'Warning',
+  skipped: 'Skipped', running: 'Running', queued: 'Queued', cancelled: 'Stopped', never_run: 'Not run', incomplete: 'Incomplete', partial: 'Partial'};
+const capital = text => text ? text[0].toUpperCase() + text.slice(1) : text;
+const statusWord = status => STATUS_WORDS[status] || capital(String(status).replace('_', ' '));
 
 function h(tag, props = {}, ...children) {
   const node = document.createElement(tag);
@@ -56,7 +61,15 @@ function when(time) {
   return date.toLocaleString();
 }
 function duration(run) { return run.startedAt && run.finishedAt ? `${Math.max(1, Math.round((new Date(run.finishedAt) - new Date(run.startedAt)) / 1000))} s` : ''; }
-function chip(status) { return h('span', {class: `chip ${status}`}, h('i', {class: `status ${status}`}), status.replace('_', ' ')); }
+function chip(status) { return h('span', {class: `chip ${status}`}, h('i', {class: `status ${status}`, 'aria-hidden': 'true'}), statusWord(status)); }
+// An on/off setting: a switch (role="switch") with its label beside it.
+function toggle(label, checked, onchange) {
+  const control = h('button', {type: 'button', class: 'switch', role: 'switch', 'aria-checked': String(Boolean(checked)), onclick: () => {
+    control.setAttribute('aria-checked', String(control.getAttribute('aria-checked') !== 'true'));
+    onchange(control.getAttribute('aria-checked') === 'true');
+  }});
+  return h('label', {class: 'check'}, control, h('span', {text: label}));
+}
 // Two live regions that are always on the page, so a screen reader reads what is set in them:
 // messages in #notice, errors in #alert.
 function notice(message, error = false) {
@@ -119,10 +132,10 @@ function tabIndents(text) {
 function confirmDialog(title, text, action, danger = false) {
   const dialog = $('#dialog');
   return new Promise(resolve => {
-    const yes = h('button', {type: 'submit', class: danger ? 'danger' : null, text: action});
-    const no = h('button', {type: 'button', class: 'quiet', text: 'Cancel', onclick: () => dialog.close('cancel')});
+    const yes = h('button', {type: 'submit', class: danger ? 'button danger primary' : 'button primary', text: action});
+    const no = h('button', {type: 'button', class: 'button ghost', text: 'Cancel', onclick: () => dialog.close('cancel')});
     fill(dialog, h('form', {method: 'dialog', class: 'edit', onsubmit: event => { event.preventDefault(); dialog.close('ok'); }},
-      h('h2', {id: 'dialog-title', text: title}), h('p', {text}), h('div', {class: 'tabs'}, yes, no)));
+      h('h2', {id: 'dialog-title', text: title}), h('p', {text}), h('div', {class: 'dialog-actions'}, no, yes)));
     dialog.onclose = () => resolve(dialog.returnValue === 'ok');
     dialog.returnValue = '';
     dialog.showModal();
@@ -216,7 +229,7 @@ async function render() {
   } catch (error) {
     if (!$('#signin').hidden) return;
     // Before the session loads there is no page to hold the notice: say it on the loading screen.
-    if (!me) { show('loading'); $('#loading p').textContent = error.message; return; }
+    if (!me) { show('loading'); fill($('#loading'), h('p', {class: 'notice error', role: 'alert', text: error.message})); return; }
     show(route.project ? 'project' : 'projects'); notice(error.message, true);
   }
 }
@@ -227,9 +240,9 @@ async function renderProjects() {
   list.replaceChildren(...projects.map(p => h('a', {class: 'card project-card', href: `#/projects/${p.id}/pipeline`},
     h('p', {class: 'eyebrow', text: teamName(p.team)}), h('h2', {text: p.name}),
     h('p', {text: p.description || `Models land in ${p.defaultDatabase} by default.`}),
-    h('div', {class: 'chips'}, h('span', {class: 'chip', text: p.role}), h('span', {class: 'chip', text: `created by ${p.createdBy}`})),
+    h('div', {class: 'chips'}, h('span', {class: 'chip', text: capital(p.role)}), h('span', {class: 'chip quiet', text: `Created by ${p.createdBy}`})),
     h('span', {class: 'open', text: 'Open pipeline →'}))));
-  if (!projects.length) list.append(h('div', {class: 'card'}, h('h2', {text: 'No pipelines yet'}),
+  if (!projects.length) list.append(h('div', {class: 'card empty-state'}, h('h3', {text: 'No pipelines yet'}),
     h('p', {text: 'Ask your AI agent to create a dbt project for your team, or call POST /api/v1/projects. A new project starts empty; the agent adds the models.'})));
   const writer = me.memberships.some(m => WRITERS.includes(m.role));
   $('#new-project').hidden = !writer;
@@ -253,7 +266,9 @@ function openNewProject() {
   const name = h('input', {type: 'text', required: true, pattern: '[a-z][a-z0-9_]{2,47}', placeholder: 'sales_pipeline',
     title: '3–48 lowercase letters, digits or _, starting with a letter', spellcheck: 'false', autocomplete: 'off'});
   const description = h('input', {type: 'text', maxlength: '280', autocomplete: 'off'});
-  const status = h('p', {class: 'small', role: 'status'}), create = h('button', {type: 'submit', text: 'Create project'});
+  const status = h('p', {class: 'small', role: 'status'}), create = h('button', {type: 'submit', class: 'button primary', text: 'Create project'});
+  // While the form is open it holds the page's one primary action.
+  const close = () => { form.hidden = true; $('#new-project').hidden = false; };
   form.onsubmit = async event => {
     event.preventDefault();
     create.disabled = true; status.className = 'small'; status.textContent = 'Creating…';
@@ -266,13 +281,13 @@ function openNewProject() {
   fill(form,
     h('h2', {text: 'New project'}),
     h('p', {class: 'small', text: 'A new project starts empty: dbt_project.yml, a README and the namespace macro. Your agent adds the sources, models and tests.'}),
-    teams.length > 1 ? h('label', {class: 'field'}, h('span', {class: 'eyebrow', text: 'Team'}), team) : null,
-    h('label', {class: 'field'}, h('span', {class: 'eyebrow', text: 'Name'}), name),
-    h('label', {class: 'field'}, h('span', {class: 'eyebrow', text: 'Description'}), description),
-    h('label', {class: 'field'}, h('span', {class: 'eyebrow', text: 'Default database'}), database),
-    h('div', {class: 'tabs'}, create, h('button', {class: 'quiet', type: 'button', onclick: () => { form.hidden = true; }, text: 'Cancel'})),
+    teams.length > 1 ? h('label', {class: 'field'}, h('span', {text: 'Team'}), team) : null,
+    h('label', {class: 'field'}, h('span', {text: 'Name'}), name),
+    h('label', {class: 'field'}, h('span', {text: 'Description'}), description),
+    h('label', {class: 'field'}, h('span', {text: 'Default database'}), database),
+    h('div', {class: 'button-row'}, h('button', {class: 'button ghost', type: 'button', onclick: close, text: 'Cancel'}), create),
     status);
-  form.hidden = false;
+  form.hidden = false; $('#new-project').hidden = true;
   name.focus();
 }
 
@@ -280,7 +295,7 @@ function openNewProject() {
 function openDelete() {
   const dialog = $('#delete-dialog');
   const confirmName = h('input', {type: 'text', autocomplete: 'off', spellcheck: 'false'});
-  const status = h('div', {class: 'small', role: 'status'}), remove = h('button', {class: 'danger', type: 'button', text: 'Delete project', disabled: true});
+  const status = h('div', {class: 'small', role: 'status'}), remove = h('button', {class: 'button danger primary', type: 'button', text: 'Delete project', disabled: true});
   let force = false;
   confirmName.oninput = () => { remove.disabled = confirmName.value !== project.name; };
   remove.onclick = async () => {
@@ -301,9 +316,9 @@ function openDelete() {
     h('h2', {id: 'delete-title', text: `Delete ${project.name}?`}),
     h('p', {text: 'This forgets the project as if it never existed: its Git history and branches, runs, schedules, and the dbt producer, lineage and quality properties on the tables it built.'}),
     h('p', {text: 'The tables, their data and docs stay, and so do views and semantic models.'}),
-    h('label', {class: 'field'}, h('span', {class: 'eyebrow', text: `Type ${project.name} to confirm`}), confirmName),
+    h('label', {class: 'field'}, h('span', {text: `Type ${project.name} to confirm`}), confirmName),
     status,
-    h('div', {class: 'tabs'}, remove, h('button', {class: 'quiet', type: 'button', onclick: () => dialog.close(), text: 'Cancel'})));
+    h('div', {class: 'dialog-actions'}, h('button', {class: 'button ghost', type: 'button', onclick: () => dialog.close(), text: 'Cancel'}), remove));
   dialog.showModal();
   confirmName.focus();
 }
@@ -315,7 +330,7 @@ function renderProjectBar() {
   $('#environments').replaceChildren(...ENVIRONMENTS.map(env => h('button', {
     type: 'button', 'aria-pressed': String(env === route.environment),
     title: enabled.get(env) ? '' : 'dbt is not enabled for this environment', onclick: () => go({environment: env, node: null, run: null, ref: null}),
-  }, LABELS[env], enabled.get(env) ? '' : h('span', {class: 'off', text: ' ·off'}))));
+  }, LABELS[env], enabled.get(env) ? '' : h('span', {class: 'off', text: ' · off'}))));
   for (const button of document.querySelectorAll('#views button')) {
     button.setAttribute('aria-pressed', String(button.dataset.view === route.view));
     button.onclick = () => go({view: button.dataset.view, node: null, run: null, file: null});
@@ -342,7 +357,7 @@ async function renderPipeline() {
   $('#graph-empty').hidden = !empty;
   const others = pipeline.refsWithPipeline || [];
   if (empty) $('#graph-empty').replaceChildren(h('div', {}, h('h2', {text: 'No pipeline drawn yet'}), h('p', {text: pipeline.hint}),
-    others.length ? h('div', {class: 'tabs'}, ...others.map(ref => h('button', {type: 'button', class: 'quiet', onclick: () => go({ref, node: null, run: null}), text: `Show ${ref}`}))) : null));
+    others.length ? h('div', {class: 'button-row'}, ...others.map(ref => h('button', {type: 'button', class: 'button', onclick: () => go({ref, node: null, run: null}), text: `Show ${ref}`}))) : null));
   // Development is shared: say when another branch built its tables after this one.
   const over = pipeline.overwrittenBy;
   if (over && !$('#notice').textContent && !$('#alert').textContent) notice(`Development's tables were last built from ${over.ref} (${when(over.at)}), so they may not match ${route.ref}.`);
@@ -438,7 +453,7 @@ function drawGraph() {
   graph.select(ids.has(route.node) ? route.node : null, {silent: true});
   $('#focus').hidden = !filters.focus;
   $('#focus').replaceChildren(h('span', {text: `Showing ${filters.focus}`}),
-    h('button', {type: 'button', class: 'ghost', 'aria-label': 'Show the whole pipeline', text: '✕',
+    h('button', {type: 'button', class: 'focus-clear', 'aria-label': 'Show the whole pipeline', text: '✕',
       onclick: () => { filters.focus = ''; $('#find').value = ''; drawGraph(); graph.fit(); }}));
 }
 
@@ -455,9 +470,9 @@ function renderLegend() {
   const groups = Object.keys(STATUS_GROUPS);
   const status = groups.map(key => h('button', {type: 'button', 'aria-pressed': String(!filters.hiddenStatus.has(key)),
     title: `Show or hide ${key} nodes`, onclick: toggle(filters.hiddenStatus, key, groups)},
-    h('i', {class: `status ${STATUS_GROUPS[key][0]}`}), key));
+    h('i', {class: `status ${STATUS_GROUPS[key][0]}`, 'aria-hidden': 'true'}), capital(key)));
   const kinds = types.length > 1 ? types.map(type => h('button', {type: 'button', 'aria-pressed': String(!filters.hiddenTypes.has(type)),
-    title: `Show or hide ${type}s`, onclick: toggle(filters.hiddenTypes, type, types)}, `${type}s`)) : [];
+    title: `Show or hide ${type}s`, onclick: toggle(filters.hiddenTypes, type, types)}, capital(`${type}s`))) : [];
   fill($('#legend'), status, kinds.length ? h('span', {class: 'divider', 'aria-hidden': 'true'}) : null, kinds);
 }
 
@@ -507,12 +522,12 @@ async function renderBranches() {
 
 function renderTimeline() {
   const strip = $('#timeline'), focused = strip.contains(document.activeElement) ? document.activeElement.dataset.run : undefined;
-  strip.replaceChildren(h('span', {class: 'label', text: 'RUNS'}),
+  strip.replaceChildren(h('span', {class: 'label', text: 'Runs'}),
     h('button', {type: 'button', 'data-run': '', 'aria-pressed': String(!route.run), onclick: () => go({run: null}, true), text: 'Latest status'}),
     ...pipeline.runs.slice(0, 14).map(run => h('button', {
       type: 'button', 'data-run': run.id, 'aria-pressed': String(route.run === run.id), title: `${run.command} ${run.select || ''} · ${run.ref} · ${run.triggeredBy}`,
       onclick: () => go({run: run.id}, true),
-    }, h('i', {class: `status ${run.status}`}), `${run.command} · ${when(run.createdAt)}`, h('span', {class: 'visually-hidden', text: ` · ${run.status}`}))));
+    }, h('i', {class: `status ${run.status}`, 'aria-hidden': 'true'}), `${run.command} · ${when(run.createdAt)}`, h('span', {class: 'visually-hidden', text: ` · ${statusWord(run.status)}`}))));
   if (focused !== undefined) strip.querySelector(`[data-run="${CSS.escape(focused)}"]`)?.focus({preventScroll: true});
 }
 
@@ -543,44 +558,51 @@ function catalogLink(node) {
   const params = new URLSearchParams({team: project.team, environment: route.environment, database: node.databaseId});
   node.namespace.split('.').forEach(part => params.append('namespace', part));
   params.set('kind', 'table'); params.set('name', node.table);
-  return h('a', {class: 'button quiet', href: `${me.userPortalUrl}/#catalog?${params}`, target: '_blank', rel: 'noopener', text: 'Open table in catalog'});
+  return h('a', {class: 'button small', href: `${me.userPortalUrl}/#catalog?${params}`, target: '_blank', rel: 'noopener', text: 'Open table in catalog'});
 }
 
 async function renderPanel() {
   const panel = $('#panel'), id = route.node, token = ++detailToken;
   if (!id || !pipeline.nodes.some(n => n.id === id)) { panel.hidden = true; return; }
   panel.hidden = false;
-  panel.replaceChildren(h('p', {class: 'eyebrow', text: 'Loading…'}));
+  panel.replaceChildren(h('p', {class: 'loading', role: 'status', text: 'Loading the node…'}));
   let node;
   try { node = await api(`/projects/${project.id}/nodes/${encodeURIComponent(id)}?${new URLSearchParams({environment: route.environment, ref: route.ref})}`); }
-  catch (error) { panel.replaceChildren(h('p', {role: 'alert', text: error.message})); return; }
+  catch (error) { panel.replaceChildren(h('p', {class: 'notice error', role: 'alert', text: error.message})); return; }
   if (token !== detailToken) return;
   const status = overlay?.get(id) || node.status;
   const up = pipeline.edges.filter(e => e.to === id).map(e => e.from), down = pipeline.edges.filter(e => e.from === id).map(e => e.to);
   const link = target => h('button', {type: 'button', onclick: () => { go({node: target}, true); graph.center(target); }, text: target.split('.').slice(-1)[0]});
   const code = h('pre', {class: 'code', text: node.compiledSql || node.sql || '—'});
   const editable = node.path && WRITERS.includes(project.role);
-  const source = h('div', {}, h('h3', {text: node.sql ? 'SQL' : 'File'}), h('div', {class: 'tabs'},
-    node.sql ? h('button', {class: 'quiet', type: 'button', onclick: () => { code.textContent = node.compiledSql || '—'; }, text: 'Compiled'}) : null,
-    node.sql ? h('button', {class: 'quiet', type: 'button', onclick: () => { code.textContent = node.sql; }, text: 'Source'}) : null,
-    editable ? h('button', {type: 'button', onclick: () => openEditor(node, source), text: 'Edit'}) : null), node.sql ? code : null);
+  // Compiled or source SQL: one choice, the shown one pressed.
+  const compiledButton = h('button', {type: 'button', 'aria-pressed': 'true', text: 'Compiled'});
+  const sourceButton = h('button', {type: 'button', 'aria-pressed': 'false', text: 'Source'});
+  const showSql = compiled => {
+    code.textContent = compiled ? node.compiledSql || '—' : node.sql;
+    compiledButton.setAttribute('aria-pressed', String(compiled)); sourceButton.setAttribute('aria-pressed', String(!compiled));
+  };
+  compiledButton.onclick = () => showSql(true); sourceButton.onclick = () => showSql(false);
+  const source = h('div', {}, h('h3', {text: node.sql ? 'SQL' : 'File'}), h('div', {class: 'button-row'},
+    node.sql ? h('div', {class: 'segmented', role: 'group', 'aria-label': 'SQL'}, compiledButton, sourceButton) : null,
+    editable ? h('button', {type: 'button', class: 'button small', onclick: () => openEditor(node, source), text: 'Edit'}) : null), node.sql ? code : null);
   const typed = node.columns.some(c => c.type);
   const env = project.environments.find(e => e.environment === route.environment);
   const canBuild = env?.enabled && WRITERS.includes(project.role) && node.type !== 'exposure';
   const select = selectorOf(node);
-  const actions = h('div', {class: 'tabs actions'},
-    canBuild && node.type !== 'source' ? h('button', {type: 'button', onclick: e => startBuild(select, e.currentTarget), text: 'Build'}) : null,
-    canBuild && node.type !== 'source' ? h('button', {type: 'button', class: 'quiet', title: `dbt build --select +${select}`, onclick: e => startBuild(`+${select}`, e.currentTarget), text: '+ Upstream'}) : null,
-    canBuild ? h('button', {type: 'button', class: 'quiet', title: `dbt build --select ${select}+`, onclick: e => startBuild(`${select}+`, e.currentTarget), text: node.type === 'source' ? 'Build downstream' : '+ Downstream'}) : null,
-    h('button', {type: 'button', class: 'quiet', title: `Show only +${select}+`, onclick: () => { $('#find').value = `+${select}+`; focusOn(`+${select}+`); }, text: 'Focus lineage'}),
-    node.path ? h('button', {type: 'button', class: 'quiet', onclick: () => go({view: 'files', file: node.path, node: null}), text: 'Open file'}) : null);
+  const actions = h('div', {class: 'button-row'},
+    canBuild && node.type !== 'source' ? h('button', {type: 'button', class: 'button small', onclick: e => startBuild(select, e.currentTarget), text: 'Build'}) : null,
+    canBuild && node.type !== 'source' ? h('button', {type: 'button', class: 'button small', title: `dbt build --select +${select}`, onclick: e => startBuild(`+${select}`, e.currentTarget), text: '+ Upstream'}) : null,
+    canBuild ? h('button', {type: 'button', class: 'button small', title: `dbt build --select ${select}+`, onclick: e => startBuild(`${select}+`, e.currentTarget), text: node.type === 'source' ? 'Build downstream' : '+ Downstream'}) : null,
+    h('button', {type: 'button', class: 'button quiet small', title: `Show only +${select}+`, onclick: () => { $('#find').value = `+${select}+`; focusOn(`+${select}+`); }, text: 'Focus lineage'}),
+    node.path ? h('button', {type: 'button', class: 'button quiet small', onclick: () => go({view: 'files', file: node.path, node: null}), text: 'Open file'}) : null);
   const previewBox = h('div', {class: 'preview'});
   const previewable = ['model', 'seed', 'snapshot'].includes(node.type) && env?.enabled;
   const preview = previewable ? h('div', {}, h('h3', {text: 'Rows'}),
-    h('button', {type: 'button', class: 'quiet', onclick: event => previewRows(node, previewBox, event.currentTarget), text: 'Preview 20 rows'}), previewBox) : null;
+    h('button', {type: 'button', class: 'button small', onclick: event => previewRows(node, previewBox, event.currentTarget), text: 'Preview 20 rows'}), previewBox) : null;
   fill(panel,
-    h('button', {class: 'ghost close', type: 'button', 'aria-label': 'Close', onclick: () => go({node: null}, true), text: '✕'}),
-    h('div', {}, h('p', {class: 'eyebrow', text: `${node.type}${node.materialized ? ' · ' + node.materialized : ''}`}), h('h2', {text: node.name})),
+    h('button', {class: 'icon-button close', type: 'button', 'aria-label': 'Close', onclick: () => go({node: null}, true), text: '✕'}),
+    h('div', {}, h('p', {class: 'eyebrow', text: capital(`${node.type}${node.materialized ? ' · ' + node.materialized : ''}`)}), h('h2', {text: node.name})),
     h('div', {class: 'chips'}, status === 'external' ? null : chip(status), node.tests.pass ? h('span', {class: 'chip success', text: `✓ ${node.tests.pass} test${node.tests.pass === 1 ? '' : 's'}`}) : null,
       node.tests.fail ? h('span', {class: 'chip failed', text: `✕ ${node.tests.fail} failing`}) : null,
       node.tests.warn ? h('span', {class: 'chip running', text: `! ${node.tests.warn} warning${node.tests.warn === 1 ? '' : 's'}`}) : null),
@@ -595,7 +617,7 @@ async function renderPanel() {
     preview,
     node.columns.length ? h('div', {}, h('h3', {text: 'Columns'}), h('table', {}, h('thead', {}, h('tr', {}, h('th', {text: 'Name'}), typed ? h('th', {text: 'Type'}) : null, h('th', {text: 'Description'}))),
       h('tbody', {}, ...node.columns.map(c => h('tr', {}, h('td', {text: c.name}), typed ? h('td', {text: c.type || ''}) : null, h('td', {text: c.description || ''})))))) : null,
-    node.testResults.length ? h('div', {}, h('h3', {text: 'Tests'}), h('div', {class: 'links'}, ...node.testResults.map(t => h('span', {}, h('i', {class: `status ${t.status}`}), ` ${t.test || t.name}${t.column ? ' · ' + t.column : ''}`)))) : null,
+    node.testResults.length ? h('div', {}, h('h3', {text: 'Tests'}), h('div', {class: 'links'}, ...node.testResults.map(t => h('span', {}, h('i', {class: `status ${t.status}`, 'aria-hidden': 'true'}), h('span', {class: 'visually-hidden', text: `${statusWord(t.status)}: `}), ` ${t.test || t.name}${t.column ? ' · ' + t.column : ''}`)))) : null,
     h('div', {}, h('h3', {text: 'Upstream'}), h('div', {class: 'links'}, ...(up.length ? up.map(link) : [h('span', {class: 'small', text: '—'})]))),
     h('div', {}, h('h3', {text: 'Downstream'}), h('div', {class: 'links'}, ...(down.length ? down.map(link) : [h('span', {class: 'small', text: '—'})]))),
     node.sql || editable ? source : null,
@@ -641,8 +663,8 @@ async function openEditor(node, box) {
   const text = h('textarea', {class: 'code editor', spellcheck: 'false', rows: '18', 'aria-label': `Contents of ${node.path}`});
   const message = h('input', {type: 'text', value: `Edit ${node.name}`, autocomplete: 'off'});
   const status = h('p', {class: 'small', role: 'status'});
-  const save = h('button', {type: 'button', text: 'Save to branch'});
-  const after = h('div', {class: 'tabs'});
+  const save = h('button', {type: 'button', class: 'button primary', text: 'Save to branch'});
+  const after = h('div', {class: 'button-row'});
   let loaded = null;
   const say = (words, error = false) => { status.textContent = words; status.classList.toggle('error', error); };
 
@@ -680,8 +702,8 @@ async function openEditor(node, box) {
   function afterSave(name) {
     const development = project.environments.find(e => e.environment === 'development');
     after.replaceChildren(
-      development?.enabled ? h('button', {class: 'quiet', type: 'button', onclick: event => buildBranch(event.currentTarget, name), text: 'Build in Development'}) : null,
-      ADMINS.includes(project.role) ? h('button', {class: 'quiet', type: 'button', onclick: event => merge(event.currentTarget, name), text: 'Merge to main'}) : null);
+      development?.enabled ? h('button', {class: 'button', type: 'button', onclick: event => buildBranch(event.currentTarget, name), text: 'Build in Development'}) : null,
+      ADMINS.includes(project.role) ? h('button', {class: 'button', type: 'button', onclick: event => merge(event.currentTarget, name), text: 'Merge to main'}) : null);
   }
 
   async function buildBranch(button, name) {
@@ -714,7 +736,7 @@ async function openEditor(node, box) {
       say((result.merged ? `Merged ${name} into main @ ${result.revision.slice(0, 7)}.` : `main already contains ${name}.`)
         + (result.hint ? ' The pipeline shows main once main is built in Development.' : ''));
       const development = project.environments.find(e => e.environment === 'development');
-      if (result.hint && development?.enabled) after.replaceChildren(h('button', {class: 'quiet', type: 'button', onclick: event => buildMain(event.currentTarget), text: 'Build main in Development'}));
+      if (result.hint && development?.enabled) after.replaceChildren(h('button', {class: 'button', type: 'button', onclick: event => buildMain(event.currentTarget), text: 'Build main in Development'}));
     } catch (error) {
       say(error.code === 'merge_conflict' ? `${error.message} Conflicting: ${(error.detail?.files || []).join(', ')}.` : error.message, true);
       button.disabled = error.code === 'revision_conflict';
@@ -732,11 +754,11 @@ async function openEditor(node, box) {
   box.className = 'edit';
   fill(box,
     h('h3', {text: `Edit · ${node.path}`}),
-    h('label', {class: 'field'}, h('span', {class: 'eyebrow', text: 'Branch'}), branch),
+    h('label', {class: 'field'}, h('span', {text: 'Branch'}), branch),
     h('datalist', {id: 'edit-branches'}, ...[...branches].filter(b => b !== 'main').map(b => h('option', {value: b}))),
     text, hint,
-    h('label', {class: 'field'}, h('span', {class: 'eyebrow', text: 'Commit message'}), message),
-    h('div', {class: 'tabs'}, save, h('button', {class: 'quiet', type: 'button', onclick: () => renderPanel(), text: 'Cancel'})),
+    h('label', {class: 'field'}, h('span', {text: 'Commit message'}), message),
+    h('div', {class: 'button-row'}, h('button', {class: 'button ghost', type: 'button', onclick: () => renderPanel(), text: 'Cancel'}), save),
     status, after);
   await load();
 }
@@ -768,12 +790,12 @@ async function renderRuns(refresh = false) {
       h('td', {text: `${run.ref} @ ${run.revision.slice(0, 7)}`}),
       h('td', {}, run.triggeredBy, run.agent ? h('span', {class: 'agent', text: 'agent'}) : null),
       h('td', {class: 'nowrap', text: when(run.createdAt)}), h('td', {class: 'nowrap', text: duration(run)}))))), 'run-list')
-    : h('p', {id: 'run-list', text: 'No runs in this environment yet.'});
+    : h('div', {id: 'run-list', class: 'empty-state'}, h('h3', {text: 'No runs in this environment yet'}),
+      h('p', {text: 'Build the pipeline, or ask your agent to, and each run shows here with its log.'}));
   if (refresh && $('#run-list')) swap($('#run-list'), list);
   else {
-    const toggle = h('label', {class: 'check'}, h('input', {type: 'checkbox', checked: includePreviews,
-      onchange: event => { includePreviews = event.target.checked; renderRuns(true); }}), 'Include previews (show, compile, parse)');
-    fill($('#run-table'), toggle, list);
+    const previews = toggle('Include previews (show, compile, parse)', includePreviews, on => { includePreviews = on; renderRuns(true); });
+    fill($('#run-table'), previews, list);
   }
   const detail = $('#run-detail');
   detail.hidden = !route.run;
@@ -781,14 +803,14 @@ async function renderRuns(refresh = false) {
   if (!route.run) { if (all.some(r => ACTIVE.has(r.status))) again(); return; }
   const [run, logs] = await Promise.all([api(`/runs/${route.run}`), api(`/runs/${route.run}/logs?limit=500`)]);
   if (!here()) return;
-  const cancel = ACTIVE.has(run.status) && WRITERS.includes(project.role) ? h('button', {type: 'button', class: 'danger', id: 'stop-run', text: 'Stop run', onclick: async event => {
+  const cancel = ACTIVE.has(run.status) && WRITERS.includes(project.role) ? h('button', {type: 'button', class: 'button danger', id: 'stop-run', text: 'Stop run', onclick: async event => {
     const button = event.currentTarget;
     if (!await confirmDialog(`Stop ${run.id}?`, 'Tables it already replaced stay replaced.', 'Stop run', true)) return;
     button.disabled = true;
     // A run that finished in the meantime needs no stop: show it as it ended.
     try { await api(`/runs/${run.id}/cancel`, {method: 'POST'}); renderRuns(true); } catch (error) { if (error.code === 'run_finished') renderRuns(true); else notice(error.message, true); }
   }}) : null;
-  const head = h('div', {class: 'chips', id: 'run-head', 'data-run': run.id}, chip(run.status), h('span', {class: 'chip', text: run.id}), cancel);
+  const head = h('div', {class: 'chips', id: 'run-head', 'data-run': run.id}, chip(run.status), h('span', {class: 'tag', text: run.id}), cancel);
   const results = h('div', {id: 'run-results', class: 'stack'}, run.error ? h('p', {text: run.error}) : null,
     run.results.length ? tableWrap('Results per node', h('table', {}, h('tbody', {}, ...run.results.map(r => h('tr', {}, h('td', {}, chip(r.status)), h('td', {text: r.node}),
       h('td', {class: 'nowrap', text: r.executionTime ? `${r.executionTime.toFixed(2)} s` : ''}), h('td', {class: 'message', text: r.message || ''})))))) : null);
@@ -801,7 +823,7 @@ async function renderRuns(refresh = false) {
   } else {
     const log = h('pre', {class: 'log', id: 'run-log', tabindex: '0', 'aria-label': 'Run log', text});
     fill(detail, head, results, h('h2', {text: 'Log'}), log,
-      h('a', {class: 'button quiet', href: `#/projects/${project.id}/pipeline?${new URLSearchParams({environment: run.environment, ref: run.ref, run: run.id})}`, text: 'Show this run on the pipeline'}));
+      h('a', {class: 'button', href: `#/projects/${project.id}/pipeline?${new URLSearchParams({environment: run.environment, ref: run.ref, run: run.id})}`, text: 'Show this run on the pipeline'}));
     if (ACTIVE.has(run.status)) log.scrollTop = log.scrollHeight;
   }
   if (ACTIVE.has(run.status) || all.some(r => ACTIVE.has(r.status))) again();
