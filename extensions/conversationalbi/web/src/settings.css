@@ -1,0 +1,64 @@
+/* The Settings page (settings.js) and its first option, Environments. It sets its own type and spacing, so it looks
+   the same in every extension whatever the page's own styles. Uses the tokens and the .button, .eyebrow and dialog
+   styles of contracts/design-system/v1/design-system.css, which every page loads first. */
+.settings-link { display: inline-flex; align-items: center; min-height: 44px; padding: 8px 16px; border: 1px solid var(--border-visible); border-radius: 999px; color: var(--text-primary); font: 500 var(--small)/1.5 var(--body); text-transform: none; letter-spacing: 0; white-space: nowrap; text-decoration: none; }
+.settings-link:hover { border-color: var(--text-secondary); color: var(--text-display); }
+.settings-link[aria-current='page'] { border-color: transparent; background: var(--surface-raised); color: var(--text-display); }
+
+.settings-page { width: 100%; max-width: 1200px; margin: 0; font: var(--medium)/1.5 var(--body); color: var(--text-primary); text-align: left; }
+.settings-page :is(h1, h2, h3, p, dl, dd) { margin: 0; }
+.settings-page .eyebrow { margin: 0 0 6px; }
+.settings-page h1 { margin: 0 0 12px; font: 500 var(--title)/1.15 var(--display); letter-spacing: -.03em; color: var(--text-display); overflow-wrap: anywhere; }
+.settings-page h2 { margin: 0 0 12px; font: 500 1.5rem/1.3 var(--body); letter-spacing: -.01em; color: var(--text-display); }
+.settings-page h3 { font: 500 var(--medium)/1.4 var(--body); color: var(--text-display); }
+.settings-page p { color: var(--text-secondary); line-height: 1.6; }
+.settings-page code { font: .85em/1.5 var(--mono); color: var(--text-primary); overflow-wrap: anywhere; }
+.settings-lead { max-width: 68ch; }
+.settings-small { max-width: 80ch; margin-top: 8px !important; padding: 12px 16px; border-radius: var(--radius-tile); background: var(--surface-raised); font-size: var(--small); }
+.settings-page p.settings-small { color: var(--text-primary); }
+.settings-head { margin-bottom: 32px; }
+.settings-layout { display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: 48px; align-items: start; }
+.settings-nav { display: grid; gap: 4px; position: sticky; top: 24px; }
+.settings-nav a { display: grid; gap: 2px; padding: 10px 14px; border-radius: var(--radius-tile); color: var(--text-secondary); text-decoration: none; }
+.settings-nav strong { font: 500 var(--small)/1.5 var(--body); }
+.settings-nav span { font-size: var(--tiny); line-height: 1.45; }
+.settings-nav a:hover { color: var(--text-primary); background: var(--surface); }
+.settings-nav a[aria-current='page'] { color: var(--text-primary); background: var(--surface-raised); }
+.settings-nav a[aria-current='page'] strong { color: var(--text-display); }
+.settings-body { display: grid; gap: 16px; min-width: 0; }
+.settings-body > .settings-lead { margin-bottom: 8px; }
+.settings-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr)); gap: 12px; margin-bottom: 8px !important; }
+.settings-facts > div { padding: 16px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-tile); }
+.settings-facts dt { margin-bottom: 6px; font: 500 var(--small)/1.5 var(--body); color: var(--text-display); }
+.settings-facts dd { font-size: var(--small); line-height: 1.6; color: var(--text-secondary); }
+
+.environments-team { display: grid; gap: 12px; padding: 20px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-card); scroll-margin-top: 24px; }
+.environments-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); gap: 8px; }
+.environments-cell { display: grid; gap: 4px; align-content: start; padding: 14px 16px; border: 1px solid var(--border); border-radius: var(--radius-tile); }
+.environments-cell.on { border-color: transparent; background: var(--surface-raised); }
+.environments-cell p { font-size: var(--small); line-height: 1.5; overflow-wrap: anywhere; }
+.environments-cell a { font-size: var(--small); }
+.environments-cell button { justify-self: start; margin-top: 8px; }
+.environments-cell-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.environments-cell-head strong { font-weight: 500; color: var(--text-display); }
+.environments-state { display: inline-flex; align-items: center; gap: 6px; font: 500 var(--tiny)/1.5 var(--body); color: var(--text-secondary); }
+.environments-state::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: transparent; box-shadow: inset 0 0 0 1.5px var(--text-secondary); }
+.environments-cell.on .environments-state { color: var(--success); }
+.environments-cell.on .environments-state::before { background: var(--success); box-shadow: none; }
+.environments-hint { font-size: var(--small); }
+.environments-error { color: var(--fail) !important; font-size: var(--small); }
+.environments-error:empty { display: none; }
+.environments-notice { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 0 0 16px; padding: 12px 16px; border-radius: var(--radius-tile); background: var(--surface-raised); color: var(--text-primary); font-size: var(--small); }
+.environments-dialog { max-width: min(480px, calc(100vw - 32px)); padding: 24px; background: var(--surface); color: var(--text-primary); border: 1px solid var(--border); border-radius: var(--radius-dialog); }
+.environments-dialog::backdrop { background: rgb(0 0 0 / .6); }
+.environments-dialog h2 { margin: 0 0 8px; font: 500 1.25rem/1.3 var(--body); color: var(--text-display); }
+.environments-dialog p { margin: 0 0 24px; color: var(--text-secondary); line-height: 1.6; }
+.environments-dialog-actions { display: flex; justify-content: flex-end; gap: 12px; }
+/* Phones: the settings run across the top. */
+@media (max-width: 700px) {
+  .settings-layout { grid-template-columns: minmax(0, 1fr); gap: 24px; }
+  .settings-nav { position: static; display: flex; flex-wrap: wrap; gap: 8px; }
+  .settings-nav a { border-radius: 999px; }
+  .settings-nav span { display: none; }
+}
+.environments-cell button[aria-disabled='true'], .environments-notice button[aria-disabled='true'] { opacity: .4; cursor: default; }

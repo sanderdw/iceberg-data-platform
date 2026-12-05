@@ -14,7 +14,7 @@ def contract_range():
     try:
         return tomllib.loads((ROOT / "pyproject.toml").read_text())["tool"]["iceberg-ingestion"]["bridge-contract"]
     except (OSError, KeyError):
-        return ">=0.1,<0.2"
+        return ">=1.0,<2"
 
 
 def flag(value):
@@ -45,8 +45,9 @@ class Settings:
     run_timeout: int = 43200
     # Laptop demos: allow sources on private addresses, such as a database on the same machine.
     allow_private: bool = False
-    mcp_callback_port: int = 3010
-    contract: str = ">=0.1,<0.2"
+    # The largest file an http(s) file source may download, in bytes.
+    max_download: int = 4 * 1024**3
+    contract: str = ">=1.0,<2"
 
     @classmethod
     def from_env(cls, env=None):
@@ -57,7 +58,7 @@ class Settings:
             extension_id=env.get("BRIDGE_EXTENSION_ID", "ingestion"),
             client_id=env["BRIDGE_CLIENT_ID"],
             client_secret=env["BRIDGE_CLIENT_SECRET"],
-            mcp_client_id=env.get("BRIDGE_MCP_CLIENT_ID", env["BRIDGE_CLIENT_ID"] + "-mcp"),
+            mcp_client_id=env["BRIDGE_MCP_CLIENT_ID"],
             issuer=issuer,
             internal_issuer=env.get("OIDC_INTERNAL_ISSUER", issuer).rstrip("/"),
             origin=env.get("EXTENSION_ORIGIN", "http://localhost:3008").rstrip("/"),
@@ -71,7 +72,7 @@ class Settings:
             # Each run is also limited by its catalog token, whose lifetime the platform sets (runs.time_limit).
             run_timeout=max(60, min(int(env.get("ING_RUN_TIMEOUT_SECONDS", "43200")), 43200)),
             allow_private=flag(env.get("ING_ALLOW_PRIVATE_SOURCES", "")),
-            mcp_callback_port=int(env.get("MCP_CALLBACK_PORT", "3010")),
+            max_download=max(1, int(env.get("ING_MAX_DOWNLOAD_GB", "4"))) * 1024**3,
             contract=contract_range(),
         )
 

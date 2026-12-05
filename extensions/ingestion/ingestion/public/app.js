@@ -1,6 +1,8 @@
 'use strict';
 // The Ingestion page over the REST API: pipelines of your teams, their secrets, schedules and runs.
 // Agents do the same through the MCP server; the server checks every permission again.
+// Getting started, in the account menu: this extension's page in the platform's documentation.
+const GUIDE = 'https://sanderdw.github.io/iceberg-data-platform/ingestion/';
 const $ = selector => document.querySelector(selector);
 const ENVIRONMENTS = ['development', 'acceptance', 'production'];
 const LABELS = {development: 'Development', acceptance: 'Acceptance', production: 'Production'};
@@ -19,6 +21,8 @@ const BLANKS = {
 };
 const number = new Intl.NumberFormat();
 let me = null, templates = null, route = {}, poller = null, flash = null, renderToken = 0;
+// What a page redraws after an environment is enabled or disabled from a notice; by default the whole page.
+let environmentChanged = null;
 
 function h(tag, props = {}, ...children) {
   const node = document.createElement(tag);
@@ -49,48 +53,92 @@ async function api(path, options = {}) {
 }
 const send = (path, method, body) => api(path, {method, body: body === undefined ? undefined : JSON.stringify(body)});
 
-// Formatting
-function when(seconds) {
-  if (!seconds) return '—';
-  const date = new Date(seconds * 1000), diff = (Date.now() - date) / 1000, ahead = diff < 0, d = Math.abs(diff);
+// Formatting. The API gives every time as an RFC 3339 string in UTC, or null.
+function when(timestamp) {
+  if (!timestamp) return '—';
+  const date = new Date(timestamp), diff = (Date.now() - date) / 1000, ahead = diff < 0, d = Math.abs(diff);
   const text = d < 60 ? (ahead ? 'in a moment' : 'just now') : d < 3600 ? `${Math.round(d / 60)} min` : d < 86400 ? `${Math.round(d / 3600)} h` : null;
   if (!text) return date.toLocaleString(undefined, {dateStyle: 'medium', timeStyle: 'short'});
   return d < 60 ? text : ahead ? `in ${text}` : `${text} ago`;
 }
-function time(seconds) {
-  return h('time', {datetime: seconds ? new Date(seconds * 1000).toISOString() : null,
-                    title: seconds ? new Date(seconds * 1000).toLocaleString(undefined, {dateStyle: 'full', timeStyle: 'long'}) : null,
-                    text: when(seconds)});
+function time(timestamp) {
+  return h('time', {datetime: timestamp || null,
+                    title: timestamp ? new Date(timestamp).toLocaleString(undefined, {dateStyle: 'full', timeStyle: 'long'}) : null,
+                    text: when(timestamp)});
 }
 function duration(run) {
   if (!run.startedAt) return '—';
-  const s = Math.max(0, Math.round((run.finishedAt || Date.now() / 1000) - run.startedAt));
+  const s = Math.max(0, Math.round(((run.finishedAt ? new Date(run.finishedAt) : Date.now()) - new Date(run.startedAt)) / 1000));
   if (s < 60) return `${s} s`;
   if (s < 3600) return `${Math.floor(s / 60)} min ${s % 60} s`;
   return `${Math.floor(s / 3600)} h ${Math.round((s % 3600) / 60)} min`;
 }
-function chip(status, label) { return h('span', {class: `chip ${status}`}, h('i', {class: `status ${status}`, 'aria-hidden': 'true'}), label || status); }
+// A status in words, in sentence case.
+const STATUS_WORDS = {success: 'Succeeded', failed: 'Failed', error: 'Error', running: 'Running', queued: 'Queued', cancelled: 'Stopped',
+  incomplete: 'Incomplete', partial: 'Partial'};
+const capital = text => text ? text[0].toUpperCase() + text.slice(1) : text;
+const statusWord = status => STATUS_WORDS[status] || capital(String(status).replace('_', ' '));
+function chip(status, label) { return h('span', {class: `chip ${status}`}, h('i', {class: `status ${status}`, 'aria-hidden': 'true'}), label || statusWord(status)); }
+// An on/off setting: a switch (role="switch"); put it in a label that names it. isOn reads it.
+function switchControl(checked) {
+  const control = h('button', {type: 'button', class: 'switch', role: 'switch', 'aria-checked': String(Boolean(checked))});
+  control.addEventListener('click', () => control.setAttribute('aria-checked', String(!isOn(control))));
+  return control;
+}
+const isOn = control => control.getAttribute('aria-checked') === 'true';
 function typeChip(type) { return h('span', {class: 'chip type', text: SOURCE_LABELS[type] || type}); }
 function target(p) {
   return h('span', {class: 'target'}, p.databaseName || p.database, h('span', {class: 'sep', 'aria-hidden': 'true', text: '›'}),
            h('span', {class: 'visually-hidden', text: ' namespace '}), p.namespace);
 }
 function teamName(id) { return (me?.memberships.find(m => m.team === id) || {}).teamName || id; }
+function membership(team) { return me.memberships.find(m => m.team === team); }
 const isAdmin = role => ADMINS.includes(role);
 const isWriter = role => WRITERS.includes(role);
 function enabledIn(team) { return (me?.enabledEnvironments.find(e => e.team === team) || {}).environments || []; }
 function rows(run) { return run?.summary?.rows !== undefined ? number.format(run.summary.rows) : '—'; }
 
+// Two live regions that are always on the page, so a screen reader reads what is set in them:
+// messages in #notice, errors in #alert.
 function notice(message, kind = 'ok') {
-  const n = $('#notice'); n.hidden = !message; n.textContent = message || '';
-  n.classList.toggle('error', kind === 'error'); n.classList.toggle('ok', kind === 'ok');
+  const error = kind === 'error';
+  $('#notice').textContent = error ? '' : message || '';
+  $('#alert').textContent = error ? message || '' : '';
+}
+const SAID = {queued: 'is queued', running: 'is running', success: 'succeeded', failed: 'failed', cancelled: 'was stopped'};
+const runSaid = status => SAID[status] || `is ${status}`;
+
+// Replace one part of the page with a fresh copy, keeping the focused link or control and the scroll position.
+function swap(old, fresh) {
+  if (!old) return;
+  const active = document.activeElement, inside = old.contains(active);
+  const href = inside && active !== old && active.getAttribute('href');
+  const key = inside && active !== old ? (active.id ? `#${CSS.escape(active.id)}` : href ? `[href="${CSS.escape(href)}"]` : null) : null;
+  const left = old.scrollLeft;
+  old.replaceWith(fresh);
+  fresh.scrollLeft = left;
+  if (inside && active === old) fresh.focus({preventScroll: true});
+  else if (key) fresh.querySelector(key)?.focus({preventScroll: true});
+}
+
+// Tab indents in a code editor until Escape; after Escape, Tab moves on as everywhere else.
+const TAB_HINT = 'Tab indents. Press Esc, then Tab, to move on.';
+function tabIndents(editor) {
+  let indent = true;
+  editor.addEventListener('focus', () => { indent = true; });
+  editor.addEventListener('keydown', event => {
+    if (event.key === 'Escape') { indent = false; return; }
+    if (event.key !== 'Tab' || !indent || event.shiftKey || event.altKey || event.ctrlKey || event.metaKey) return;
+    event.preventDefault();
+    editor.setRangeText('  ', editor.selectionStart, editor.selectionEnd, 'end');
+  });
 }
 function failure(error) { if (!error.signin) notice(error.message + (error.detail?.field ? ` (${error.detail.field})` : ''), 'error'); }
 
 // Screens and routes
 function show(section) { for (const id of ['loading', 'signin', 'page']) $(`#${id}`).hidden = id !== section; }
 function showSignin() {
-  show('signin'); $('#identity').hidden = true;
+  show('signin'); IcebergAccount.mount($('#account'));
   $('#signin-link').href = `/auth/login?return_to=${encodeURIComponent('/' + location.hash)}`;
 }
 function parseRoute() {
@@ -99,6 +147,7 @@ function parseRoute() {
   if (parts[0] === 'new') return {page: 'new', template: params.get('template'), type: params.get('type')};
   if (parts[0] === 'pipelines' && parts[1]) return {page: parts[2] === 'edit' ? 'edit' : 'pipeline', id: parts[1]};
   if (parts[0] === 'runs' && parts[1]) return {page: 'run', id: parts[1]};
+  if (parts[0] === 'settings') return {page: 'settings', section: parts[1] || '', team: params.get('team') || ''};
   return {page: 'list', team: params.get('team') || '', environment: ENVIRONMENTS.includes(params.get('environment')) ? params.get('environment') : ''};
 }
 function crumbs(...items) {
@@ -110,40 +159,63 @@ function heading(eyebrow, title, text, ...actions) {
     h('div', {}, h('p', {class: 'eyebrow', text: eyebrow}), title, text && h('p', {text})),
     actions.length ? h('div', {class: 'actions'}, actions) : null);
 }
-function schedulePoll(fn, ms) { clearTimeout(poller); poller = setTimeout(fn, ms); }
+// One timer for the page. A hidden tab polls nothing: it catches up as soon as it is shown again.
+let pollLater = null;
+function schedulePoll(fn, ms) {
+  stopPoll();
+  poller = setTimeout(() => { poller = null; if (document.hidden) pollLater = fn; else fn(); }, ms);
+}
+function stopPoll() { clearTimeout(poller); poller = null; pollLater = null; }
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden || !pollLater) return;
+  const fn = pollLater; pollLater = null; fn();
+});
 
 async function render(keep = false) {
-  clearTimeout(poller);
+  stopPoll();
+  environmentChanged = null;
   route = parseRoute();
   const token = ++renderToken;
   try {
     if (!me) {
       const session = await (await fetch('/api/session', {credentials: 'same-origin'})).json();
       if (!session.authenticated) return showSignin();
+      // Who is signed in, with Sign out, before /me: an account /me refuses (not linked to a portal user, or
+      // someone else's Keycloak session) must still be able to sign out and sign in as someone else.
+      IcebergAccount.mount($('#account'), {name: session.user || '', guide: GUIDE, signOut});
       me = await api('/me');
-      $('#identity').hidden = false; $('#username').textContent = me.user.name;
-      if (me.userPortalUrl) { $('#portal-link').href = me.userPortalUrl; $('#portal-link').hidden = false; }
+      IcebergAccount.mount($('#account'), {name: me.user.name, details: IcebergAccount.teams(me.memberships), guide: GUIDE, signOut});
+      // Read-only: the read role in every team, so nothing here can be changed.
+      $('#read-only').hidden = me.memberships.some((m) => ['writer', 'admin', 'bucket-admin'].includes(m.role));
+      IcebergApps.mount($('#apps'), {...me.apps, current: me.extension});
+      IcebergSettings.configure({
+        title: 'Ingestion', request: (method, path) => send(path, method),
+        enables: 'Its pipelines load data into the team\'s databases of this environment as the team\'s service account.',
+        disables: 'Pipelines can no longer run here and their schedules stop. Pipelines, their runs and the tables they loaded stay.',
+        onChange: async () => { me = await api('/me'); if (environmentChanged) environmentChanged(); else render(true); }});
+      IcebergSettings.link($('#settings-link'));
     }
     show('page');
     if (flash) { notice(...flash); flash = null; } else notice('');
-    const pages = {list: renderList, new: renderEditor, edit: renderEditor, pipeline: renderPipeline, run: renderRun};
+    const pages = {list: renderList, new: renderEditor, edit: renderEditor, pipeline: renderPipeline, run: renderRun,
+                   settings: renderSettings};
     await pages[route.page](token);
     if (token === renderToken && !keep) window.scrollTo(0, 0);
   } catch (error) {
     if (error.signin) return;
-    if (!me) { show('loading'); $('#loading p').textContent = error.message; return; }
+    if (!me) { show('loading'); fill($('#loading'), h('p', {class: 'notice error', role: 'alert', text: error.message})); return; }
     show('page'); failure(error);
   }
 }
 function go(hash, message) { if (message) flash = message; if (location.hash === hash) render(true); else location.hash = hash; }
 
 // Pipelines
-async function renderList() {
+async function renderList(token) {
   crumbs();
   const query = new URLSearchParams();
   if (route.team) query.set('team', route.team);
   if (route.environment) query.set('environment', route.environment);
-  const pipelines = await api(`/pipelines?${query}`);
+  const {pipelines} = await api(`/pipelines?${query}`);
   const adminTeams = me.memberships.filter(m => isAdmin(m.role));
   const setFilter = changes => {
     const next = new URLSearchParams({team: route.team, environment: route.environment, ...changes});
@@ -160,15 +232,31 @@ async function renderList() {
         h('button', {type: 'button', 'aria-pressed': String(route.environment === value), text: label, onclick: () => setFilter({environment: value})}))));
   const body = pipelines.length ? pipelineTable(pipelines) : emptyState(adminTeams.length > 0);
   fill($('#content'),
-    heading('INGESTION', h('h1', {}, 'Your pipelines', h('span', {class: 'dot-accent', text: '.'})),
+    heading('Ingestion', h('h1', {text: 'Your pipelines'}),
       'Declarative dlt pipelines that load REST APIs, databases and files into your teams\' Iceberg databases, as each team\'s service account.',
-      adminTeams.length ? h('a', {class: 'button', href: '#/new', text: 'New pipeline'}) : null),
-    filters, body, environmentsCard(), agentCard());
-  if (pipelines.some(p => ACTIVE.has(p.lastRun?.status))) schedulePoll(() => render(true), 4000);
+      adminTeams.length ? h('a', {class: 'button primary', href: '#/new', text: 'New pipeline'}) : null),
+    filters, body, agentCard());
+  if (pipelines.some(p => ACTIVE.has(p.lastRun?.status))) watchList(token, query, pipelines);
+}
+
+// While a run is going only the table is drawn again: the filters, the focused link and the scroll stay.
+function watchList(token, query, before) {
+  schedulePoll(async () => {
+    if (token !== renderToken) return;
+    let pipelines;
+    try { ({pipelines} = await api(`/pipelines?${query}`)); } catch { return watchList(token, query, before); }
+    if (token !== renderToken) return;
+    if (pipelines.length) swap($('#pipeline-table'), pipelineTable(pipelines));
+    const was = new Map(before.map(p => [p.id, p.lastRun]));
+    const said = pipelines.filter(p => p.lastRun && (was.get(p.id)?.id !== p.lastRun.id || was.get(p.id)?.status !== p.lastRun.status))
+      .map(p => `${p.name}: the run ${runSaid(p.lastRun.status)}.`);
+    if (said.length) notice(said.join(' '));
+    if (pipelines.some(p => ACTIVE.has(p.lastRun?.status))) watchList(token, query, pipelines);
+  }, 4000);
 }
 
 function pipelineTable(pipelines) {
-  return h('div', {class: 'card table-wrap'}, h('table', {class: 'responsive'},
+  return h('div', {class: 'card table-wrap', id: 'pipeline-table'}, h('table', {class: 'responsive'},
     h('thead', {}, h('tr', {}, ['Pipeline', 'Source', 'Loads into', 'Schedule', 'Last run'].map(t => h('th', {scope: 'col', text: t})))),
     h('tbody', {}, pipelines.map(p => h('tr', {},
       h('td', {class: 'name-cell wide'}, h('a', {href: `#/pipelines/${p.id}`, text: p.name}),
@@ -176,7 +264,7 @@ function pipelineTable(pipelines) {
         p.secretsMissing.length ? h('p', {class: 'error-text', text: `Needs secret ${p.secretsMissing.join(', ')}`}) : null),
       h('td', {}, typeChip(p.sourceType)),
       h('td', {}, target(p)),
-      h('td', {class: 'mono'}, p.schedule ? h('span', {title: `Next run ${new Date(p.schedule.nextRunAt * 1000).toLocaleString()}`},
+      h('td', {class: 'mono'}, p.schedule ? h('span', {title: p.schedule.nextRunAt ? `Next run ${new Date(p.schedule.nextRunAt).toLocaleString()}` : null},
         p.schedule.enabled ? p.schedule.cron : `${p.schedule.cron} (paused)`) : h('span', {class: 'muted', text: '—'})),
       h('td', {class: 'wide'}, p.lastRun ? h('div', {class: 'run-cell'},
         h('a', {href: `#/runs/${p.lastRun.id}`, class: 'plain-link'}, chip(p.lastRun.status)),
@@ -186,51 +274,30 @@ function pipelineTable(pipelines) {
 
 function emptyState(admin) {
   return h('section', {class: 'card empty-state'},
-    h('p', {class: 'eyebrow', text: 'NO PIPELINES YET'}),
-    h('h2', {text: 'Bring data in, without code.'}),
+    h('h2', {text: 'No pipelines yet'}),
+    h('p', {class: 'lead', text: 'Bring data in, without code.'}),
     h('p', {text: 'A pipeline names a source — a REST API, a PostgreSQL or MySQL table, or a CSV, JSONL or Parquet file — and the database and namespace it loads into. Runs happen in an isolated container as the team\'s service account, now or on a schedule. Loaded tables show "Produced by dlt" in the catalog.'}),
     h('ol', {class: 'how'},
-      h('li', {}, h('span', {text: '[ 01 ]'}), 'Start from a template'),
-      h('li', {}, h('span', {text: '[ 02 ]'}), 'Set the source\'s secrets'),
-      h('li', {}, h('span', {text: '[ 03 ]'}), 'Run it now or on a schedule')),
+      h('li', {}, h('span', {'aria-hidden': 'true', text: '1'}), 'Start from a template'),
+      h('li', {}, h('span', {'aria-hidden': 'true', text: '2'}), 'Set the source\'s secrets'),
+      h('li', {}, h('span', {'aria-hidden': 'true', text: '3'}), 'Run it now or on a schedule')),
     admin ? h('div', {class: 'actions'}, h('a', {class: 'button', href: '#/new', text: 'Start from a template'}))
       : h('p', {class: 'small-print', text: 'A team administrator creates pipelines. You can follow their runs here.'}));
 }
 
-function environmentsCard() {
-  const items = me.memberships.map(m => {
-    const on = enabledIn(m.team);
-    return h('div', {class: 'env-row'}, h('span', {class: 'team', text: m.teamName}),
-      ENVIRONMENTS.map(env => h('span', {class: `env ${on.includes(env) ? 'on' : 'off'}`},
-        h('i', {class: `status ${on.includes(env) ? 'success' : ''}`, 'aria-hidden': 'true'}),
-        `${LABELS[env]}${on.includes(env) ? '' : ' · off'}`,
-        !on.includes(env) && isAdmin(m.role) ? h('button', {type: 'button', class: 'quiet', text: 'Enable',
-          'aria-label': `Enable Ingestion for ${m.teamName} in ${LABELS[env]}`, onclick: () => enableEnvironment(m, env)}) : null)));
-  });
-  return h('section', {class: 'card agent-hint'},
-    h('div', {class: 'section-title'}, h('h2', {text: 'Where pipelines can run'})),
-    h('p', {class: 'small', text: 'Runs only happen in environments a team administrator enabled. Each runs as that team\'s service account for the environment.'}),
-    h('div', {class: 'env-list'}, items));
-}
-
-async function enableEnvironment(membership, env) {
-  const ok = await confirmDialog(`Enable Ingestion in ${LABELS[env]}?`,
-    `Pipelines of ${membership.teamName} in ${LABELS[env]} will load data as the team's service account. The platform creates that account now; a team administrator can disable it again.`,
-    'Enable');
-  if (!ok) return;
-  try {
-    await send(`/teams/${membership.team}/environments/${env}`, 'POST');
-    me = await api('/me');
-    go(location.hash, [`Ingestion is enabled for ${membership.teamName} in ${LABELS[env]}.`]);
-  } catch (error) { failure(error); }
+// Where Ingestion is enabled, with Enable and Disable for team administrators (Settings › Environments, the page every extension shares).
+function renderSettings() {
+  crumbs(['Settings']);
+  environmentChanged = () => {};
+  IcebergSettings.mount($('#content'), me.memberships, {team: route.team, section: route.section});
 }
 
 function agentCard() {
   return h('section', {class: 'card agent-hint'},
     h('h2', {text: 'With an AI agent'}),
     h('p', {class: 'small', text: 'Every action here is also an MCP tool and a REST operation, with your permissions. Connect your agent and sign in through Keycloak.'}),
-    h('pre', {text: `claude mcp add --transport http --client-id ext-ingestion-mcp --callback-port 3010 iceberg-ingestion ${location.origin}/mcp`}),
-    h('p', {class: 'small-print'}, 'API reference: ', h('a', {href: '/api/v1/openapi.json', text: '/api/v1/openapi.json'}), ' · MCP: ', h('code', {text: '/mcp'})));
+    h('pre', {text: `Address    ${location.origin}/mcp\nClient ID  iceberg-ingestion-mcp`}),
+    h('p', {class: 'small-print'}, h('a', {href: 'https://sanderdw.github.io/iceberg-data-platform/ai-agents/', target: '_blank', rel: 'noopener', text: 'How to connect your agent'}), ' · API reference: ', h('a', {href: '/api/v1/openapi.json', text: '/api/v1/openapi.json'})));
 }
 
 // New and edit
@@ -247,13 +314,13 @@ const list = text => text.split(',').map(s => s.trim()).filter(Boolean);
 async function renderEditor(token) {
   const editing = route.page === 'edit';
   const existing = editing ? await api(`/pipelines/${route.id}`) : null;
-  templates = templates || await api('/templates');
+  templates = templates || (await api('/templates')).templates;
   if (token !== renderToken) return;
   const adminTeams = me.memberships.filter(m => isAdmin(m.role));
   if (!editing && !adminTeams.length) {
     crumbs(['New pipeline']);
-    return fill($('#content'), heading('NEW PIPELINE', h('h1', {class: 'compact', text: 'Only team administrators create pipelines.'}),
-      'Ask an administrator of your team, or follow existing pipelines.', h('a', {class: 'button quiet', href: '#/', text: 'Back to pipelines'})));
+    return fill($('#content'), heading('New pipeline', h('h1', {text: 'Only team administrators create pipelines'}),
+      'Ask an administrator of your team, or follow existing pipelines.', h('a', {class: 'button', href: '#/', text: 'Back to pipelines'})));
   }
   const template = !editing && route.template ? templates.find(t => t.id === route.template) : null;
   const blankType = !editing && !template && BLANKS[route.type] ? route.type : null;
@@ -269,8 +336,8 @@ async function renderEditor(token) {
       Object.keys(BLANKS).map(type => h('button', {type: 'button', class: 'template blank', 'aria-pressed': String(blankType === type),
         onclick: () => { location.hash = `#/new?type=${type}`; }},
         typeChip(type), h('h3', {text: `Blank ${SOURCE_LABELS[type]}`}), h('p', {text: 'Write the definition yourself.'})))));
-  const head = heading(editing ? 'EDIT PIPELINE' : 'NEW PIPELINE',
-    h('h1', {class: 'compact', text: editing ? existing.name : 'Bring data in'}),
+  const head = heading(editing ? 'Edit pipeline' : 'New pipeline',
+    h('h1', {text: editing ? existing.name : 'Bring data in'}),
     editing ? 'Changes apply from the next run. A new host removes the secrets; a new database or namespace starts loading from scratch.'
       : 'Pick a template, adapt the definition and check it. Secrets are set after the pipeline exists.');
   if (!chosen) return fill($('#content'), head, picker);
@@ -288,21 +355,23 @@ async function renderEditor(token) {
   const envSelect = h('select', {id: 'f-env', disabled: editing, onchange: e => { state.environment = e.target.value; refreshDatabases(); }},
     ENVIRONMENTS.map(env => h('option', {value: env, text: LABELS[env], selected: env === state.environment})));
   const dbSelect = h('select', {id: 'f-db'});
-  const envHelp = h('span', {class: 'help'});
+  const envNotice = h('div');
   function refreshDatabases() {
     const dbs = me.databases.filter(d => d.team === state.team && d.environment === state.environment);
     const current = dbSelect.value || (editing ? existing.database : '');
     fill(dbSelect, dbs.length ? dbs.map(d => h('option', {value: d.id, text: d.name, selected: d.id === current})) : h('option', {value: '', text: 'No databases in this environment'}));
     dbSelect.disabled = !dbs.length;
-    envHelp.textContent = enabledIn(state.team).includes(state.environment) ? '' : 'Ingestion is not enabled here yet; enable it before the first run.';
+    fill(envNotice, enabledIn(state.team).includes(state.environment) ? null : IcebergSettings.notice(membership(state.team), state.environment));
   }
   const name = h('input', {id: 'f-name', value: start.name, maxlength: 64, required: true, autocomplete: 'off', placeholder: 'crm customers'});
   const description = h('input', {id: 'f-desc', value: start.description, maxlength: 500, autocomplete: 'off', placeholder: 'What it loads and why'});
   const namespace = h('input', {id: 'f-ns', value: start.namespace, maxlength: 64, autocomplete: 'off', pattern: '[a-z_][a-z0-9_]*'});
-  const editor = h('textarea', {id: 'f-source', class: 'editor', spellcheck: 'false', autocapitalize: 'off', 'aria-describedby': 'source-status'});
+  const editor = h('textarea', {id: 'f-source', class: 'editor', spellcheck: 'false', autocapitalize: 'off', 'aria-describedby': 'source-tab source-status'});
   editor.value = JSON.stringify(start.source, null, 2);
-  const sourceStatus = h('span', {id: 'source-status', class: 'help', 'aria-live': 'polite'});
-  const sourceField = h('label', {class: 'field'}, h('span', {text: `Source definition · ${SOURCE_LABELS[type]}`}), editor, sourceStatus);
+  tabIndents(editor);
+  const sourceStatus = h('small', {id: 'source-status', 'aria-live': 'polite'});
+  const sourceField = h('label', {class: 'field'}, h('span', {text: `Source definition · ${SOURCE_LABELS[type]}`}), editor,
+    h('small', {id: 'source-tab', text: TAB_HINT}), sourceStatus);
   const hintsBody = h('tbody');
   const result = h('div', {class: 'card result', 'aria-live': 'polite'});
 
@@ -310,11 +379,11 @@ async function renderEditor(token) {
     try {
       const value = JSON.parse(editor.value);
       if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('The definition must be a JSON object.');
-      sourceField.classList.remove('invalid'); sourceStatus.className = 'help';
+      editor.removeAttribute('aria-invalid'); sourceStatus.className = '';
       sourceStatus.textContent = 'Refer to secrets as "$secret:<name>"; never put their values here.';
       state.source = value; return value;
     } catch (error) {
-      sourceField.classList.add('invalid'); sourceStatus.className = 'error-text';
+      editor.setAttribute('aria-invalid', 'true'); sourceStatus.className = 'field-error';
       sourceStatus.textContent = `Not valid JSON: ${error.message}`; return null;
     }
   }
@@ -324,20 +393,16 @@ async function renderEditor(token) {
       const hint = hints[n] = hints[n] || {writeDisposition: 'append', primaryKey: [], partition: []};
       return h('tr', {},
         h('td', {text: n}),
-        h('td', {}, h('select', {'aria-label': `How ${n} is written`, onchange: e => { hint.writeDisposition = e.target.value; }},
+        h('td', {}, h('select', {class: 'input', 'aria-label': `How ${n} is written`, onchange: e => { hint.writeDisposition = e.target.value; }},
           Object.entries(DISPOSITIONS).map(([v, label]) => h('option', {value: v, text: label, selected: (hint.writeDisposition || 'append') === v})))),
-        h('td', {}, h('input', {class: 'inline', 'aria-label': `Primary key of ${n}`, value: (hint.primaryKey || []).join(', '), placeholder: 'id',
+        h('td', {}, h('input', {class: 'input', 'aria-label': `Primary key of ${n}`, value: (hint.primaryKey || []).join(', '), placeholder: 'id',
           oninput: e => { hint.primaryKey = list(e.target.value); }})),
-        h('td', {}, h('input', {class: 'inline', 'aria-label': `Partition columns of ${n}`, value: (hint.partition || []).join(', '), placeholder: '—',
+        h('td', {}, h('input', {class: 'input', 'aria-label': `Partition columns of ${n}`, value: (hint.partition || []).join(', '), placeholder: '—',
           oninput: e => { hint.partition = list(e.target.value); }})));
     }) : h('tr', {}, h('td', {colspan: 4, class: 'muted', text: 'The definition names no endpoints, tables or file yet.'})));
   }
   let timer = null;
   editor.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(() => { if (parse()) renderHints(); }, 250); });
-  editor.addEventListener('keydown', e => {
-    if (e.key !== 'Tab' || e.shiftKey) return;
-    e.preventDefault(); editor.setRangeText('  ', editor.selectionStart, editor.selectionEnd, 'end');
-  });
   function hintsFor(source) {
     const names = resourceNames(type, source);
     return Object.fromEntries(names.map(n => [n, hints[n] || {writeDisposition: 'append'}]));
@@ -353,7 +418,7 @@ async function renderEditor(token) {
     try {
       const checked = await send('/pipelines/validate', 'POST', {sourceType: type, source: data.source, resources: data.resources,
         team: state.team, environment: state.environment, database: data.database || undefined, namespace: data.namespace || undefined});
-      fill(result, h('div', {class: `notice ${checked.valid ? 'ok' : 'error'}`},
+      fill(result, h('div', {class: `notice ${checked.valid ? 'success' : 'error'}`},
         checked.valid ? 'The definition is valid.' : h('ul', {class: 'plain'}, checked.problems.map(p => h('li', {text: p})))),
         h('dl', {class: 'facts'},
           h('dt', {text: 'Loads'}), h('dd', {text: checked.resourceNames.join(', ')}),
@@ -373,7 +438,7 @@ async function renderEditor(token) {
     const button = event.submitter; if (button) button.disabled = true;
     try {
       if (editing) {
-        const changed = await send(`/pipelines/${existing.id}`, 'PATCH', {...data, expected_revision: existing.revision});
+        const changed = await send(`/pipelines/${existing.id}`, 'PATCH', {...data, expectedRevision: existing.revision});
         go(`#/pipelines/${existing.id}`, [changed.hint || 'Saved. The next run uses the new definition.']);
       } else {
         const created = await send('/pipelines', 'POST', {...data, team: state.team, environment: state.environment, sourceType: type});
@@ -387,14 +452,15 @@ async function renderEditor(token) {
   }
 
   const form = h('form', {class: 'stack', onsubmit: save, novalidate: true},
+    envNotice,
     h('section', {class: 'card'},
       h('h2', {text: 'Where it loads'}),
       h('div', {class: 'form-grid'},
         h('label', {class: 'field'}, h('span', {text: 'Name'}), name),
         h('label', {class: 'field'}, h('span', {text: 'Team'}), teamSelect),
-        h('label', {class: 'field'}, h('span', {text: 'Environment'}), envSelect, envHelp),
+        h('label', {class: 'field'}, h('span', {text: 'Environment'}), envSelect),
         h('label', {class: 'field'}, h('span', {text: 'Database'}), dbSelect),
-        h('label', {class: 'field'}, h('span', {text: 'Namespace'}), namespace, h('span', {class: 'help', text: 'Lowercase, such as raw_crm.'}))),
+        h('label', {class: 'field'}, h('span', {text: 'Namespace'}), namespace, h('small', {text: 'Lowercase, such as raw_crm.'}))),
       h('label', {class: 'field'}, h('span', {text: 'Description'}), description)),
     h('section', {class: 'card'},
       template && h('p', {class: 'small', text: template.description}),
@@ -406,10 +472,11 @@ async function renderEditor(token) {
         h('thead', {}, h('tr', {}, ['Resource', 'Write', 'Primary key', 'Partition by'].map(t => h('th', {scope: 'col', text: t})))), hintsBody))),
     result,
     h('div', {class: 'actions'},
-      h('button', {type: 'button', class: 'quiet', text: 'Check', onclick: check}),
-      h('button', {type: 'submit', text: editing ? 'Save changes' : 'Create pipeline'}),
-      h('a', {class: 'button quiet', href: editing ? `#/pipelines/${existing.id}` : '#/', text: 'Cancel'})));
+      h('a', {class: 'button ghost', href: editing ? `#/pipelines/${existing.id}` : '#/', text: 'Cancel'}),
+      h('button', {type: 'button', class: 'button', text: 'Check', onclick: check}),
+      h('button', {type: 'submit', class: 'button primary', text: editing ? 'Save changes' : 'Create pipeline'})));
   refreshDatabases(); parse(); renderHints();
+  environmentChanged = refreshDatabases;
   fill($('#content'), head, picker, form);
 }
 
@@ -419,45 +486,80 @@ async function renderPipeline(token) {
   if (token !== renderToken) return;
   crumbs([`${teamName(p.team)} · ${p.name}`]);
   const writer = isWriter(p.role), admin = isAdmin(p.role);
-  const active = p.recentRuns.find(r => ACTIVE.has(r.status));
-  const enabled = enabledIn(p.team).includes(p.environment);
-  const fullRefresh = h('input', {type: 'checkbox', id: 'full-refresh'});
-  const blocked = p.secretsMissing.length ? `Set ${p.secretsMissing.join(', ')} first.` : !enabled ? 'Ingestion is not enabled in this environment.' : active ? 'A run is in progress.' : '';
-  const runButton = writer && h('button', {type: 'button', text: active ? 'Running…' : 'Run now', disabled: Boolean(blocked), title: blocked || null,
+  const now = runState(p), {active, enabled} = now;
+  const fullRefresh = switchControl(false);
+  fullRefresh.id = 'full-refresh';
+  const runButton = writer && h('button', {type: 'button', class: 'button primary',
     onclick: async event => {
       event.target.disabled = true;
       try {
-        const run = await send(`/pipelines/${p.id}/runs`, 'POST', {full_refresh: fullRefresh.checked});
+        const run = await send(`/pipelines/${p.id}/runs`, 'POST', {fullRefresh: isOn(fullRefresh)});
         go(location.hash, [`Run started${run.fullRefresh ? ' with a full refresh' : ''}.`]);
       } catch (error) { failure(error); event.target.disabled = false; }
     }});
-  const status = p.lastRun ? chip(p.lastRun.status, `Last run ${p.lastRun.status}`) : chip('idle', 'Never run');
+  if (runButton) setRunButton(runButton, now);
   fill($('#content'),
-    heading(`${teamName(p.team)} · ${LABELS[p.environment]}`.toUpperCase(), h('h1', {class: 'compact', text: p.name}), p.description,
-      runButton, writer && h('label', {class: 'check', title: 'Ignore incremental state and replace the tables\' rows'}, fullRefresh, 'Full refresh'),
-      admin && h('a', {class: 'button quiet', href: `#/pipelines/${p.id}/edit`, text: 'Edit'}),
-      admin && h('button', {type: 'button', class: 'danger', text: 'Delete', onclick: () => deletePipeline(p)})),
-    h('div', {class: 'status-line spaced'}, status, typeChip(p.sourceType), h('span', {class: 'chip'}, target(p)),
-      p.schedule && h('span', {class: 'chip', text: p.schedule.enabled ? `Every ${p.schedule.cron} UTC` : 'Schedule paused'}),
-      blocked && !active ? h('span', {class: 'small-print', text: blocked}) : null),
+    heading(`${teamName(p.team)} · ${LABELS[p.environment]}`, h('h1', {text: p.name}), p.description,
+      runButton, writer && h('label', {class: 'check', title: 'Ignore incremental state and replace the tables\' rows'}, fullRefresh, h('span', {text: 'Full refresh'})),
+      admin && h('a', {class: 'button', href: `#/pipelines/${p.id}/edit`, text: 'Edit'}),
+      admin && h('button', {type: 'button', class: 'button danger', text: 'Delete', onclick: () => deletePipeline(p)})),
+    enabled ? null : IcebergSettings.notice(membership(p.team), p.environment),
+    statusLine(p, now),
     h('div', {class: 'columns'},
       h('div', {class: 'stack'}, runsCard(p), definitionCard(p)),
       h('div', {class: 'stack'}, secretsCard(p), scheduleCard(p), detailsCard(p))));
-  if (active) schedulePoll(() => render(true), 3000);
+  if (active) watchPipeline(token, p, runButton);
+}
+
+// What keeps a pipeline from running now, if anything.
+function runState(p) {
+  const active = p.recentRuns.find(r => ACTIVE.has(r.status));
+  const enabled = enabledIn(p.team).includes(p.environment);
+  const blocked = p.secretsMissing.length ? `Set ${p.secretsMissing.join(', ')} first.` : !enabled ? 'Not enabled in this environment.' : active ? 'A run is in progress.' : '';
+  return {active, enabled, blocked};
+}
+function setRunButton(button, {active, blocked}) {
+  button.textContent = active ? 'Running…' : 'Run now';
+  button.disabled = Boolean(blocked);
+  if (blocked) button.title = blocked; else button.removeAttribute('title');
+}
+function statusLine(p, {active, blocked}) {
+  return h('div', {class: 'status-line spaced', id: 'pipeline-status'},
+    p.lastRun ? chip(p.lastRun.status, `Last run ${statusWord(p.lastRun.status).toLowerCase()}`) : chip('idle', 'Never run'),
+    typeChip(p.sourceType), h('span', {class: 'chip'}, target(p)),
+    p.schedule && h('span', {class: 'chip', text: p.schedule.enabled ? `Every ${p.schedule.cron} UTC` : 'Schedule paused'}),
+    blocked && !active ? h('span', {class: 'small-print', text: blocked}) : null);
+}
+
+// While a run is going only its status, the run button and the runs table change: secrets and the
+// schedule keep what someone is typing, and focus stays where it is.
+function watchPipeline(token, before, runButton) {
+  schedulePoll(async () => {
+    if (token !== renderToken) return;
+    let p;
+    try { p = await api(`/pipelines/${before.id}`); } catch { return watchPipeline(token, before, runButton); }
+    if (token !== renderToken) return;
+    const now = runState(p);
+    swap($('#pipeline-status'), statusLine(p, now));
+    swap($('#pipeline-runs'), runsTable(p.recentRuns));
+    if (runButton) setRunButton(runButton, now);
+    if (p.lastRun && (p.lastRun.id !== before.lastRun?.id || p.lastRun.status !== before.lastRun?.status)) notice(`The run ${runSaid(p.lastRun.status)}.`);
+    if (now.active) watchPipeline(token, p, runButton);
+  }, 3000);
 }
 
 function runsTable(runs) {
-  if (!runs.length) return h('p', {class: 'muted small', text: 'No runs yet.'});
-  return h('div', {class: 'table-wrap'}, h('table', {class: 'responsive'},
+  if (!runs.length) return h('p', {class: 'muted small', id: 'pipeline-runs', text: 'No runs yet.'});
+  return h('div', {class: 'table-wrap', id: 'pipeline-runs'}, h('table', {class: 'responsive'},
     h('thead', {}, h('tr', {}, h('th', {scope: 'col', text: 'Status'}), h('th', {scope: 'col', text: 'Started'}),
-      h('th', {scope: 'col', text: 'Duration'}), h('th', {scope: 'col', class: 'num', text: 'Rows'}), h('th', {scope: 'col', text: 'By'}))),
+      h('th', {scope: 'col', text: 'Duration'}), h('th', {scope: 'col', class: 'number', text: 'Rows'}), h('th', {scope: 'col', text: 'By'}))),
     h('tbody', {}, runs.map(r => h('tr', {class: 'run-row', onclick: event => { if (!event.target.closest('a')) location.hash = `#/runs/${r.id}`; }},
       h('td', {}, h('a', {href: `#/runs/${r.id}`, 'aria-label': `Run ${r.status}, ${when(r.createdAt)}`}, chip(r.status))),
       h('td', {class: 'nowrap'}, time(r.startedAt || r.createdAt)),
       h('td', {class: 'nowrap mono', text: duration(r)}),
-      h('td', {class: 'num', text: rows(r)}),
-      h('td', {class: 'wide small'}, r.schedule ? 'schedule' : r.triggeredBy, r.agent && h('span', {class: 'agent', text: 'agent'}),
-        r.fullRefresh && h('span', {class: 'agent', text: 'full refresh'})))))));
+      h('td', {class: 'number', text: rows(r)}),
+      h('td', {class: 'wide small'}, r.scheduled ? 'Schedule' : r.triggeredBy, r.agent && h('span', {class: 'agent', text: 'Agent'}),
+        r.fullRefresh && h('span', {class: 'agent', text: 'Full refresh'})))))));
 }
 
 function runsCard(p) {
@@ -482,21 +584,21 @@ function secretsCard(p) {
   const names = [...new Set([...p.secretsSet, ...p.secretsMissing])].sort();
   const rowsFor = names.map(name => {
     const set = p.secretsSet.includes(name);
-    const input = h('input', {type: 'password', class: 'inline', autocomplete: 'new-password', 'aria-label': `New value for ${name}`,
+    const input = h('input', {type: 'password', class: 'input', autocomplete: 'new-password', 'aria-label': `New value for ${name}`,
       placeholder: set ? 'Replace value' : 'Value', required: true});
     return h('div', {class: 'secret-row'},
-      h('div', {class: 'head'}, h('span', {text: name}), chip(set ? 'set' : 'missing', set ? 'set' : 'missing')),
+      h('div', {class: 'head'}, h('span', {text: name}), chip(set ? 'set' : 'missing', set ? 'Set' : 'Missing')),
       admin && h('form', {onsubmit: async event => {
         event.preventDefault();
         if (!input.value) return input.focus();
         try {
-          await send(`/pipelines/${p.id}/secrets`, 'PUT', {secrets: {[name]: input.value}});
+          await send(`/pipelines/${p.id}/secrets`, 'PATCH', {secrets: {[name]: input.value}});
           input.value = ''; go(location.hash, [`${name} is ${set ? 'replaced' : 'set'}.`]);
         } catch (error) { failure(error); }
-      }}, input, h('button', {type: 'submit', class: 'small', text: set ? 'Replace' : 'Set'}),
-        set && h('button', {type: 'button', class: 'quiet small', text: 'Remove', onclick: async () => {
+      }}, input, h('button', {type: 'submit', class: 'button small', text: set ? 'Replace' : 'Set'}),
+        set && h('button', {type: 'button', class: 'button danger small', text: 'Remove', onclick: async () => {
           if (!await confirmDialog(`Remove ${name}?`, 'Runs fail until it is set again.', 'Remove', true)) return;
-          try { await send(`/pipelines/${p.id}/secrets`, 'PUT', {secrets: {[name]: null}}); go(location.hash, [`${name} is removed.`]); }
+          try { await send(`/pipelines/${p.id}/secrets`, 'PATCH', {secrets: {[name]: null}}); go(location.hash, [`${name} is removed.`]); }
           catch (error) { failure(error); }
         }})));
   });
@@ -508,8 +610,8 @@ function secretsCard(p) {
 
 function scheduleCard(p) {
   const admin = isAdmin(p.role), s = p.schedule;
-  const cron = h('input', {class: 'inline', value: s?.cron || '0 5 * * *', 'aria-label': 'Cron expression in UTC', autocomplete: 'off', spellcheck: 'false'});
-  const enabled = h('input', {type: 'checkbox', checked: s ? s.enabled : true});
+  const cron = h('input', {class: 'input', value: s?.cron || '0 5 * * *', 'aria-label': 'Cron expression in UTC', autocomplete: 'off', spellcheck: 'false'});
+  const enabled = switchControl(s ? s.enabled : true);
   return h('section', {class: 'card'}, h('h2', {text: 'Schedule'}),
     s ? h('dl', {class: 'facts'},
       h('dt', {text: 'Cron (UTC)'}), h('dd', {text: s.cron + (s.enabled ? '' : ' · paused')}),
@@ -519,15 +621,15 @@ function scheduleCard(p) {
       : h('p', {class: 'small', text: 'Not scheduled. Runs start only when someone runs the pipeline.'}),
     admin && h('form', {class: 'stack', onsubmit: async event => {
       event.preventDefault();
-      try { await send(`/pipelines/${p.id}/schedule`, 'PUT', {cron: cron.value.trim(), enabled: enabled.checked}); go(location.hash, ['Schedule saved.']); }
+      try { await send(`/pipelines/${p.id}/schedule`, 'PUT', {cron: cron.value.trim(), enabled: isOn(enabled)}); go(location.hash, ['Schedule saved.']); }
       catch (error) { failure(error); }
     }},
       h('div', {class: 'presets', role: 'group', 'aria-label': 'Presets'}, CRON_PRESETS.map(([label, value]) =>
-        h('button', {type: 'button', class: 'quiet', text: label, onclick: () => { cron.value = value; cron.focus(); }}))),
-      h('div', {class: 'cron-row'}, cron, h('label', {class: 'check'}, enabled, 'Enabled')),
+        h('button', {type: 'button', class: 'button quiet small', text: label, onclick: () => { cron.value = value; cron.focus(); }}))),
+      h('div', {class: 'cron-row'}, cron, h('label', {class: 'check'}, enabled, h('span', {text: 'On'}))),
       h('p', {class: 'small-print', text: 'Five fields in UTC, at most every 5 minutes. A due run is skipped while the pipeline is still running.'}),
-      h('div', {class: 'actions'}, h('button', {type: 'submit', class: 'small', text: s ? 'Save schedule' : 'Schedule'}),
-        s && h('button', {type: 'button', class: 'quiet small', text: 'Remove', onclick: async () => {
+      h('div', {class: 'actions'}, h('button', {type: 'submit', class: 'button small', text: s ? 'Save schedule' : 'Schedule'}),
+        s && h('button', {type: 'button', class: 'button ghost small', text: 'Remove', onclick: async () => {
           try { await send(`/pipelines/${p.id}/schedule`, 'DELETE'); go(location.hash, ['Schedule removed.']); } catch (error) { failure(error); }
         }}))));
 }
@@ -542,76 +644,107 @@ function detailsCard(p) {
 }
 
 async function deletePipeline(p) {
-  const input = h('input', {class: 'inline', autocomplete: 'off', 'aria-label': 'Pipeline name'});
+  const input = h('input', {class: 'input', autocomplete: 'off', 'aria-label': 'Pipeline name'});
   const ok = await confirmDialog(`Delete ${p.name}?`,
     'Its runs, schedule and secrets go. The tables it loaded stay in the database, with their data. Type the pipeline\'s name to confirm.',
     'Delete', true, input, () => input.value === p.name);
   if (!ok) return;
-  try { await send(`/pipelines/${p.id}/delete`, 'POST', {confirm_name: input.value}); go('#/', [`${p.name} is deleted. Its tables stay.`]); }
+  try { await send(`/pipelines/${p.id}?confirmName=${encodeURIComponent(input.value)}`, 'DELETE'); go('#/', [`${p.name} is deleted. Its tables stay.`]); }
   catch (error) { failure(error); }
 }
 
 // One run
 async function renderRun(token) {
   const run = await api(`/runs/${route.id}`);
-  const [p, logs] = await Promise.all([api(`/pipelines/${run.pipeline}`), api(`/runs/${run.id}/logs?tail=2000`)]);
+  const [p, logs] = await Promise.all([api(`/pipelines/${run.pipeline}`), api(`/runs/${run.id}/logs?limit=2000`)]);
   if (token !== renderToken) return;
   crumbs([`${teamName(p.team)} · ${p.name}`, `#/pipelines/${p.id}`], ['Run']);
-  const active = ACTIVE.has(run.status), summary = run.summary || {};
+  const active = ACTIVE.has(run.status);
   const previous = $('#run-log');
   const stick = !previous || previous.scrollTop + previous.clientHeight >= previous.scrollHeight - 24;
-  const log = h('pre', {id: 'run-log', class: 'log', tabindex: '0', 'aria-label': 'Run log',
-    text: logs.lines.length ? logs.lines.join('\n') : active ? 'Waiting for output…' : 'No log for this run.'});
-  const tables = summary.tables || [];
+  const log = h('pre', {id: 'run-log', class: 'log', tabindex: '0', 'aria-label': 'Run log', text: logText(logs, active)});
   fill($('#content'),
-    heading(`RUN · ${LABELS[run.environment]}`.toUpperCase(), h('h1', {class: 'compact'}, p.name), null,
-      active && isWriter(p.role) && h('button', {type: 'button', class: 'danger', text: 'Stop run', onclick: async event => {
+    heading(`Run · ${LABELS[run.environment]}`, h('h1', {}, p.name), null,
+      active && isWriter(p.role) && h('button', {type: 'button', class: 'button danger', id: 'stop-run', text: 'Stop run', onclick: async event => {
         event.target.disabled = true;
         try { await send(`/runs/${run.id}/cancel`, 'POST'); go(location.hash, ['Stopping the run…']); } catch (error) { failure(error); }
       }}),
-      h('a', {class: 'button quiet', href: `#/pipelines/${p.id}`, text: 'Back to pipeline'})),
+      h('a', {class: 'button', href: `#/pipelines/${p.id}`, text: 'Back to pipeline'})),
     h('div', {class: 'columns'},
       h('div', {class: 'stack'},
         h('section', {class: 'card'}, h('div', {class: 'section-title'}, h('h2', {text: 'Log'}),
-          h('span', {class: 'small-print', text: active ? 'Updates every 2 seconds' : 'Secrets are masked'})), log),
-        h('section', {class: 'card'}, h('h2', {text: 'Tables'}),
-          tables.length ? h('div', {class: 'table-wrap'}, h('table', {},
-            h('thead', {}, h('tr', {}, h('th', {scope: 'col', text: 'Table'}), h('th', {scope: 'col', class: 'num', text: 'Rows loaded'}))),
-            h('tbody', {}, tables.map(t => h('tr', {}, h('td', {class: 'mono', text: `${p.namespace}.${t.name}`}), h('td', {class: 'num', text: number.format(t.rows)}))),
-              h('tr', {class: 'total'}, h('td', {text: 'Total'}), h('td', {class: 'num', text: number.format(summary.rows || 0)})))))
-            : h('p', {class: 'small muted', text: active ? 'Tables appear when the run finishes.' : 'No tables were loaded.'}),
-          summary.published?.errors?.length ? h('div', {class: 'notice error'}, 'Table properties could not be set:',
-            h('ul', {class: 'plain'}, summary.published.errors.map(e => h('li', {text: typeof e === 'string' ? e : JSON.stringify(e)})))) : null)),
+          h('span', {class: 'small-print', id: 'log-hint', text: active ? 'Updates every 2 seconds' : 'Secrets are masked'})), log),
+        runTables(run, p)),
       h('div', {class: 'stack'},
-        h('section', {class: 'card'}, h('div', {class: 'status-line'}, chip(run.status), run.fullRefresh && h('span', {class: 'chip', text: 'full refresh'})),
-          run.error && h('p', {class: 'error-text', text: run.error}),
-          h('dl', {class: 'facts'},
-            h('dt', {text: 'Queued'}), h('dd', {}, time(run.createdAt)),
-            h('dt', {text: 'Started'}), h('dd', {}, time(run.startedAt)),
-            h('dt', {text: 'Finished'}), h('dd', {}, active ? '—' : time(run.finishedAt)),
-            h('dt', {text: 'Duration'}), h('dd', {text: duration(run)}),
-            h('dt', {text: 'Started by'}), h('dd', {}, run.schedule ? 'schedule' : run.triggeredBy, run.agent && h('span', {class: 'agent', text: run.agent})),
-            h('dt', {text: 'Revision'}), h('dd', {text: String(run.revision)}),
-            summary.loadId && h('dt', {text: 'dlt load id'}), summary.loadId && h('dd', {text: summary.loadId}),
-            summary.dltVersion && h('dt', {text: 'dlt'}), summary.dltVersion && h('dd', {text: summary.dltVersion}),
-            run.exitCode !== null && run.exitCode !== undefined && h('dt', {text: 'Exit code'}),
-            run.exitCode !== null && run.exitCode !== undefined && h('dd', {text: String(run.exitCode)}))),
+        runFacts(run),
         h('section', {class: 'card'}, h('h2', {text: 'Where the data is'}),
           h('p', {class: 'small'}, 'Tables land in ', target(p), '. They show "Produced by dlt" in the catalog of the user portal.'),
-          me.userPortalUrl && h('a', {class: 'button quiet small', href: me.userPortalUrl, target: '_blank', rel: 'noopener', text: 'Open the catalog ↗'})))));
+          me.userPortalUrl && h('a', {class: 'button small', href: me.userPortalUrl, target: '_blank', rel: 'noopener', text: 'Open the catalog ↗'})))));
   if (stick) log.scrollTop = log.scrollHeight; else log.scrollTop = previous.scrollTop;
-  if (active) schedulePoll(() => render(true), 2000);
+  if (active) watchRun(token, run, p);
+}
+
+function logText(logs, active) { return logs.lines.length ? logs.lines.join('\n') : active ? 'Waiting for output…' : 'No log for this run.'; }
+
+function runTables(run, p) {
+  const tables = run.results || [], summary = run.summary || {};
+  return h('section', {class: 'card', id: 'run-tables'}, h('h2', {text: 'Tables'}),
+    tables.length ? h('div', {class: 'table-wrap'}, h('table', {},
+      h('thead', {}, h('tr', {}, h('th', {scope: 'col', text: 'Table'}), h('th', {scope: 'col', class: 'number', text: 'Rows loaded'}))),
+      h('tbody', {}, tables.map(t => h('tr', {}, h('td', {class: 'mono', text: `${p.namespace}.${t.name}`}), h('td', {class: 'number', text: number.format(t.rows)}))),
+        h('tr', {class: 'total'}, h('td', {text: 'Total'}), h('td', {class: 'number', text: number.format(summary.rows || 0)})))))
+      : h('p', {class: 'small muted', text: ACTIVE.has(run.status) ? 'Tables appear when the run finishes.' : 'No tables were loaded.'}),
+    summary.published?.errors?.length ? h('div', {class: 'notice error'}, 'Table properties could not be set:',
+      h('ul', {class: 'plain'}, summary.published.errors.map(e => h('li', {text: typeof e === 'string' ? e : JSON.stringify(e)})))) : null);
+}
+
+function runFacts(run) {
+  const summary = run.summary || {}, active = ACTIVE.has(run.status);
+  return h('section', {class: 'card', id: 'run-facts'}, h('div', {class: 'status-line'}, chip(run.status), run.fullRefresh && h('span', {class: 'chip', text: 'Full refresh'})),
+    run.error && h('p', {class: 'error-text', text: run.error}),
+    h('dl', {class: 'facts'},
+      h('dt', {text: 'Queued'}), h('dd', {}, time(run.createdAt)),
+      h('dt', {text: 'Started'}), h('dd', {}, time(run.startedAt)),
+      h('dt', {text: 'Finished'}), h('dd', {}, active ? '—' : time(run.finishedAt)),
+      h('dt', {text: 'Duration'}), h('dd', {text: duration(run)}),
+      h('dt', {text: 'Started by'}), h('dd', {}, run.scheduled ? 'Schedule' : run.triggeredBy, run.agent && h('span', {class: 'agent', text: run.agent})),
+      h('dt', {text: 'Revision'}), h('dd', {text: String(run.revision)}),
+      summary.loadId && h('dt', {text: 'dlt load id'}), summary.loadId && h('dd', {text: summary.loadId}),
+      summary.dltVersion && h('dt', {text: 'dlt'}), summary.dltVersion && h('dd', {text: summary.dltVersion}),
+      run.exitCode !== null && run.exitCode !== undefined && h('dt', {text: 'Exit code'}),
+      run.exitCode !== null && run.exitCode !== undefined && h('dd', {text: String(run.exitCode)})));
+}
+
+// While the run is going, the log, its status, facts and tables update in place. The log follows new
+// output only when it was scrolled to the end, and keeps focus.
+function watchRun(token, before, p) {
+  schedulePoll(async () => {
+    if (token !== renderToken) return;
+    let run, logs;
+    try { [run, logs] = await Promise.all([api(`/runs/${before.id}`), api(`/runs/${before.id}/logs?limit=2000`)]); }
+    catch { return watchRun(token, before, p); }
+    if (token !== renderToken) return;
+    const active = ACTIVE.has(run.status), log = $('#run-log');
+    const stick = log.scrollTop + log.clientHeight >= log.scrollHeight - 24, top = log.scrollTop;
+    log.textContent = logText(logs, active);
+    log.scrollTop = stick ? log.scrollHeight : top;
+    swap($('#run-facts'), runFacts(run));
+    swap($('#run-tables'), runTables(run, p));
+    if (!active) { $('#stop-run')?.remove(); $('#log-hint').textContent = 'Secrets are masked'; }
+    if (run.status !== before.status) notice(`The run ${runSaid(run.status)}.`);
+    if (active) watchRun(token, run, p);
+  }, 2000);
 }
 
 // Dialog
 function confirmDialog(title, text, action, danger = false, extra = null, valid = null) {
   const dialog = $('#dialog');
   return new Promise(resolve => {
-    const confirm = h('button', {type: 'submit', class: danger ? 'danger' : '', text: action, disabled: valid ? !valid() : false});
+    const confirm = h('button', {type: 'submit', class: danger ? 'button danger primary' : 'button primary', text: action, disabled: valid ? !valid() : false});
     if (extra && valid) extra.addEventListener('input', () => { confirm.disabled = !valid(); });
     fill(dialog, h('form', {method: 'dialog', class: 'stack', onsubmit: event => { event.preventDefault(); dialog.close('ok'); }},
       h('h2', {id: 'dialog-title', text: title}), h('p', {text}), extra,
-      h('div', {class: 'actions'}, confirm, h('button', {type: 'button', class: 'quiet', text: 'Cancel', onclick: () => dialog.close('cancel')}))));
+      h('div', {class: 'dialog-actions'}, h('button', {type: 'button', class: 'button ghost', text: 'Cancel', onclick: () => dialog.close('cancel')}), confirm)));
     dialog.onclose = () => resolve(dialog.returnValue === 'ok');
     dialog.returnValue = '';
     dialog.showModal();
@@ -619,19 +752,11 @@ function confirmDialog(title, text, action, danger = false, extra = null, valid 
   });
 }
 
-function theme() {
-  const saved = (() => { try { return localStorage.getItem('iceberg-theme'); } catch { return null; } })();
-  const apply = mode => { document.documentElement.dataset.theme = mode;
-    document.querySelector('meta[name="theme-color"]').setAttribute('content', mode === 'light' ? '#f5f5f5' : '#000000');
-    $('#theme').textContent = mode === 'light' ? 'Dark / ●' : 'Light / ○';
-    $('#theme').setAttribute('aria-label', `Switch to ${mode === 'light' ? 'dark' : 'light'} mode`); };
-  apply(saved === 'light' ? 'light' : 'dark');
-  $('#theme').onclick = () => { const next = document.documentElement.dataset.theme === 'light' ? 'dark' : 'light'; apply(next); try { localStorage.setItem('iceberg-theme', next); } catch { /* private mode */ } };
-}
-$('#logout').onclick = async () => {
+// Sign out of the extension and of Keycloak.
+async function signOut() {
   const result = await (await fetch('/auth/logout', {method: 'POST', headers: {'X-Iceberg-Ingestion': '1'}, credentials: 'same-origin'})).json();
   location.href = result.logoutUrl || '/';
-};
+}
 window.addEventListener('hashchange', () => render());
-theme();
+IcebergAccount.mount($('#account'));
 render();

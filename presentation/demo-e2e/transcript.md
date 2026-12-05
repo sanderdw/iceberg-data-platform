@@ -11,7 +11,7 @@ Recorded on 20 October 2026 in 4K against a fresh install of Iceberg Data Platfo
 | Off camera | `install.sh --demo` of `openmetadata-v0.1.1` |
 | Admin portal | Team `analytics` ("Data products and analysis"); Keycloak account `sander` (Sander de Wildt, sander@example.com), analytics · Administrator |
 | User portal | Database `multiverse` ("Rick and Morty: characters, locations and episodes"), Development |
-| Terminal | `claude mcp add --transport http --client-id <client> --callback-port 3010 <name> <url>` for iceberg-user (`iceberg-mcp`, :3002), iceberg-ingestion (`ext-ingestion-mcp`, :3008) and iceberg-dbt (`ext-dbt-mcp`, :3004); `claude`; `/mcp` → Authenticate, three times |
+| Terminal | `claude mcp add --transport http --client-id <client> <name> <url>` for iceberg-user (`iceberg-user-mcp`, :3002), iceberg-ingestion (`iceberg-ingestion-mcp`, :3008) and iceberg-dbt (`iceberg-dbt-mcp`, :3004); `claude`; `/mcp` → Authenticate, three times |
 | Claude Code | "Laad de Rick and Morty API (https://rickandmortyapi.com/api) in mijn database multiverse, in de namespace raw_rickandmorty: de personages, locaties en afleveringen. Laad hem daarna elk uur opnieuw." |
 | | Ingestion aanzetten? → "Ja, doe maar." |
 | Claude Code | "Maak hier met dbt een stermodel van: een feitentabel met welk personage in welke aflevering speelt, en dimensies voor personage, aflevering en locatie. Zet het daarna op main." |

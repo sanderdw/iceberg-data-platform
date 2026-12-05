@@ -33,12 +33,15 @@ updates:
       - /extensions/maintenance
       - /extensions/openmetadata
       - /extensions/evaluations
+      - /extensions/ml
     schedule:
       interval: weekly
   - package-ecosystem: npm
     directories:
       - /extensions/conversationalbi/web
       - /extensions/conversationalbi/runtime
+      - /extensions/ml/web
+      - /extensions/ml/runtime
     ignore:
       # From 1.84.2 CopilotKit's @a2ui/web_core needs zod 3: a high advisory, and the chat crashes under the zod 4
       # override. Lift this when @a2ui/web_core moves to zod 4.
@@ -61,6 +64,9 @@ updates:
       - /extensions/maintenance/runner
       - /extensions/openmetadata
       - /extensions/evaluations
+      - /extensions/ml
+      - /extensions/ml/runner
+      - /extensions/ml/runtime
     ignore:
       # Python stays on 3.14; a new minor is a decision of its own.
       - dependency-name: python

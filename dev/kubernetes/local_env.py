@@ -33,6 +33,6 @@ values.update({
     "PORTAL_ORIGIN": "http://localhost:3000", "USER_ORIGIN": "http://localhost:3002",
     "KEYCLOAK_ORIGIN": "http://localhost:8080", "OIDC_ISSUER": "http://localhost:8080/realms/iceberg",
     "OIDC_INTERNAL_ISSUER": "http://localhost:8080/realms/iceberg", "PLATFORM_ADMIN_USERNAME": "platform-admin",
-    "MCP_CALLBACK_PORT": "3010", "PLATFORM_EXTENSIONS": extensions,
+    "PLATFORM_EXTENSIONS": extensions,
 })
 print("\n".join(f"{key}={value}" for key, value in sorted(values.items())))

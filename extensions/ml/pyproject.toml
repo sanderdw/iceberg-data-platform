@@ -1,0 +1,67 @@
+[project]
+name = "iceberg-ml"
+version = "0.0.1"
+description = "Machine Learning for the Iceberg Data Platform: an agent that interviews you, investigates a table, trains and evaluates a model and writes predictions to Iceberg, with a chat, API and MCP server"
+readme = "README.md"
+license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE"]
+requires-python = ">=3.14"
+dependencies = [
+  "fastapi==0.165.0",
+  "uvicorn[standard]>=0.55.0",
+  "httpx>=0.29.0",
+  "joserfc>=1.8.0",
+  "mcp>=2.3.0,<3",
+  "pyyaml>=6.0.4",
+  "pydantic-ai-slim[ag-ui,spec,google,openai,anthropic,bedrock,bedrock-mantle,openrouter]>=2.78.0,<3",
+]
+
+[dependency-groups]
+# OpenTelemetry export, used only when OTEL_EXPORTER_OTLP_ENDPOINT is set.
+otel = [
+  "opentelemetry-sdk>=1.45.3",
+  "opentelemetry-exporter-otlp-proto-http>=1.45.3",
+  "opentelemetry-instrumentation-fastapi>=0.66b3",
+  "opentelemetry-instrumentation-httpx>=0.66b3",
+  "opentelemetry-instrumentation-logging>=0.66b3",
+]
+# The launcher is the only component with the Docker socket.
+launcher = ["docker==7.2.0"]
+# The isolated run image: profile, train and score with scikit-learn and XGBoost. DuckDB reads views.
+runner = [
+  "pyiceberg[pyarrow]>=0.12.0",
+  "duckdb==2.0.1",
+  "numpy>=2.5.5",
+  "scikit-learn==1.9.1",
+  "xgboost==3.4.1",
+]
+dev = [
+  {include-group = "otel"},
+  {include-group = "launcher"},
+  {include-group = "runner"},
+  "pytest>=9.2.0",
+  "ruff>=0.17.6",
+  "pyiceberg[sql-sqlite]>=0.12.0",
+  # The agent evaluation's cases are pydantic-evals YAML, as in the Evaluations extension.
+  "pydantic-evals>=2.78.0,<3",
+]
+
+[tool.iceberg-ml]
+# Bridge contract versions this release supports (contracts/bridge/COMPATIBILITY.md in the core).
+bridge-contract = ">=1.0,<2"
+
+[tool.uv]
+package = false
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+markers = ["platform: needs a running platform and the extension (skipped otherwise)"]
+
+[tool.ruff]
+target-version = "py314"
+line-length = 120
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "BLE", "UP", "C4", "RUF"]
+ignore = ["RUF001", "RUF002"]

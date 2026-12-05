@@ -9,12 +9,13 @@ from pathlib import Path
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
+from starlette.exceptions import HTTPException
 
 from . import api
-from .auth import COOKIE, BrowserLogin, TokenVerifier
+from .auth import COOKIE, LOGIN_COOKIE, LOGIN_SECONDS, SILENT_COOKIE, SILENT_SECONDS, BrowserLogin, TokenVerifier
 from .bridge_client import BridgeClient
 from .config import VERSION, Settings
-from .errors import IngestionError
+from .errors import CODES, IngestionError
 from .mcp_server import create_mcp, mount
 from .runs import RunManager
 from .scheduler import Scheduler
@@ -79,7 +80,7 @@ def create_app(settings=None, *, bridge=None, verifier=None, runs=None, store=No
                   docs_url=None, redoc_url=None, openapi_url="/api/v1/openapi.json",
                   description="Declarative dlt pipelines that load REST APIs, databases and files into your teams' "
                               "Iceberg databases, with runs and schedules. Authenticate with a Keycloak bearer token "
-                              "for the iceberg-bridge audience (client ext-ingestion-mcp), or sign in with the "
+                              "for the iceberg-bridge audience (client iceberg-ingestion-mcp), or sign in with the "
                               "browser. Every operation is also an MCP tool at /mcp.")
     app.state.services = services
     mcp_running = mount(app, mcp, settings)
@@ -92,13 +93,20 @@ def create_app(settings=None, *, bridge=None, verifier=None, runs=None, store=No
     async def invalid(request, exc):
         return JSONResponse({"error": validation_text(exc.errors()), "code": "invalid_request"}, status_code=422)
 
+    @app.exception_handler(HTTPException)
+    async def http_error(request, exc):
+        """An unknown path, a wrong method and anything else the framework refuses, in this API's error shape."""
+        text = {404: "Not found.", 405: "This method is not allowed here."}.get(exc.status_code, str(exc.detail))
+        return JSONResponse({"error": text, "code": CODES.get(exc.status_code, "internal_error")},
+                            status_code=exc.status_code, headers=exc.headers)
+
     @app.middleware("http")
     async def headers(request: Request, call_next):
         try:
             response = await call_next(request)
         except Exception:
             LOG.exception("Request failed")
-            response = JSONResponse({"error": "Something went wrong.", "code": "error"}, status_code=500)
+            response = JSONResponse({"error": "Something went wrong.", "code": "internal_error"}, status_code=500)
         response.headers.setdefault("Content-Security-Policy", CSP)
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["Referrer-Policy"] = "no-referrer"
@@ -130,17 +138,50 @@ def create_app(settings=None, *, bridge=None, verifier=None, runs=None, store=No
             return {"authenticated": False, "loginUrl": "/auth/login"}
         return {"authenticated": True, "user": caller_.name}
 
+    def to_keycloak(return_to, silent=False):
+        url, binding = login.start(return_to, silent)
+        response = RedirectResponse(url, status_code=303)
+        # Lax: Keycloak's redirect back is a top-level navigation, so the browser sends it with the callback.
+        response.set_cookie(LOGIN_COOKIE, binding, max_age=LOGIN_SECONDS, path="/auth/callback", httponly=True,
+                            secure=settings.secure, samesite="lax")
+        if silent:
+            response.set_cookie(SILENT_COOKIE, "1", max_age=SILENT_SECONDS, httponly=True, secure=settings.secure,
+                                samesite="lax")
+        return response
+
+    async def try_silently(request):
+        """The page opened without a session, and no silent sign-in was just tried: Keycloak may still know the
+        person, such as from the user portal's Apps menu, so they need not press Sign in."""
+        if SILENT_COOKIE in request.cookies or "signin" in request.query_params:
+            return False
+        try:
+            await login.caller(request.cookies.get(COOKIE))
+        except IngestionError:
+            return True
+        return False
+
     @app.get("/auth/login", include_in_schema=False)
     def auth_login(return_to: str = "/"):
-        return RedirectResponse(login.start(return_to), status_code=303)
+        return to_keycloak(return_to)
 
     @app.get("/auth/callback", include_in_schema=False)
-    async def auth_callback(state: str = "", code: str = ""):
+    async def auth_callback(request: Request, state: str = "", code: str = "", error: str = ""):
+        if error:
+            # No code: a silent sign-in found no Keycloak session (back to the sign-in button), or Keycloak refused.
+            response = RedirectResponse(login.abandon(state) or "/?signin=failed", status_code=303)
+            response.delete_cookie(LOGIN_COOKIE, path="/auth/callback", httponly=True, secure=settings.secure,
+                                   samesite="lax")
+            return response
         try:
-            session_id, target = await login.finish(state, code)
+            session_id, target = await login.finish(state, code, request.cookies.get(LOGIN_COOKIE, ""))
         except IngestionError:
-            return RedirectResponse("/?signin=failed", status_code=303)
+            response = RedirectResponse("/?signin=failed", status_code=303)
+            response.delete_cookie(LOGIN_COOKIE, path="/auth/callback", httponly=True, secure=settings.secure,
+                                   samesite="lax")
+            return response
         response = RedirectResponse(target, status_code=303)
+        response.delete_cookie(LOGIN_COOKIE, path="/auth/callback", httponly=True, secure=settings.secure,
+                               samesite="lax")
         response.set_cookie(COOKIE, session_id, max_age=28800, httponly=True, secure=settings.secure, samesite="lax")
         return response
 
@@ -153,7 +194,9 @@ def create_app(settings=None, *, bridge=None, verifier=None, runs=None, store=No
         return response
 
     @app.get("/", include_in_schema=False)
-    def index():
+    async def index(request: Request):
+        if await try_silently(request):
+            return to_keycloak("/", silent=True)
         return FileResponse(PUBLIC / "index.html")
 
     @app.get("/fonts/{name}", include_in_schema=False)

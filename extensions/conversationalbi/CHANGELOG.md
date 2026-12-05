@@ -1,5 +1,102 @@
 # Changelog
 
+## Unreleased
+
+The REST API and the MCP tools follow the platform's one set of conventions. Nothing of the old shapes
+is kept: update scripts and agent instructions.
+
+- **Signed in from the user portal.** Opened while you are signed in to Keycloak, for example from the
+  user portal's Apps menu, the page signs you in without asking; **Sign in** shows only when Keycloak does
+  not know you.
+- **The chat keeps its room.** The selected model opens in the column left of the chat, with its guide; the
+  guide is no longer a third column, and the model's details no longer fill the page heading once the
+  conversation starts. **New conversation** (was **Clear**) is at the top of that column.
+- **The Iceberg Data Platform Design System.** The chat follows the platform's design system
+  (docs/develop/design-system.md): Space Grotesk and sentence case throughout, pill buttons with blue for what you
+  can do, your questions as ink bubbles on the right, the owner's questions as chips, notes in grey and errors in a
+  red tint. Dates read "5 Jan 2026".
+- **Charts and exports.** Charts use the design system's six colours in a fixed order (blue, orange, magenta,
+  green, violet, teal) in both themes, and draw again when you switch the theme. One series is blue; from two
+  series a chart has a legend. More than six series of a metric that adds up are grouped as Other, in grey. Each
+  chart is a card with its unit and source, and **Show the data** opens the table behind it. A CSV keeps negative
+  numbers as numbers (they were exported as text). A table the model cannot read is a grey note, not a red error. A card
+  names its model as written (grid_capacity, not Grid_capacity), a KPI's decimal point no longer reads as a comma,
+  and a query chip reads "By month, per month" without a space before the comma.
+- **Light without a flash.** A page opens in the saved theme; a light page no longer shows dark first. Buttons
+  in the chat's cards and the guide's questions are 44px high, for touch.
+- **A reload keeps the conversation.** The chat reconnects to its thread, and the runtime replays every run of
+  it, not only the last 100.
+- **MCP client `iceberg-conversationalbi-mcp`.** The Keycloak client for agents is named after the server
+  (`iceberg-conversationalbi`), as on the platform; `ext-conversationalbi-mcp` is disabled. Register the
+  server again with the new client ID. The extension reads it from `BRIDGE_MCP_CLIENT_ID` and no longer
+  derives it.
+- **Bridge contract 1.0.** Needs the platform 1.0.0 or later (Bridge contract `>=1.0,<2`); it no longer
+  starts against a 0.9 platform. A Bridge error keeps its status and code (a 503 or 500 was 502).
+- **Apps menu.** Each menu has its own element id, so the page no longer has a fixed `apps-menu` id.
+- **Account menu.** The header ends the same way as in the administration and user portals: Settings, Apps and
+  your name. Your name opens your teams and roles, **Getting started** (this extension's documentation), the theme
+  switch and **Sign out**. Settings says what
+  turning it on and off does and who can change it, and looks the same in every extension.
+- **Settings.** A **Settings** link in the header opens the page every extension shares. Its first option,
+  **Environments**, shows per team whether Conversational BI is on in each environment, by whom, with which
+  databases, and Enable and Disable for team administrators, each behind a confirmation. The model
+  picker's Enable asks the same confirmation; other members get a link to Settings.
+- **Semantic models have the user portal's names.** The tools are `list_semantic_models`,
+  `describe_semantic_model` and `query_semantic_model` (were `list_models`, `describe_model` and
+  `query`). REST is `GET /semantic-models` and `GET /semantic-models/describe` (were `/models` and
+  `/models/describe`); `POST /queries` keeps its path and body. The chat agent's own tools keep their
+  names.
+- **The list** is `{"semanticModels": [...], "notEnabled": [...]}` (was `models`). An entry names its
+  model once, in `model` (`database`, `namespace`, `name`): the separate `name`, `namespace` and
+  `database` are gone.
+- **A model is `model`**, beside `database` and `namespace`: `describe_semantic_model(database,
+  namespace, model)` and `?model=` in REST (was `name`). `get_result` takes `result` (was
+  `result_id`). In what the tools return, `model` is that reference too: a description has the
+  database's name in `databaseName` (was `database`), and the results of `query_semantic_model` and
+  `get_result` have the model's own name in `modelName` (was `model`).
+- A semantic model that does not exist is 404 `unknown_model` (was `model_not_readable`, which is now
+  only the 403 for a model the team's service account may not read).
+- **Environments.** `list_environments` and `GET /teams/{team}/environments` return
+  `{"environments": [...]}` (REST returned a bare array). `enable_environment` and
+  `disable_environment` return the environment as that list shows it: `{team, environment, enabled,
+  enabledBy, databases, sharedDatabases}`, with databases as `{id, name}` (were names). Disabling one
+  that is not enabled is 409 `environment_not_enabled` (was 404). The service account's id is no
+  longer returned.
+- **`whoami`** returns only what this extension shows about you, and now `enabledEnvironments`.
+  `sharedDatabases` lists `{id, name, team, ownerTeamName, environment, recipientTeams}`, without what
+  each share holds.
+- **Times** are RFC 3339 strings in UTC with milliseconds, such as `2026-11-24T09:15:02.123Z`:
+  `dataAsOf` (was to the second) and `committedAt` of a result's `snapshots` (was milliseconds since
+  1970).
+- **Errors.** An unknown path is 404 `not_found`, a wrong method 405 `method_not_allowed` and an
+  unexpected error 500 `internal_error`, all as `{"error", "code"}`.
+- The OpenAPI contract describes `whoami`, the environments, the list of semantic models, every
+  operation of the evaluation API and the error body.
+- **Evaluation API** (`/api/v1/evaluation/*`, for the Evaluations extension; both are updated together):
+    - An LLM is `llmModel` everywhere: in the request of `ask` (was `model`) and `ask-schema-only` (was
+      `llm`), and in the answer (was `model`). `model` is always a semantic model. A field the
+      operation does not know is refused with 422 `invalid_request`.
+    - `models` returns `semanticModels` (was `models`).
+    - `conversations` returns `id, at, team, environment, model, question, answer, toolCalls, queries,
+      llmModel, inputTokens, outputTokens, traceId` (were the stored column names). `at` is an RFC 3339
+      string, and `since` takes the same string (were seconds since 1970).
+    - A conversation no longer holds who asked: the person's id is neither returned nor recorded.
+    - An LLM that is not allowed is 422 `unknown_llm_model` (was `unknown_model_choice`), and a
+      switched-off control arm is 409 `schema_only_disabled` (was 403).
+- Conversations are kept for live evaluation only while a team administrator has it switched on in
+  Evaluations (`POST /api/v1/evaluation/recording`); switching it off, or disabling Evaluations for the
+  environment, deletes them.
+- **Apache Ossie 0.3.0.dev0.** Semantic models are read as [Ossie 0.3.0.dev0](https://github.com/apache/ossie/blob/main/core-spec/spec.md)
+  documents, one model at the root; a model in the earlier shape, with a `semantic_model` list, is not read.
+  A dataset's `source` is `namespace.table` in the model's database, as Polaris resolves it.
+  Metrics, keys and relationships name fields, which compile to their expressions over the table: a join on a
+  computed field works, and a metric that reads a column that is not a field is refused. A dataset's own
+  metrics are asked for as `DATASET.metric`; a model's metric can build on one with `AGG(DATASET.metric)`, and
+  a dataset's metric reads its table's columns as `source.column`. A relationship may end on a unique key.
+  Expressions come from a `DUCKDB` dialect, then the portable `sql`, then `ANSI_SQL`, and names compare without
+  regard to case. More of Ossie's portable functions are allowed, such as `year`, `left`, `replace` and
+  `IS DISTINCT FROM`.
+
 ## 0.1.6 - 2026-11-18
 
 - Updated dependencies, including FastAPI 0.162.4, sqlglot 30.33, Vite 8.3.8 and uv 0.13.8.

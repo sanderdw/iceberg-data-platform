@@ -32,10 +32,11 @@ Every Docker-specific part has a switch whose default is Docker, so Compose beha
   the token endpoint's address check.
 - **Monitor**: `MONITOR_BACKEND=kubernetes` lists the pods of `MONITOR_NAMESPACES` and their
   `metrics.k8s.io` usage. It runs next to RustFS, which lets it mount the RustFS volume read-only.
-- **dbt, Ingestion and Maintenance launchers**: `LAUNCHER_BACKEND=kubernetes` runs one Job per run in
+- **Extension launchers** (dbt, Ingestion, Replication, Maintenance and Machine Learning):
+  `LAUNCHER_BACKEND=kubernetes` runs one Job per run in
   `RUNS_NAMESPACE`. The runner fetches its staged `/work` from `GET /jobs/{id}/input` and returns `out/`
   with `PUT /jobs/{id}/output`, using a ticket that is valid for one run (see the dbt extension's
-  `DECISIONS.md`). dbt and Ingestion do this in `runner/remote.py`; Maintenance's Go runner does it in
+  `DECISIONS.md`). The Python runners do this in `runner/remote.py`; Maintenance's Go runner does it in
   `runner/remote.go` when `RUN_URL` is set. The launcher is a second container in the gateway's pod, so
   both share the artifacts volume. Only that container gets a service account token.
 

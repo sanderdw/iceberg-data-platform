@@ -11,11 +11,11 @@ test('central teams, memberships, move and deletion through FastAPI', async ({ p
   const request = context.request;
   try {
     await page.goto('/');
-    await expect(page.getByRole('heading', { name: 'Welcome to Iceberg' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Sign in to Administration' })).toBeVisible();
     await page.getByLabel('Admin password').fill(process.env.PORTAL_PASSWORD);
-    await page.getByRole('button', { name: 'Open workspace' }).click();
-    await expect(page.getByRole('heading', { name: 'Databases.' })).toBeVisible();
-    await page.getByRole('button', { name: 'Teams', exact: true }).click();
+    await page.getByRole('button', { name: 'Open administration' }).click();
+    // The portal opens on Teams, where setting up starts.
+    await expect(page.getByRole('heading', { name: 'Teams', exact: true })).toBeVisible();
     for (const name of [first, second]) {
       await page.getByRole('button', { name: 'Create team', exact: true }).click();
       await page.getByLabel('Team name').fill(name);
@@ -38,6 +38,9 @@ test('central teams, memberships, move and deletion through FastAPI', async ({ p
     await page.getByRole('dialog').getByRole('button', { name: 'Create database' }).click();
     await expect(page.getByRole('dialog')).not.toBeVisible();
     await page.getByRole('textbox', { name: 'Search' }).fill(database);
+    // The search lives in the URL, so a reload shows the same filtered list.
+    await page.reload();
+    await expect(page.getByRole('textbox', { name: 'Search' })).toHaveValue(database);
     await page.getByRole('button', { name: `Connect to ${database}` }).click();
     await expect(page.locator('pre')).toContainText('http://localhost:8181/api/catalog');
     await page.getByRole('button', { name: 'Add user' }).click();

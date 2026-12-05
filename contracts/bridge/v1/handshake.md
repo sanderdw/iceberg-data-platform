@@ -11,11 +11,10 @@ The extension must never commit it.
 | `BRIDGE_EXTENSION_ID` | The extension id, such as `conversationalbi` |
 | `BRIDGE_CLIENT_ID` | Confidential Keycloak client: `ext-<id>` (browser sign-in and service account) |
 | `BRIDGE_CLIENT_SECRET` | Its secret |
-| `BRIDGE_MCP_CLIENT_ID` | Public PKCE client for AI agents: `ext-<id>-mcp` |
+| `BRIDGE_MCP_CLIENT_ID` | Public PKCE client for AI agents: `iceberg-<id>-mcp` |
 | `OIDC_ISSUER` | Issuer as browsers see it |
 | `OIDC_INTERNAL_ISSUER` | The same issuer on the platform network |
 | `EXTENSION_ORIGIN` | The extension's browser origin; its sign-in callback is `<origin>/auth/callback` |
-| `MCP_CALLBACK_PORT` | Loopback port MCP clients use for their OAuth callback |
 | `PLATFORM_NETWORK` | Docker network to join |
 
 Everything else (catalog, storage, environments) comes from `GET /bridge/v1`, so it is never

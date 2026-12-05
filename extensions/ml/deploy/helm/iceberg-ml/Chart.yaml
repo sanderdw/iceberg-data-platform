@@ -1,0 +1,13 @@
+apiVersion: v2
+name: iceberg-ml
+description: Machine Learning for the Iceberg Data Platform - the gateway with its chat, launcher and runtime, with profile, training and scoring runs as Kubernetes Jobs.
+type: application
+version: 0.0.1
+appVersion: "0.0.1"
+kubeVersion: ">=1.32.0-0"
+home: https://sanderdw.github.io/iceberg-data-platform/machine-learning/
+sources:
+  - https://github.com/sanderdw/iceberg-data-platform/tree/main/extensions/ml
+annotations:
+  artifacthub.io/license: Apache-2.0
+keywords: [iceberg, machine-learning, xgboost, scikit-learn, polaris]

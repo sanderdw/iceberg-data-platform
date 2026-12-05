@@ -105,7 +105,10 @@ def test_opentelemetry_is_off_until_an_endpoint_is_set():
         assert "OTEL_EXPORTER_OTLP_ENDPOINT" not in env(docs, "Deployment", name)
     assert env(docs, "Deployment", "polaris", "polaris")["QUARKUS_OTEL_SDK_DISABLED"] == "true"
 
-    docs = render("otel.endpoint=http://collector:4318", "otel.headersSecret=otel")
+    # Polaris's traces are opt-in, as POLARIS_OTEL_DISABLED is in Compose.
+    assert env(render("otel.endpoint=http://collector:4318"), "Deployment", "polaris",
+               "polaris")["QUARKUS_OTEL_SDK_DISABLED"] == "true"
+    docs = render("otel.endpoint=http://collector:4318", "otel.headersSecret=otel", "otel.polaris=true")
     for name in ("portal", "bridge", "users", "monitor"):
         found = env(docs, "Deployment", name)
         assert found["OTEL_EXPORTER_OTLP_ENDPOINT"] == "http://collector:4318"
@@ -116,14 +119,12 @@ def test_opentelemetry_is_off_until_an_endpoint_is_set():
     assert polaris["QUARKUS_OTEL_EXPORTER_OTLP_ENDPOINT"] == "http://collector:4318"
     # The bootstrap is a one-off command: never traced.
     assert env(docs, "Deployment", "polaris", "bootstrap")["QUARKUS_OTEL_SDK_DISABLED"] == "true"
-    assert env(render("otel.endpoint=http://collector:4318", "otel.polaris=false"), "Deployment", "polaris",
-               "polaris")["QUARKUS_OTEL_SDK_DISABLED"] == "true"
 
 
 def test_each_extension_chart_finds_its_handshake():
     # The hosts the documentation registers; an extension chart reads iceberg-bridge-<id> (its bridgeSecret).
     hosts = {"dbt": "dbt", "ingestion": "ingest", "conversationalbi": "cbi", "evaluations": "eval",
-             "maintenance": "maintain", "replication": "replicate"}
+             "maintenance": "maintain", "replication": "replicate", "ml": "ml"}
     charts = sorted((ROOT / "extensions").glob("*/deploy/helm/iceberg-*/values.yaml"))
     assert {path.parents[3].name for path in charts} == set(hosts)
     docs = render(*(f"extensions.{id}.host={host}" for id, host in hosts.items()))
@@ -134,3 +135,17 @@ def test_each_extension_chart_finds_its_handshake():
         assert secret["stringData"]["BRIDGE_EXTENSION_ID"] == id
         assert secret["stringData"]["EXTENSION_ORIGIN"] == f"https://{hosts[id]}.example.com"
     assert "maintenance=https://maintain.example.com" in env(docs, "Deployment", "portal")["PLATFORM_EXTENSIONS"]
+
+
+def test_no_chart_writes_a_number_as_a_float():
+    # Helm reads 2000000 as a float and `quote` prints it as "2e+06", which an int() setting refuses: pipe such
+    # values through int64.
+    import re
+
+    charts = [CHART, *sorted((ROOT / "extensions").glob("*/deploy/helm/iceberg-*"))]
+    for chart in charts:
+        settings = ["--set", "baseDomain=example.com"] if chart == CHART else \
+            ["--set", "ingress.host=x.example.com", "--set", "llm.model=test"]
+        rendered = subprocess.run([str(HELM), "template", "t", str(chart), "-n", "iceberg", *settings],
+                                  check=True, capture_output=True, text=True).stdout
+        assert not re.search(r"\b\d+(\.\d+)?e\+\d+\b", rendered), chart.name

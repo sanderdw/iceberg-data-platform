@@ -36,9 +36,14 @@ SOURCE = {"host": "db.example.com", "port": 5432, "database": "crm", "username":
 TABLES = {"public.orders": {"mode": "cdc", "partition": "/{created_at,month}"}, "public.customers": {"mode": "cdc"}}
 
 
+class ToolRefused(Exception):
+    """An MCP tool answered with an error."""
+
+
 def settings(tmp_path, **overrides):
     return Settings(bridge_url="http://bridge:3005", extension_id="replication", client_id="ext-replication",
-                    client_secret="s" * 48, mcp_client_id="ext-replication-mcp", issuer=ISSUER, internal_issuer=ISSUER,
+                    client_secret="s" * 48, mcp_client_id="iceberg-replication-mcp",
+                    issuer=ISSUER, internal_issuer=ISSUER,
                     origin="http://localhost:3014", state_dir=Path(tmp_path), launcher_url="http://launcher",
                     launcher_token="l" * 40, secret_key="ab" * 32, **overrides)
 
@@ -52,7 +57,7 @@ class FakeBridge:
         self.token_lifetime = 3600
 
     async def discovery(self, refresh=False):
-        return {"contractVersion": "0.1.0",
+        return {"contractVersion": "1.0.0",
                 "catalog": {"internalUri": "http://polaris-control-plane:8181/api/catalog"},
                 "storage": {"endpoint": "http://localhost:9000", "internalEndpoint": "http://rustfs:9000"},
                 "userPortalUrl": "http://localhost:3002"}
@@ -83,7 +88,7 @@ class FakeBridge:
 
     async def revoke(self, token, id):
         self.automation = [a for a in self.automation if a["id"] != id]
-        return {"revoked": True}
+        return {"deleted": True, "automationPrincipal": id}
 
     async def principal_for(self, team, environment):
         for item in self.automation:
@@ -106,7 +111,7 @@ class FakeVerifier:
     async def verify(self, token):
         if token not in ("alice", "bob", "carol", "dave"):
             raise ReplicationError(401, "Sign in again.", "unauthorized")
-        return Caller(token, "sub-" + token, token, "ext-replication-mcp", 4102444800.0)
+        return Caller(token, "sub-" + token, token, "iceberg-replication-mcp", 4102444800.0)
 
 
 class FakeLauncher:
@@ -209,8 +214,25 @@ def stack(tmp_path, monkeypatch):
                     "sourceType": "postgres", "source": SOURCE, "tables": TABLES, **fields}
             return call("POST", "/replications", user, json=body)
 
-        yield SimpleNamespace(client=client, call=call, create=create, bridge=bridge, launcher=launcher, app=app,
-                              services=app.state.services, settings=config)
+        def rpc(method, user, **params):
+            response = client.post("/mcp", json={"jsonrpc": "2.0", "id": 1, "method": method, "params": params},
+                                   headers={"Authorization": f"Bearer {user}",
+                                            "Accept": "application/json, text/event-stream"})
+            return response.json()["result"]
+
+        def tool(name, user="alice", **arguments):
+            """Calls an MCP tool as an agent does. Returns its result; a refusal raises ToolRefused with its text."""
+            result = rpc("tools/call", user, name=name, arguments=arguments)
+            text = "".join(block.get("text", "") for block in result["content"])
+            if result.get("isError"):
+                raise ToolRefused(text)
+            return json.loads(text)
+
+        def tools():
+            return {t["name"]: t for t in rpc("tools/list", "alice")["tools"]}
+
+        yield SimpleNamespace(client=client, call=call, create=create, tool=tool, tools=tools, bridge=bridge,
+                              launcher=launcher, app=app, services=app.state.services, settings=config)
 
 
 def _fast_sleep(original):

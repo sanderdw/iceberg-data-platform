@@ -9,5 +9,6 @@ export default defineConfig({
     port: 5173,
     proxy: { "/api": "http://localhost:3007", "/auth": "http://localhost:3007" },
   },
-  test: { environment: "jsdom", globals: false },
+  // chart.test.ts reads the design system (?raw) to check theme.ts falls back to its tokens.
+  test: { environment: "jsdom", globals: false, css: { include: [/design-system\.css/] } },
 });

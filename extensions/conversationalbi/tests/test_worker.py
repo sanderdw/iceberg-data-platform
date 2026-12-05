@@ -100,6 +100,7 @@ def test_a_result_too_large_stops_the_worker(tmp_path, monkeypatch):
 
 def test_max_rows_never_exceeds_what_a_query_may_ask():
     env = {"OIDC_ISSUER": "http://localhost:8080/realms/iceberg", "BRIDGE_CLIENT_ID": "ext-conversationalbi",
+           "BRIDGE_MCP_CLIENT_ID": "iceberg-conversationalbi-mcp",
            "BRIDGE_CLIENT_SECRET": "s" * 48}
     assert Settings.from_env({**env, "BI_MAX_ROWS": "50000"}).max_rows == 5000
     assert Settings.from_env({**env, "BI_MAX_ROWS": "250"}).max_rows == 250

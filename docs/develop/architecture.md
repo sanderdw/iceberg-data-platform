@@ -78,9 +78,11 @@ The third party never signs in to a portal. A team administrator hands over the 
 | `extensions/ingestion/compose.yaml` | `iceberg-ingestion` | Optional Ingestion (dlt) extension: page, API and MCP, and the launcher of isolated run containers, released separately |
 | `extensions/replication/compose.yaml` | `iceberg-replication` | Optional Replication (OLake) extension (beta): page, API and MCP, and the launcher of isolated OLake run containers, released separately |
 | `extensions/maintenance/compose.yaml` | `iceberg-maintenance` | Optional Maintenance extension (beta): page, API and MCP, and the launcher of isolated run containers with the Go runner, released separately |
+| `extensions/evaluations/compose.yaml` | `iceberg-evaluations` | Optional Evaluations extension for Conversational BI: page, API and MCP, released separately |
+| `extensions/ml/compose.yaml` | `iceberg-ml` | Optional Machine Learning extension: chat, API and MCP, its CopilotKit runtime, and the launcher of isolated run containers without internet, released separately |
 | `extensions/openmetadata/compose.yaml` | `iceberg-openmetadata` | Optional OpenMetadata sync of listed data shares, with its own installer and release |
 
-- **Keycloak** signs in people and MCP clients. **Polaris** holds all application metadata (teams, users, databases, shares) and enforces data permissions; see the [resource model](resource-model.md). There is no separate application database. Polaris also stores the Apache Ossie semantic models of each namespace (beta in Polaris 1.8, see [semantic models](../semantic-models.md)).
+- **Keycloak** signs in people and MCP clients. **Polaris** holds all application metadata (teams, users, databases, shares) and enforces data permissions; see the [resource model](resource-model.md). There is no separate application database. Polaris also stores the Apache Ossie semantic models of each namespace (a beta feature of Polaris; see [semantic models](../semantic-models.md)).
 - **The user portal** joins the platform network and doesn't depend on the admin portal. Catalog browsing and notebooks use the signed-in user's own token. The portal uses its platform identity only for directory lookups and for the database and share actions of team administrators.
 - **Both portals** keep sessions in memory ([deployment boundaries](keycloak.md#deployment-boundaries)) and serve `/mcp` for MCP clients, which authenticate every request with their own bearer token.
 
@@ -96,7 +98,7 @@ only through the Extension Bridge (`bridge` service, `/bridge/v1`), Iceberg REST
 - Each session and database runs in its own container on a private network with the portal, Polaris and RustFS. The container runs as a non-root user with a read-only root filesystem and resource limits, and it never receives the Docker socket or platform secrets.
 - Logging out, switching team or environment, or losing access stops that session's containers. Saved files persist.
 
-The [Helm chart](kubernetes.md) runs the same services on Kubernetes, with notebooks and extension runs as pods in namespaces of their own instead of containers on the Docker host. With Compose, the user portal controls Docker and is therefore a trusted service. The same goes for the internal `monitor` collector, which feeds the admin portal's Infrastructure page, and for the launchers of the dbt and Ingestion extensions (`dbt-launcher`, `ing-launcher`), which start their isolated run containers. See the [security model](../security.md).
+The [Helm chart](kubernetes.md) runs the same services on Kubernetes, with notebooks and extension runs as pods in namespaces of their own instead of containers on the Docker host. With Compose, the user portal controls Docker and is therefore a trusted service. The same goes for the internal `monitor` collector, which feeds the admin portal's Infrastructure page, and for the launchers of the dbt, Ingestion, Replication, Maintenance and Machine Learning extensions (`dbt-launcher`, `ing-launcher`, `rep-launcher`, `mnt-launcher`, `ml-launcher`), which start their isolated run containers. See the [security model](../security.md).
 
 ## Repository layout
 
@@ -115,5 +117,5 @@ The [Helm chart](kubernetes.md) runs the same services on Kubernetes, with noteb
 | `test/` | Unit and authorization tests |
 | `docs/` | Documentation site, built with Zensical (`zensical.toml`): installer users at the top level, `docs/develop/` for building and internals |
 | `contracts/bridge/` | Extension Bridge contract: OpenAPI, table-property, network and handshake conventions |
-| `extensions/` | Extensions with their own versions and releases: `extensions/conversationalbi`, `extensions/dbt`, `extensions/ingestion`, `extensions/replication` and `extensions/openmetadata`; each but OpenMetadata has a chart in `deploy/helm/` |
+| `extensions/` | Extensions with their own versions and releases: `extensions/conversationalbi`, `extensions/dbt`, `extensions/ingestion`, `extensions/replication`, `extensions/maintenance`, `extensions/evaluations`, `extensions/ml` and `extensions/openmetadata`; each but OpenMetadata has a chart in `deploy/helm/` |
 | `presentation/` | reveal.js deck, published under `/presentation/` of the documentation site and excluded from source releases |

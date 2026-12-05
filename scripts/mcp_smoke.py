@@ -73,8 +73,7 @@ async def tools_as(url, token, calls):
 def main():
     load_dotenv()
     issuer, users_url = os.environ["OIDC_ISSUER"].rstrip("/"), os.environ["USER_ORIGIN"].rstrip("/")
-    port = os.environ.get("MCP_CALLBACK_PORT", "3010")
-    redirect = f"http://localhost:{port}/callback"
+    redirect = "http://localhost:3010/callback"
     passwords = {a: os.environ[f"DEMO_{a.upper()}_PASSWORD"] for a in ("writer", "reader", "outsider")}
     namespace = "mcp_smoke_" + str(int(time.time()))
 
@@ -87,7 +86,7 @@ def main():
     assert challenge.status_code == 401 and "resource_metadata=" in challenge.headers.get("www-authenticate", "")
     print("PASS: resource metadata, Keycloak discovery and bearer challenge")
 
-    writer = sign_in(issuer, "iceberg-mcp", redirect, "demo-writer", passwords["writer"])
+    writer = sign_in(issuer, "iceberg-user-mcp", redirect, "demo-writer", passwords["writer"])
     listed, (databases,) = asyncio.run(tools_as(users_url + "/mcp", writer, [("list_databases", {})]))
     assert not databases.is_error, text(databases)
     database = next(d["id"] for d in databases.structured_content["databases"] if d["name"] == "demo-demo")
@@ -101,7 +100,7 @@ def main():
         catalog.create_table((namespace, "events"), schema=rows.schema).append(rows)
         print("PASS: writer signed in through the MCP client and published a table")
 
-        reader = sign_in(issuer, "iceberg-mcp", redirect, "demo-reader", passwords["reader"])
+        reader = sign_in(issuer, "iceberg-user-mcp", redirect, "demo-reader", passwords["reader"])
         listed, results = asyncio.run(tools_as(users_url + "/mcp", reader, [
             ("list_databases", {}),
             ("list_namespaces", {"database": database}),
@@ -123,7 +122,8 @@ def main():
             "list_tables", "preview_rows", "query_semantic_model",
         })
         assert all(next(t for t in listed if t.name == name).annotations.destructive_hint
-                   for name in ("delete_database", "delete_semantic_model", "delete_share", "rotate_share_credential"))
+                   for name in ("delete_database", "delete_semantic_model", "delete_share", "rotate_share_credential",
+                                "publish_semantic_model", "update_share"))
         databases, namespaces, tables, described, preview, denied = results
         assert [d["name"] for d in databases.structured_content["databases"]] == ["demo-demo"], text(databases)
         assert [namespace] in namespaces.structured_content["namespaces"], text(namespaces)
@@ -134,7 +134,7 @@ def main():
         assert all(reader not in text(r) and writer not in text(r) for r in results)
         print("PASS: reader lists, describes and previews with the MCP tools; other databases are refused")
 
-        outsider = sign_in(issuer, "iceberg-mcp", redirect, "demo-outsider", passwords["outsider"])
+        outsider = sign_in(issuer, "iceberg-user-mcp", redirect, "demo-outsider", passwords["outsider"])
         _, (result,) = asyncio.run(tools_as(users_url + "/mcp", outsider, [("list_databases", {})]))
         assert result.is_error and "not linked" in text(result), text(result)
         print("PASS: an unlinked Keycloak account gets a readable tool error")

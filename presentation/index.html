@@ -235,7 +235,7 @@
     <div class="layer"><span class="n">4 · Open source</span><span class="d"><strong>No licences.</strong> Every building block is Apache-2.0 or MIT, and so is the platform. No vendor account and no trial clock.</span></div>
     <div class="layer"><span class="n">5 · Loosely coupled</span><span class="d"><strong>Open interfaces between the components.</strong> Iceberg REST, S3, OIDC and MCP, so you can replace one block without touching the others. Bigger capabilities come as extensions behind one contract, so the core stays small.</span></div>
   </div>
-  <aside class="notes">This is the lens for the rest of the talk. Clean UX: team members serve themselves; destructive actions ask for the exact name. API first: the UI has no private backdoor, the OpenAPI schema comes from the same code. AI native: MCP on both portals, tokens issued to the iceberg-mcp client, and agent skills in the Agent Skills format in the installation folder, such as semantic-model, dbt-platform and ingestion. Loosely coupled: every connection between building blocks is an open standard, which is what makes swapping possible. The same idea one level up: Conversational BI, dbt pipelines, Ingestion and OpenMetadata are extensions with their own release, and they reach the core only through the Extension Bridge.</aside>
+  <aside class="notes">This is the lens for the rest of the talk. Clean UX: team members serve themselves; destructive actions ask for the exact name. API first: the UI has no private backdoor, the OpenAPI schema comes from the same code. AI native: MCP on both portals, tokens issued to each server's own MCP client, and agent skills in the Agent Skills format in the installation folder, such as semantic-model, dbt-platform and ingestion. Loosely coupled: every connection between building blocks is an open standard, which is what makes swapping possible. The same idea one level up: Conversational BI, dbt pipelines, Ingestion and OpenMetadata are extensions with their own release, and they reach the core only through the Extension Bridge.</aside>
 </section>
 
 <section class="title">
@@ -290,7 +290,7 @@
       <tr><td>Scale storage and compute</td><td>One server: more data or more queries means a bigger server.</td><td>Separate: storage grows in the bucket, and each engine brings its own compute.</td></tr>
     </tbody>
   </table>
-  <aside class="notes">Compare responsibilities, not identical internals. The last row is the separation of storage and compute: the bucket grows on its own, and DuckDB on a laptop, Spark on a cluster or Snowflake each bring their own compute to the same files. PostgreSQL also stores data in files; applications normally access those files through its server. For an Iceberg query, the engine asks Polaris for the table metadata and access, then reads table files directly from storage. Polaris can read and write Iceberg metadata during catalog operations, but query rows do not flow through it. Even when Polaris uses PostgreSQL as its backing store, that database holds catalog records and permissions; the Iceberg schema and snapshot history live in object storage. Sources: <a href="https://www.postgresql.org/docs/current/tutorial-arch.html">PostgreSQL architecture</a>, <a href="https://www.postgresql.org/docs/current/catalogs.html">PostgreSQL system catalogs</a>, <a href="https://polaris.apache.org/releases/1.8.0/entities/">Polaris 1.8.0 entities</a>, <a href="https://polaris.apache.org/releases/1.8.0/vended-credentials/">Polaris 1.8.0 vended credentials</a>, <a href="https://polaris.apache.org/releases/1.8.0/metastores/relational-jdbc/">Polaris 1.8.0 JDBC metastore</a>. Background reading: <a href="https://community.cloudera.com/t5/Developer-Blogs/The-Architecture-of-Apache-Polaris-Under-the-Hood/ba-p/414066">The Architecture of Apache Polaris, Under the Hood</a>.</aside>
+  <aside class="notes">Compare responsibilities, not identical internals. The last row is the separation of storage and compute: the bucket grows on its own, and DuckDB on a laptop, Spark on a cluster or Snowflake each bring their own compute to the same files. PostgreSQL also stores data in files; applications normally access those files through its server. For an Iceberg query, the engine asks Polaris for the table metadata and access, then reads table files directly from storage. Polaris can read and write Iceberg metadata during catalog operations, but query rows do not flow through it. Even when Polaris uses PostgreSQL as its backing store, that database holds catalog records and permissions; the Iceberg schema and snapshot history live in object storage. Sources: <a href="https://www.postgresql.org/docs/current/tutorial-arch.html">PostgreSQL architecture</a>, <a href="https://www.postgresql.org/docs/current/catalogs.html">PostgreSQL system catalogs</a>, <a href="https://polaris.apache.org/releases/1.9.1/entities/">Polaris 1.9.1 entities</a>, <a href="https://polaris.apache.org/releases/1.9.1/vended-credentials/">Polaris 1.9.1 vended credentials</a>, <a href="https://polaris.apache.org/releases/1.9.1/metastores/relational-jdbc/">Polaris 1.9.1 JDBC metastore</a>. Background reading: <a href="https://community.cloudera.com/t5/Developer-Blogs/The-Architecture-of-Apache-Polaris-Under-the-Hood/ba-p/414066">The Architecture of Apache Polaris, Under the Hood</a>.</aside>
 </section>
 
 <section>
@@ -300,20 +300,20 @@
     <thead><tr><th>Capability</th><th>Component</th><th class="num">Version</th><th>License</th><th>Swappable for</th></tr></thead>
     <tbody>
       <tr><td>Table format</td><td>Apache Iceberg (PyIceberg)</td><td class="num">spec v2 and v3 · 0.12</td><td class="mono">Apache-2.0</td><td>The standard itself, engines come and go.</td></tr>
-      <tr><td>Catalog and permissions</td><td>Apache Polaris</td><td class="num">1.8.0</td><td class="mono">Apache-2.0</td><td>Lakekeeper, Nessie, Gravitino, Unity Catalog OSS, AWS Glue</td></tr>
-      <tr><td>Identity (OIDC)</td><td>Keycloak</td><td class="num">26.8.1</td><td class="mono">Apache-2.0</td><td>Entra ID, Okta, any OIDC provider</td></tr>
-      <tr><td>Object storage (S3 API)</td><td>RustFS</td><td class="num">1.0.4</td><td class="mono">Apache-2.0</td><td>AWS S3, MinIO, Ceph, Cloudflare R2, on-prem</td></tr>
+      <tr><td>Catalog and permissions</td><td>Apache Polaris</td><td class="num">1.9.1</td><td class="mono">Apache-2.0</td><td>Lakekeeper, Nessie, Gravitino, Unity Catalog OSS, AWS Glue</td></tr>
+      <tr><td>Identity (OIDC)</td><td>Keycloak</td><td class="num">26.8.2</td><td class="mono">Apache-2.0</td><td>Entra ID, Okta, any OIDC provider</td></tr>
+      <tr><td>Object storage (S3 API)</td><td>RustFS</td><td class="num">1.0.7</td><td class="mono">Apache-2.0</td><td>AWS S3, MinIO, Ceph, Cloudflare R2, on-prem</td></tr>
       <tr><td>Catalog metadata store</td><td>PostgreSQL</td><td class="num">18</td><td class="mono">PostgreSQL</td><td>Managed Postgres anywhere</td></tr>
-      <tr><td>Notebooks</td><td>marimo</td><td class="num">0.25.2</td><td class="mono">Apache-2.0</td><td>Jupyter, VS Code, any Python client</td></tr>
+      <tr><td>Notebooks</td><td>marimo</td><td class="num">0.26.0</td><td class="mono">Apache-2.0</td><td>Jupyter, VS Code, any Python client</td></tr>
       <tr><td>Query engine</td><td>DuckDB with the iceberg extension, reads and writes</td><td class="num">2.0.0</td><td class="mono">MIT</td><td>Trino, Spark, Flink, Polars, ClickHouse</td></tr>
       <tr><td>Portals and API</td><td>FastAPI, Python 3.14</td><td class="num">0.162</td><td class="mono">MIT</td><td>Built here, deliberately thin.</td></tr>
-      <tr><td>Semantic models</td><td>Apache Ossie (incubating), stored by Polaris</td><td class="num">spec 0.2.0</td><td class="mono">Apache-2.0</td><td>Any tool that reads the open specification</td></tr>
+      <tr><td>Semantic models</td><td>Apache Ossie (incubating), stored by Polaris</td><td class="num">spec 0.3.0.dev0</td><td class="mono">Apache-2.0</td><td>Any tool that reads the open specification</td></tr>
       <tr><td>Agent interface</td><td>Model Context Protocol, Python SDK</td><td class="num">2.3</td><td class="mono">MIT</td><td>Any MCP client: Claude Code, IDEs, a custom agent</td></tr>
       <tr><td>Conversational BI (extension)</td><td>Pydantic AI, CopilotKit, Chart.js, DuckDB</td><td class="num">2.66 · 1.84 · 4.6 · 2.0.0</td><td class="mono">MIT</td><td>Any LLM provider: OpenAI, Anthropic, Gemini, Bedrock</td></tr>
       <tr><td>dbt pipelines (extension)</td><td>dbt v2 OSS on DuckDB</td><td class="num">2.0.8 · 2.0.0</td><td class="mono">Apache-2.0</td><td>Any dbt adapter for an Iceberg engine</td></tr>
       <tr><td>Ingestion (extension)</td><td>dlt with its Iceberg destination</td><td class="num">1.32</td><td class="mono">Apache-2.0</td><td>Airbyte, Meltano, any Iceberg REST writer</td></tr>
       <tr><td>Maintenance (extension, beta)</td><td>Apache iceberg-go in a Go runner</td><td class="num">main e7a4d96</td><td class="mono">Apache-2.0</td><td>Apache Amoro, Spark's Iceberg procedures, S3 Tables maintenance</td></tr>
-      <tr><td>Data catalog (extension)</td><td>OpenMetadata, fed through its REST API</td><td class="num">2.0.7</td><td class="mono">Apache-2.0</td><td>DataHub, Unity Catalog OSS, Apache Atlas</td></tr>
+      <tr><td>Data catalog (extension)</td><td>OpenMetadata, fed through its REST API</td><td class="num">2.1.1</td><td class="mono">Apache-2.0</td><td>DataHub, Unity Catalog OSS, Apache Atlas</td></tr>
     </tbody>
   </table>
 </section>
@@ -337,7 +337,7 @@
       <rect class="hi" x="280" y="280" width="240" height="100" rx="8"/><text class="hi" x="400" y="320" text-anchor="middle">User portal :3002</text><text class="sub" x="400" y="348" text-anchor="middle">FastAPI · catalog, notebooks</text>
       <rect x="600" y="160" width="220" height="80" rx="8"/><text x="710" y="195" text-anchor="middle">Keycloak</text><text class="sub" x="710" y="222" text-anchor="middle">OIDC · people and agents</text>
       <rect class="hi" x="600" y="300" width="220" height="80" rx="8"/><text class="hi" x="710" y="335" text-anchor="middle">Apache Polaris</text><text class="sub" x="710" y="362" text-anchor="middle">Iceberg REST · semantic models</text>
-      <rect x="920" y="300" width="240" height="80" rx="8"/><text x="1040" y="335" text-anchor="middle">PostgreSQL 18</text><text class="sub" x="1040" y="362" text-anchor="middle">catalog metadata only</text>
+      <rect x="920" y="300" width="240" height="80" rx="8"/><text x="1040" y="335" text-anchor="middle">PostgreSQL 19</text><text class="sub" x="1040" y="362" text-anchor="middle">catalog metadata only</text>
       <rect class="hi" x="920" y="420" width="240" height="80" rx="8"/><text class="hi" x="1040" y="455" text-anchor="middle">RustFS (S3)</text><text class="sub" x="1040" y="482" text-anchor="middle">one bucket per database</text>
       <rect x="600" y="420" width="220" height="80" rx="8"/><text x="710" y="455" text-anchor="middle">marimo runtime</text><text class="sub" x="710" y="482" text-anchor="middle">container per user session</text>
       <line x1="200" y1="90" x2="280" y2="90"/>
@@ -431,7 +431,7 @@
   <div class="cols-asym">
     <div>
       <pre style="font-size:0.6em"><code data-noescape>claude mcp add --transport http \
-  --client-id iceberg-mcp --callback-port 3010 \
+  --client-id iceberg-user-mcp \
   iceberg-user http://localhost:3002/mcp</code></pre>
       <table class="api" style="margin-top:32px;font-size:0.62em"><tbody>
         <tr><td class="mono">list_databases</td><td>Teams, the role in each, owned and shared databases</td></tr>
@@ -453,7 +453,7 @@
       <li>Destructive tools are marked as such, and the agent is told to ask before using them.</li>
     </ul>
   </div>
-  <aside class="notes">Any MCP client works: Claude Code, Codex, an IDE, or your own agent. The agent reads the model with describe_semantic_model and answers with query_semantic_model, which compiles the agreed metric SQL and runs it read-only with the user's grants. Model Context Protocol over streamable HTTP at /mcp on the user portal. Tokens must be issued to the iceberg-mcp client (azp check), so a browser session token cannot be replayed here. Signature, issuer, audience and expiry are verified and the user is mapped to their Polaris principal on every call. The callback port is fixed so the redirect URI can be exact.</aside>
+  <aside class="notes">Any MCP client works: Claude Code, Codex, an IDE, or your own agent. The agent reads the model with describe_semantic_model and answers with query_semantic_model, which compiles the agreed metric SQL and runs it read-only with the user's grants. Model Context Protocol over streamable HTTP at /mcp on the user portal. Tokens must be issued to the iceberg-user-mcp client (azp check), so a browser session token cannot be replayed here. Signature, issuer, audience and expiry are verified and the user is mapped to their Polaris principal on every call. Keycloak accepts any loopback callback port and no remote host, unless an administrator adds a hosted client's exact callback.</aside>
 </section>
 
 <section>
@@ -515,7 +515,7 @@
     <ul>
       <li>Revoking a membership stops the affected runtimes within 30 seconds.</li>
       <li>A data share holds one read grant per table, view or semantic model. A receiving team never gets administration; an external secret is shown once, never stored. A listing in the data catalog publishes metadata only.</li>
-      <li>MCP accepts only tokens issued to the <code>iceberg-mcp</code> client, verified on every call: an agent never holds more than its user.</li>
+      <li>MCP accepts only tokens issued to the server's own client, such as <code>iceberg-user-mcp</code>, verified on every call: an agent never holds more than its user.</li>
       <li>Extensions get no platform secrets or storage keys: a team's service account, enabled by its administrators and revocable by the platform administrator. dbt and Ingestion runs are isolated containers with a short-lived token.</li>
     </ul>
   </div>

@@ -14,7 +14,7 @@ def contract_range():
     try:
         return tomllib.loads((ROOT / "pyproject.toml").read_text())["tool"]["iceberg-dbt"]["bridge-contract"]
     except (OSError, KeyError):
-        return ">=0.1,<0.2"
+        return ">=1.0,<2"
 
 
 @dataclass(frozen=True)
@@ -38,8 +38,7 @@ class Settings:
     run_retention: int = 30
     # Runs end 15 minutes before their catalog token expires; this only lowers that further.
     run_timeout: int = 43200
-    mcp_callback_port: int = 3010
-    contract: str = ">=0.1,<0.2"
+    contract: str = ">=1.0,<2"
 
     @classmethod
     def from_env(cls, env=None):
@@ -50,7 +49,7 @@ class Settings:
             extension_id=env.get("BRIDGE_EXTENSION_ID", "dbt"),
             client_id=env["BRIDGE_CLIENT_ID"],
             client_secret=env["BRIDGE_CLIENT_SECRET"],
-            mcp_client_id=env.get("BRIDGE_MCP_CLIENT_ID", env["BRIDGE_CLIENT_ID"] + "-mcp"),
+            mcp_client_id=env["BRIDGE_MCP_CLIENT_ID"],
             issuer=issuer,
             internal_issuer=env.get("OIDC_INTERNAL_ISSUER", issuer).rstrip("/"),
             origin=env.get("EXTENSION_ORIGIN", "http://localhost:3004").rstrip("/"),
@@ -62,7 +61,6 @@ class Settings:
             run_retention=max(5, int(env.get("RUN_RETENTION", "30"))),
             # Each run is also limited by its catalog token, whose lifetime the platform sets (runs.time_limit).
             run_timeout=max(60, min(int(env.get("RUN_TIMEOUT_SECONDS", "43200")), 43200)),
-            mcp_callback_port=int(env.get("MCP_CALLBACK_PORT", "3010")),
             contract=contract_range(),
         )
 

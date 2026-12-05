@@ -12,7 +12,7 @@ Out of the box every portal listens on `127.0.0.1` only. This skill starts two f
 - **Participants** need only the user portal address. It also carries the Iceberg catalog and S3 storage, so DuckDB, PyIceberg and DBeaver on their own laptops work too.
 - **The administration address** serves the administration portal and Keycloak sign-in.
 - **With Conversational BI installed**, a third tunnel gives the chat its own address. Participants open it from the link in the user portal.
-- **The dbt, Ingestion and Maintenance extensions are not shared.** Their `.env.bridge` keeps the local sign-in address, so signing in to their pages and MCP servers fails while the session runs. Undo restores it. Tell the user this when `.env` has `dbt=`, `ingestion=` or `maintenance=` in `PLATFORM_EXTENSIONS`.
+- **Only Conversational BI is shared.** The other extensions (dbt, Ingestion, Replication, Maintenance, Evaluations, Machine Learning) keep the local sign-in address in their `.env.bridge`, so signing in to their pages and MCP servers fails while the session runs. Undo restores it. Tell the user this when `PLATFORM_EXTENSIONS` in `.env` has an entry other than `conversationalbi=`.
 
 A small gateway in front of the tunnels routes each request and keeps internal consoles off the internet.
 
@@ -157,12 +157,12 @@ Summarize:
 - MCP connections from coding agents use `<ADMIN_URL>/mcp` (administration) and `<USERS_URL>/mcp` (user portal) instead of localhost. No certificate setup is needed. Replace the URL in the agent's MCP configuration and sign in again:
   - Codex: change `url` under `[mcp_servers.iceberg-admin]` in `~/.codex/config.toml`, then run `codex mcp login iceberg-admin`.
   - GitHub Copilot: change `url` in `.vscode/mcp.json` or `~/.copilot/mcp-config.json`.
-  - Claude Code: `claude mcp remove iceberg-admin`, then `claude mcp add --transport http --client-id iceberg-mcp --callback-port 3010 iceberg-admin <ADMIN_URL>/mcp`.
+  - Claude Code: `claude mcp remove iceberg-admin`, then `claude mcp add --transport http --client-id iceberg-admin-mcp iceberg-admin <ADMIN_URL>/mcp`.
   - Other agents: change the server URL in their MCP settings.
-  - Conversational BI's MCP server moves from `http://localhost:3007/mcp` to `<CBI_URL>/mcp`, with client `ext-conversationalbi-mcp`:
-    - Codex: change `url` under `[mcp_servers.conversationalbi]`, then run `codex mcp login conversationalbi`.
+  - Conversational BI's MCP server moves from `http://localhost:3007/mcp` to `<CBI_URL>/mcp`, with client `iceberg-conversationalbi-mcp`:
+    - Codex: change `url` under `[mcp_servers.iceberg-conversationalbi]`, then run `codex mcp login iceberg-conversationalbi`.
     - GitHub Copilot: change its `url` as above.
-    - Claude Code: `claude mcp remove conversationalbi`, then `claude mcp add --transport http --client-id ext-conversationalbi-mcp --callback-port 3010 conversationalbi <CBI_URL>/mcp`.
+    - Claude Code: `claude mcp remove iceberg-conversationalbi`, then `claude mcp add --transport http --client-id iceberg-conversationalbi-mcp iceberg-conversationalbi <CBI_URL>/mcp`.
   - These registrations stop working when the session ends; the Undo below switches them back to localhost.
 - `iceberg_connect.py` has the sign-in and catalog addresses built in. Anyone who downloaded it before the share downloads it again from the user portal; the helper says so when it cannot reach an old address.
 - The addresses stop working when a tunnel stops, Docker restarts or the host sleeps. Run this skill again for new addresses. Keep the host awake during the session.
@@ -178,10 +178,10 @@ Summarize:
    - `--user-origins http://localhost:<USER_PORT>`
    - `--old-issuer` set to the tunnel issuer from step 2.
 5. Tell the user that sign-in works at `http://localhost:<PORT>` and `http://localhost:<USER_PORT>` again, and Conversational BI at `http://localhost:3007`. The restart already pointed the databases' storage back at `S3_ENDPOINT` from the restored `.env`.
-6. Point coding agents back at localhost. The tunnel addresses no longer exist, so an MCP server still registered with one fails to connect (`ENOTFOUND …trycloudflare.com`). For each server the user registered during the session, `iceberg-admin` at `http://localhost:<PORT>/mcp`, `iceberg-user` at `http://localhost:<USER_PORT>/mcp` and `conversationalbi` at `http://localhost:3007/mcp`:
+6. Point coding agents back at localhost. The tunnel addresses no longer exist, so an MCP server still registered with one fails to connect (`ENOTFOUND …trycloudflare.com`). For each server the user registered during the session, `iceberg-admin` at `http://localhost:<PORT>/mcp`, `iceberg-user` at `http://localhost:<USER_PORT>/mcp` and `iceberg-conversationalbi` at `http://localhost:3007/mcp`:
    - Codex: set `url` under `[mcp_servers.iceberg-admin]` (or `iceberg-user`) in `~/.codex/config.toml` back to the localhost address, then run `codex mcp login iceberg-admin`.
    - GitHub Copilot: set `url` in `.vscode/mcp.json` or `~/.copilot/mcp-config.json` back to the localhost address.
-   - Claude Code: `claude mcp remove iceberg-admin`, then `claude mcp add --transport http --client-id iceberg-mcp --callback-port 3010 iceberg-admin http://localhost:<PORT>/mcp`. Do the same for `iceberg-user` with `http://localhost:<USER_PORT>/mcp`, and for `conversationalbi` with `--client-id ext-conversationalbi-mcp` and `http://localhost:3007/mcp`.
+   - Claude Code: `claude mcp remove iceberg-admin`, then `claude mcp add --transport http --client-id iceberg-admin-mcp iceberg-admin http://localhost:<PORT>/mcp`. Do the same for `iceberg-user` with `--client-id iceberg-user-mcp` and `http://localhost:<USER_PORT>/mcp`, and for `iceberg-conversationalbi` with `--client-id iceberg-conversationalbi-mcp` and `http://localhost:3007/mcp`.
    - Other agents: change the server URL in their MCP settings.
    Then start a new agent session and sign in again.
 7. `iceberg_connect.py` downloaded during the session carries the tunnel addresses. Use the copy in the installation folder, or download it again from `http://localhost:<USER_PORT>`.

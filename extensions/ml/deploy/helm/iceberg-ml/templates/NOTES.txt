@@ -1,0 +1,7 @@
+Machine Learning {{ .Chart.AppVersion }} is starting in namespace {{ .Release.Namespace }}; runs go to {{ include "ml.runsNamespace" . }}.
+
+  Machine Learning  https://{{ include "ml.host" . }}
+{{- if not (or .Values.llm.existingSecret .Values.llm.model) }}
+
+  No LLM is set: the chat says so, and the API and MCP server work without it. Set llm.model and its key.
+{{- end }}

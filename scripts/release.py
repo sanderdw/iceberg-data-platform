@@ -59,7 +59,7 @@ LOCAL_DIRS = ("docs/local_only/",)
 TRACKED_UNRELEASED = ("presentation/", "extensions/", "dev/", ".claude/skills/release/",
                       ".github/workflows/conversationalbi-", ".github/workflows/dbt-",
                       ".github/workflows/evaluations-",
-                      ".github/workflows/ingestion-", ".github/workflows/maintenance-",
+                      ".github/workflows/ingestion-", ".github/workflows/maintenance-", ".github/workflows/ml-",
                       ".github/workflows/openmetadata-", ".github/workflows/replication-")
 
 
@@ -241,12 +241,13 @@ REP = "extensions/replication"
 REP_SKILL = "skills/replication/SKILL.md"
 
 
-def launcher_compose(root, directory, image, image_tag=None):
+def launcher_compose(root, directory, image, image_tag=None, extra=()):
     """An extension with a gateway, a launcher and a runner image, on its published images.
 
     The gateway and launcher share one image; the launcher starts runs from the runner image, which
     the installer pulls through the `images` profile. Like Conversational BI, a strict text rewrite.
     The runner's build section is either a context with a dockerfile path or its own directory.
+    `extra` names further images with a build section of their own, such as a chat runtime.
     """
     version = tomllib.loads((root / directory / "pyproject.toml").read_text())["project"]["version"]
     if image_tag is not None and not re.fullmatch(r"[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,127}", image_tag):
@@ -257,13 +258,14 @@ def launcher_compose(root, directory, image, image_tag=None):
         (f"    image: {image}:{version}\n", f"    image: ghcr.io/sanderdw/{image}:{tag}\n", 2),
         (f"    image: {image}-runner:{version}\n", f"    image: ghcr.io/sanderdw/{image}-runner:{tag}\n", 1),
         (f"${{RUNNER_IMAGE:-{image}-runner:{version}}}", f"${{RUNNER_IMAGE:-ghcr.io/sanderdw/{image}-runner:{tag}}}", 1),
+        *((f"    image: {name}:{version}\n", f"    image: ghcr.io/sanderdw/{name}:{tag}\n", 1) for name in extra),
     ):
         if text.count(local) != count:
             raise ValueError(f"{directory}/compose.yaml must use {local.strip()} {count} time(s)")
         text = text.replace(local, published)
     text, simple = re.subn(r"(?m)^    build: \S+\n", "", text)
     text, runner = re.subn(r"(?m)^    build:\n(?:      \S.*\n)+", "", text)
-    if (simple, runner) != (1, 1) or "build:" in text:
+    if (simple, runner) != (1 + len(extra), 1) or "build:" in text:
         raise ValueError(f"Unexpected build sections in {directory}/compose.yaml")
     return version, text.encode()
 
@@ -301,6 +303,19 @@ def maintenance_bundle(root=ROOT, image_tag=None):
     return version, {"maintenance/compose.yaml": compose,
                      "maintenance/scripts/setup.py": (root / MNT / "scripts/setup.py").read_bytes(),
                      f"{SKILLS_DIR}/maintenance/SKILL.md": (root / MNT / MNT_SKILL).read_bytes()}
+
+
+ML = "extensions/ml"
+ML_SKILL = "skills/ml/SKILL.md"
+
+
+def ml_bundle(root=ROOT, image_tag=None):
+    """The Machine Learning extension for the installer: its compose file on the published images (gateway and
+    launcher, chat runtime, runner), its setup and skill."""
+    version, compose = launcher_compose(root, ML, "iceberg-ml", image_tag, extra=("iceberg-ml-runtime",))
+    return version, {"ml/compose.yaml": compose,
+                     "ml/scripts/setup.py": (root / ML / "scripts/setup.py").read_bytes(),
+                     f"{SKILLS_DIR}/machine-learning/SKILL.md": (root / ML / ML_SKILL).read_bytes()}
 
 
 EVAL = "extensions/evaluations"
@@ -386,6 +401,7 @@ def build_install(root=ROOT, output=None, *, release_tag="latest", image_tag="la
     contents.update(replication_bundle(root, extension_image_tag)[1])
     contents.update(maintenance_bundle(root, extension_image_tag)[1])
     contents.update(evaluations_bundle(root, extension_image_tag)[1])
+    contents.update(ml_bundle(root, extension_image_tag)[1])
     # Getting-started skills for coding agents, opened in the installation directory.
     for path in files:
         relative = path.relative_to(root).as_posix()
@@ -406,7 +422,9 @@ def build_install(root=ROOT, output=None, *, release_tag="latest", image_tag="la
              *local_secrets((root / DBT).glob(".env*"), words=("TOKEN", "HEADERS")),
              *local_secrets((root / ING).glob(".env*"), words=("TOKEN", "HEADERS")),
              *local_secrets((root / MNT).glob(".env*"), words=("TOKEN", "HEADERS")),
-             *local_secrets([*(root / EVAL).glob(".env*"), root / EVAL / "llm.env"], words=("KEY", "TOKEN", "HEADERS"))]
+             *local_secrets((root / REP).glob(".env*"), words=("TOKEN", "HEADERS")),
+             *local_secrets([*(root / EVAL).glob(".env*"), root / EVAL / "llm.env"], words=("KEY", "TOKEN", "HEADERS")),
+             *local_secrets([*(root / ML).glob(".env*"), root / ML / "llm.env"], words=("KEY", "TOKEN", "HEADERS"))]
     for filename, data in contents.items():
         if any(secret.encode() in data for secret in found):
             raise ValueError(f"Local credential found in bundled {filename}; value suppressed")

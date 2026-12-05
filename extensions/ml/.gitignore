@@ -1,0 +1,15 @@
+.env
+.env.*
+!.env.example
+llm.env
+.venv/
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+node_modules/
+dist/
+test-results/
+# Built by web/ (npm run build) and in the image.
+ml/public/
+# The agent evaluation's report files (scripts/agent_eval.py).
+eval-reports/

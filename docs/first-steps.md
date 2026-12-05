@@ -22,7 +22,7 @@ The Users page now lists `alex` as an Administrator of `analytics`. That is all 
 
 Sign out of the administration portal first: signing in to the user portal can fail while you are still signed in there.
 
-Open the user portal at http://localhost:3002 and sign in as `alex` with the temporary password, then choose a new one. Check that **Active team** is `analytics` and **Environment** is Development.
+Open the user portal at http://localhost:3002 and sign in as `alex` with the temporary password, then choose a new one. Check that **Team** is `analytics` and **Environment** is Development.
 
 **Team overview** shows Alex as the team's only member. The team has no databases yet.
 
@@ -36,7 +36,7 @@ The database is created for the active team and environment: `analytics`, in Dev
 ## 5. Create a table in a notebook
 
 1. Open **Notebooks**. Under **Open a database**, choose `sandbox`. The portal starts your own marimo container, which takes a moment the first time.
-2. In the **Notebook** selector, pick **01 · Neighborhood data with PyIceberg**.
+2. In the notebook picker on the bar above the notebook, under **Examples**, pick **01 · Neighborhood data with PyIceberg**. The portal copies it into your team's `examples/` folder and opens the copy.
 
 marimo runs the notebook from top to bottom; run a cell again with ▶. The notebook generates synthetic electricity data, writes it to the table `neighborhood_electricity` in the namespace `synthetic`, and reads it back. The last section shows the stored rows.
 
@@ -54,12 +54,12 @@ You see the table's schema, its first snapshot and its properties. Choose **Load
 Register the user portal's MCP server in Claude Code:
 
 ```bash
-claude mcp add --transport http --client-id iceberg-mcp --callback-port 3010 iceberg-user http://localhost:3002/mcp
+claude mcp add --transport http --client-id iceberg-user-mcp iceberg-user http://localhost:3002/mcp
 ```
 
 Start Claude Code and ask: "Which tables are in my sandbox database, and what does neighborhood_electricity hold?"
 
-On the first tool call, Claude Code opens Keycloak in your browser. Sign in as `alex`. The agent lists the database, describes the table and previews its rows, with the same permissions Alex has in the portal. [AI agents](ai-agents.md) shows the same setup for Codex and GitHub Copilot.
+On the first tool call, Claude Code opens Keycloak in your browser. Sign in as `alex`. The agent lists the database, describes the table and previews its rows, with the same permissions Alex has in the portal. [AI agents](ai-agents.md) shows the same setup for Codex, GitHub Copilot and other agents.
 
 ## What you did
 
@@ -78,5 +78,5 @@ Every address, with its sign-in, is listed in the [services reference](reference
 - [Connect your own tools](connect.md), such as Python, the DuckDB CLI or DBeaver.
 - [Build a semantic model](build-a-semantic-model.md), so agents answer from agreed metrics.
 - [Run a class](run-a-class.md) on a Kubernetes installation.
-- Add [extensions](extensions.md): Conversational BI, dbt pipelines, Ingestion (dlt), Replication (OLake, beta), Maintenance, Evaluations and OpenMetadata.
+- Add [extensions](extensions.md): Conversational BI, dbt pipelines, Ingestion (dlt), Replication (OLake, beta), Maintenance (beta), Evaluations, Machine Learning and OpenMetadata.
 - Stuck on something? Check the [FAQ](faq.md).

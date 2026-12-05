@@ -19,9 +19,9 @@ from scripts.e2e_smoke import Agent, read_env, run, sign_in
 async def main():
     env = {**read_env(".env.bridge"), **os.environ}
     origin, issuer = env["EXTENSION_ORIGIN"], env["OIDC_ISSUER"]
-    redirect = f"http://localhost:{env.get('MCP_CALLBACK_PORT', '3010')}/callback"
+    redirect = "http://localhost:3010/callback"
     platform = read_env(env.get("PLATFORM_ENV", "../../.env"))
-    tokens = {role: sign_in(issuer, "ext-ingestion-mcp", redirect, f"demo-{role}",
+    tokens = {role: sign_in(issuer, "iceberg-ingestion-mcp", redirect, f"demo-{role}",
                             platform[f"DEMO_{role.upper()}_PASSWORD"]) for role in ("admin", "writer", "reader")}
     namespace = "k8s_" + str(int(time.time()))
     created = []
@@ -37,7 +37,7 @@ async def main():
                                     resources=template["resources"])
         created.append(airports)
         result = await run(writer, airports["id"])
-        rows = {t["name"]: t["rows"] for t in result["summary"]["tables"]}
+        rows = {t["name"]: t["rows"] for t in result["results"]}
         assert rows["airports"] > 1000, rows
         print(f"PASS: a Job loaded {rows['airports']} airports from the internet")
 
@@ -55,7 +55,7 @@ async def main():
             created.append(probe)
             result = await writer.call("run_pipeline", pipeline=probe["id"], wait=600)
             assert result["status"] == "failed", result
-            lines = "\n".join((await reader.call("get_run_logs", run=result["id"], tail=200))["lines"])
+            lines = "\n".join((await reader.call("get_run_logs", run=result["id"], limit=200))["lines"])
             assert re.search(r"(?i)resolve|name or service|getaddrinfo|refused|private|timed out", lines), lines[-2000:]
             print(f"PASS: a run cannot reach {host}")
         for pipeline in created:

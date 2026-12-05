@@ -1,6 +1,6 @@
 """Who is calling: Keycloak tokens for the bridge audience, from an agent (bearer) or a browser session.
 
-Agents and scripts send a bearer token issued to `ext-<id>-mcp` (or `ext-<id>`). Browsers sign in
+Agents and scripts send a bearer token issued to `iceberg-<id>-mcp` (or `ext-<id>`). Browsers sign in
 through `ext-<id>` with the authorization code flow and PKCE; their tokens stay on the server.
 Either way the token is only good for this extension and the Bridge: Polaris refuses it.
 """
@@ -23,6 +23,13 @@ from .errors import CbiError
 
 AUDIENCE = "iceberg-bridge"
 COOKIE = "iceberg_conversationalbi_session"
+# Binds a sign-in to the browser that started it, so a callback URL sent to someone else signs nobody in.
+LOGIN_COOKIE = "iceberg_conversationalbi_login"
+LOGIN_SECONDS = 300
+# Set while a silent sign-in (prompt=none) is under way, so a page that comes back without a session shows its
+# sign-in button instead of trying again.
+SILENT_COOKIE = "iceberg_conversationalbi_silent"
+SILENT_SECONDS = 60
 LOG = logging.getLogger(__name__)
 
 
@@ -150,23 +157,34 @@ class BrowserLogin:
     def redirect_uri(self):
         return self.settings.origin + "/auth/callback"
 
-    def start(self, return_to="/"):
+    def start(self, return_to="/", silent=False):
+        """The Keycloak URL, and the binding the browser keeps in LOGIN_COOKIE until the callback.
+
+        A silent sign-in asks Keycloak not to show its login page: a person already signed in to Keycloak (in the
+        user portal, say) comes straight back signed in, anyone else comes back with an error and no code."""
         now = time.monotonic()
         self.pending = {k: v for k, v in self.pending.items() if v["until"] > now}
         while len(self.pending) >= 500:
             del self.pending[next(iter(self.pending))]
-        state, (code_verifier, challenge) = secrets.token_urlsafe(24), pkce()
+        state, binding, (code_verifier, challenge) = secrets.token_urlsafe(24), secrets.token_urlsafe(32), pkce()
         parsed = urlsplit(return_to)
         if (parsed.scheme or parsed.netloc or not return_to.startswith("/") or return_to.startswith("//")
                 or "\\" in return_to):
             return_to = "/"
-        self.pending[state] = {"verifier": code_verifier, "until": now + 300, "return_to": return_to}
+        self.pending[state] = {"verifier": code_verifier, "until": now + LOGIN_SECONDS, "return_to": return_to,
+                               "binding": hashlib.sha256(binding.encode()).hexdigest(), "silent": silent}
         query = urlencode({
             "client_id": self.settings.client_id, "response_type": "code", "redirect_uri": self.redirect_uri,
             "scope": "openid profile", "state": state, "code_challenge": challenge,
-            "code_challenge_method": "S256",
+            "code_challenge_method": "S256", **({"prompt": "none"} if silent else {}),
         })
-        return self.settings.issuer + "/protocol/openid-connect/auth?" + query
+        return self.settings.issuer + "/protocol/openid-connect/auth?" + query, binding
+
+    def abandon(self, state):
+        """Keycloak ended this sign-in without a code. A silent one goes back where it started, to the sign-in
+        button; for any other the result is None."""
+        pending = self.pending.pop(state or "", None)
+        return pending["return_to"] if pending and pending["silent"] else None
 
     async def token(self, data):
         try:
@@ -179,10 +197,13 @@ class BrowserLogin:
             raise CbiError(401, "Sign-in failed. Try again.", "unauthorized") from exc
         return response.json()
 
-    async def finish(self, state, code):
+    async def finish(self, state, code, binding=""):
         pending = self.pending.pop(state or "", None)
         if not pending or pending["until"] <= time.monotonic() or not code:
             raise CbiError(401, "The sign-in expired. Try again.", "unauthorized")
+        # Only the browser that started this sign-in holds its binding.
+        if not secrets.compare_digest(pending["binding"], hashlib.sha256((binding or "").encode()).hexdigest()):
+            raise CbiError(401, "Start the sign-in again from this browser.", "unauthorized")
         issued = await self.token({"grant_type": "authorization_code", "code": code,
                                    "redirect_uri": self.redirect_uri, "code_verifier": pending["verifier"]})
         caller = await self.verifier.verify(issued["access_token"])

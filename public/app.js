@@ -1,12 +1,15 @@
 const $ = selector => document.querySelector(selector);
 let loginUrl = null;
-const state = { page: 'databases', query: '', team: '', environment: '', data: null, loading: false, status: '' };
-const adminPages = ['databases', 'users', 'teams', 'shares', 'explorer', 'infrastructure', 'guide'];
+// Who is signed in: platform administrators change the platform, team administrators only look (read-only).
+let viewer = { access: 'admin', user: '', userPortalUrl: '', userPortalPages: [] };
+// Setting up starts with a team, so the portal opens on Teams.
+const state = { page: 'teams', query: '', team: '', environment: '', data: null, loading: false, status: '' };
+const adminPages = ['teams', 'users', 'databases', 'shares', 'explorer', 'infrastructure', 'guide'];
 let refreshingOverview = false, activeMutations = 0;
 function readAdminRoute() {
   const [page, query = ''] = location.hash.slice(1).split('?');
   const params = new URLSearchParams(query);
-  state.page = adminPages.includes(page) ? page : 'databases';
+  state.page = adminPages.includes(page) ? page : 'teams';
   state.query = params.get('search') || ''; state.team = params.get('team') || ''; state.environment = params.get('environment') || '';
 }
 function saveAdminRoute(replace = false) {
@@ -32,6 +35,8 @@ const paths = {
   settings: '<path d="M4 5h16M4 12h16M4 19h16"/><circle cx="8" cy="5" r="2"/><circle cx="16" cy="12" r="2"/><circle cx="10" cy="19" r="2"/>',
   book: '<path d="M12 5v16M3 3c4-1 7 0 9 2 2-2 5-3 9-2v16c-4-1-7 0-9 2-2-2-5-3-9-2Z"/>',
   model: '<circle cx="6" cy="6" r="2.5"/><circle cx="18" cy="6" r="2.5"/><circle cx="12" cy="18" r="2.5"/><path d="M8.5 6h7M7 8.2l4 7.6M17 8.2l-4 7.6"/>',
+  info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>', alert: '<circle cx="12" cy="12" r="9"/><path d="M12 7v6M12 16.5h.01"/>',
+  activity: '<path d="M3 12h4l3-8 4 16 3-8h4"/>',
 };
 const icon = name => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths[name] || paths.database}</svg>`;
 const roleNames = { reader: 'Read', writer: 'Read & write', admin: 'Administrator', 'bucket-admin': 'Database + bucket administration' };
@@ -54,29 +59,29 @@ async function api(path, method = 'GET', body) {
   return result;
   } finally { if (method !== 'GET') activeMutations--; }
 }
-function notifyStatus(message) { state.status = message; const target = modal.open ? modal.querySelector('.modal-status') : $('#status'); if (target) target.textContent = `[ ${message} ]`; }
-function themeControls() { for (const button of document.querySelectorAll('[data-theme-toggle]')) { button.textContent = document.documentElement.dataset.theme === 'dark' ? 'Light / ○' : 'Dark / ●'; button.onclick = () => { const theme = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'; document.documentElement.dataset.theme = theme; try { localStorage.setItem('iceberg-theme', theme); } catch {} themeControls(); }; } }
-try { document.documentElement.dataset.theme = localStorage.getItem('iceberg-theme') || 'dark'; } catch { document.documentElement.dataset.theme = 'dark'; }
+function notifyStatus(message) { state.status = message; const target = modal.open ? modal.querySelector('.modal-status') : $('#status'); if (target) target.textContent = message; }
+function themeControls() { for (const button of document.querySelectorAll('[data-theme-toggle]')) { const dark = document.documentElement.dataset.theme === 'dark'; button.textContent = dark ? 'Light theme' : 'Dark theme'; button.setAttribute('aria-label', `Switch to ${dark ? 'light' : 'dark'} mode`); button.onclick = () => { IcebergAccount.apply(IcebergAccount.current() === 'dark' ? 'light' : 'dark'); themeControls(); }; } }
 function login() {
   stopInfrastructure();
   state.data = null;
-  $('#app').innerHTML = `<main class="login"><div class="login-story"><a class="brand" href="/"> <img src="/favicon.svg" alt="">iceberg<span> / </span></a><div><span class="eyebrow">ICEBERG / DATA PLATFORM</span><h1>Data.<br>Under control.</h1><p>Databases, buckets and access. One workspace for your team.</p><div class="system-label">[ 01 ] CATALOG<br>[ 02 ] OBJECT STORAGE<br>[ 03 ] ACCESS</div></div><small>LOCAL / OPEN STANDARDS / YOUR INFRASTRUCTURE</small></div><section class="login-form"><button class="theme-button" data-theme-toggle aria-label="Toggle color theme"></button><span class="pill"><span class="dot"></span> Local workspace</span><h2>Welcome to Iceberg</h2><p>Sign in to manage your data platform.</p><form id="login-form"><label>Admin password<input type="password" name="password" autocomplete="current-password" required maxlength="1024" autofocus placeholder="Enter your password"></label><p class="form-error" role="alert"></p><button class="button primary" type="submit">Open workspace ${icon('arrow')}</button></form><p class="subtle">Your local password is stored in <code>.env</code> under <code>PORTAL_PASSWORD</code>.</p></section></main>`;
+  document.title = 'Sign in · Iceberg administration';
+  $('#app').innerHTML = `<main class="login"><div class="login-story"><a class="brand" href="/"><img src="/favicon.svg" alt="">iceberg<span>Administration</span></a><div><span class="eyebrow">Iceberg Data Platform</span><h1>Administration</h1><p class="lead">Manage teams, accounts, Iceberg databases, active data shares and live stack health in one place.</p><ul class="login-points"><li><span class="tile-icon">${icon('users')}</span>Teams and access</li><li><span class="tile-icon">${icon('database')}</span>Databases and data shares</li><li><span class="tile-icon">${icon('activity')}</span>Stack health</li></ul></div><small>Built on open standards, with Apache Iceberg at its core.</small></div><section class="login-form card"><button class="button quiet small theme-button" data-theme-toggle></button><h2>Sign in to Administration</h2><p>Manage teams, databases, users, data shares and stack health.</p><form id="login-form"><label class="field">Admin password<input type="password" name="password" autocomplete="current-password" required maxlength="1024" autofocus placeholder="Enter your password"></label><p class="form-error" role="alert"></p><button class="button primary" type="submit">Open administration ${icon('arrow')}</button></form><p class="subtle">The administrator password is configured via <code>PORTAL_PASSWORD</code>.</p></section></main>`;
   if (loginUrl) {
     $('#login-form').innerHTML = '<a class="button primary" href="/auth/login">Sign in with Keycloak</a>';
     $('#login-form a').href = `/auth/login?return_to=${encodeURIComponent('/' + location.hash)}`;
-    $('.login-form .subtle').textContent = 'Use your platform administrator account.';
+    $('.login-form .subtle').textContent = 'Platform administrators manage the stack. Team administrators can sign in with read-only access.';
   }
   themeControls();
   $('#login-form').onsubmit = async event => {
     event.preventDefault(); const button = event.target.querySelector('button'); button.disabled = true;
-    try { await api('/session', 'POST', Object.fromEntries(new FormData(event.target))); await load(); }
+    try { await api('/session', 'POST', Object.fromEntries(new FormData(event.target))); await start(); }
     catch (e) { const error = $('.form-error'); if (error) error.textContent = e.message; }
     finally { button.disabled = false; }
   };
 }
 async function load() {
   try { state.data = await api('/overview'); render(); }
-  catch (error) { if (state.data) notifyStatus(error.message); else if (!$('#login-form')) $('#app').innerHTML = `<main class="initial"><p>${esc(error.message)}</p><button class="button" id="retry">Try again</button></main>`; if ($('#retry')) $('#retry').onclick = load; }
+  catch (error) { if (state.data) notifyStatus(error.message); else if (!$('#login-form')) $('#app').innerHTML = `<main class="initial"><div class="notice error" role="alert">${icon('alert')}<span>${esc(error.message)}</span></div><button class="button primary" id="retry">Try again</button></main>`; if ($('#retry')) $('#retry').onclick = load; }
 }
 // The dialog closes only once the page shows the change, so a search or click right after it never meets the rows from before.
 async function saved(message) {
@@ -85,25 +90,64 @@ async function saved(message) {
   catch (error) { closeModal(); notifyStatus(error.message); return; }
   state.data = data; closeModal(); notifyStatus(message); render();
 }
+// The Apps menu (apps-menu.js) is mounted once and moved into each new header; it is mounted again only when its links change.
+const appsAnchor = document.createElement('div');
+let mountedApps = '';
+function placeApps() {
+  const apps = { workspace: viewer.userPortalPages, extensions: state.data.extensions || [] };
+  if (JSON.stringify(apps) !== mountedApps) { IcebergApps.mount(appsAnchor, apps); mountedApps = JSON.stringify(apps); }
+  $('#apps').replaceWith(appsAnchor);
+}
+// The account menu (account-menu.js), like the Apps menu, is mounted once and moved into each new header; it is mounted
+// again only when what it shows changes: who is signed in, their role, the provider's status and whether the guide is open.
+const accountAnchor = document.createElement('div');
+let mountedAccount = '';
+async function signOut() {
+  try { const result = await api('/session', 'DELETE'); if (result.logoutUrl) { location.assign(result.logoutUrl); return; } login(); } catch (e) { notifyStatus(e.message); }
+}
+function placeAccount(details) {
+  const options = { name: viewer.user || 'Account', details, guideCurrent: state.page === 'guide' };
+  if (JSON.stringify(options) !== mountedAccount) {
+    IcebergAccount.mount(accountAnchor, { ...options, guide: () => { state.page = 'guide'; state.query = ''; render(); }, signOut });
+    mountedAccount = JSON.stringify(options);
+  }
+  $('#account').replaceWith(accountAnchor);
+}
+// A redraw replaces every element, so focus would fall back to the page. Another page moves it to the new heading; a redraw
+// of the same page puts it back on the same control, found again by its id or data attribute.
+function focusKey(element) {
+  if (!element || !$('#app').contains(element)) return null;
+  if (element.id) return `#${CSS.escape(element.id)}`;
+  const data = [...element.attributes].find(attribute => attribute.name.startsWith('data-'));
+  return data ? `${element.localName}[${data.name}="${CSS.escape(data.value)}"]` : '';
+}
 let renderedPage = null;
 function render() {
   saveAdminRoute();
   stopInfrastructure();
+  const navigated = renderedPage !== null && state.page !== renderedPage, focused = navigated ? null : focusKey(document.activeElement);
   // A status belongs to the page where it happened; navigating away clears it.
   if (state.page !== renderedPage) { state.status = ''; renderedPage = state.page; }
-  const { databases, users, health } = state.data;
-  const teams = state.data.teams;
+  const { databases, teams, health } = state.data;
   const online = health.status === 'online';
   const titles = { databases: 'Databases', users: 'Users', teams: 'Teams', shares: 'Data shares', explorer: 'Catalog', infrastructure: 'Infrastructure', guide: 'Getting started' };
-  $('#app').innerHTML = `<div class="shell"><aside class="sidebar"><a class="brand" href="/"> <img src="/favicon.svg" alt="">iceberg<span> / </span></a><div class="workspace"><span class="workspace-icon">L</span><div>Local workspace<small>DevOps platform</small></div></div><nav>${[['databases', 'database', 'Databases'], ['users', 'users', 'Users'], ['teams', 'layers', 'Teams'], ['shares', 'key', 'Data shares'], ['explorer', 'book', 'Catalog'], ['infrastructure', 'layers', 'Infrastructure']].map(([id, i, label]) => `<button data-page="${id}" class="nav-item ${state.page === id ? 'active' : ''}">${icon(i)}${label}${id === 'databases' ? `<span class="nav-count">${databases.length}</span>` : ''}</button>`).join('')}</nav><div class="sidebar-bottom"><div class="local-note"><span class="dot ${online ? '' : 'offline'}"></span><strong>${online ? 'Your stack is connected' : 'Stack unavailable'}</strong><p>Local development environment</p></div><button class="nav-item ${state.page === 'guide' ? 'active' : ''}" data-page="guide">${icon('book')}Getting started ${icon('arrow')}</button><button class="theme-button" data-theme-toggle aria-label="Toggle color theme"></button><button class="profile" id="logout" aria-label="Sign out"><span class="avatar">PA</span><span>Platform admin<small>Local administrator</small></span>${icon('logout')}</button></div></aside><div class="main"><header class="topbar"><div>Workspace <span>/</span> <strong>${titles[state.page]}</strong></div><span class="local-badge"><span class="dot"></span> Local development</span><button class="icon-button mobile-logout" id="logout-mobile" aria-label="Sign out">${icon('logout')}</button></header><main class="content"><div class="page-heading"><div><div class="eyebrow">WORKSPACE / ADMINISTRATION</div><h1>${titles[state.page]}<span>.</span></h1><p>${({ databases: 'Your databases. Each with its own bucket and permissions.', users: 'Users and access through one or more teams.', teams: 'Create teams and manage their databases and members.', shares: 'Tables, views and semantic models that team administrators share with other teams and external parties.', explorer: 'All databases, namespaces, tables, views and semantic models, by name. For portal administrators only.', infrastructure: 'Live health, compute and storage across your stack.', guide: 'Portal, AI agent or API. Three ways to set up your workspace.' })[state.page]}</p></div>${['databases', 'users', 'teams'].includes(state.page) ? `<button class="button primary" id="create" ${!online || (state.page !== 'teams' && !teams.length) ? 'disabled' : ''}>${icon('plus')}${({ databases: 'Create database', users: 'Create user', teams: 'Create team' })[state.page]}</button>` : ''}</div>${!online ? '<div class="alert" role="alert">The data provider is unavailable. Start the stack with <code>docker compose up -d</code> and refresh the page.</div>' : ''}<div id="status" class="inline-status" role="status" aria-live="polite">${state.status ? `[ ${esc(state.status)} ]` : ''}</div><section class="stats"><div><span>Databases ${icon('database')}</span><strong>${online ? databases.length.toString().padStart(2, '0') : '—'}</strong><small>CATALOGS + BUCKETS</small></div><div><span>Users ${icon('users')}</span><strong>${online ? users.length.toString().padStart(2, '0') : '—'}</strong><small>${keycloakUsers ? 'KEYCLOAK / PLATFORM USERS' : 'SERVICE ACCOUNTS'}</small></div><div><span>Teams ${icon('layers')}</span><strong>${online ? teams.length.toString().padStart(2, '0') : '—'}</strong><small>OWNERS</small></div><div class="status-stat"><span>Platform status <span class="dot ${online ? '' : 'offline'}"></span></span><strong class="status-text">${online ? 'Connected' : 'Offline'}</strong><small>${esc(health.provider)} available</small></div></section><div id="page-content"></div><footer><span><span class="dot"></span> ICEBERG / CONTROL PLANE</span><span>Iceberg Data Platform <span class="footer-divider">/</span> Local workspace</span></footer></main></div></div>`;
+  const isViewer = viewer.access === 'viewer';
+  const pages = [['teams', 'Teams'], ['users', 'Users'], ['databases', 'Databases'], ['shares', 'Data shares'], ['explorer', 'Catalog'], ['infrastructure', 'Infrastructure']];
+  const tabs = pages.map(([id, label]) => `<button data-page="${id}" class="nav-item ${state.page === id ? 'active' : ''}"${state.page === id ? ' aria-current="page"' : ''}>${label}${id === 'databases' ? `<span class="nav-count">${databases.length}</span>` : ''}</button>`).join('');
+  // A team administrator changes nothing here; on the pages where they might try, a bar says where they can.
+  const readOnlyBar = isViewer && ['teams', 'users', 'databases', 'shares'].includes(state.page) ? `<div class="notice read-only-bar" role="note">${icon('info')}<span>You have read-only access. Manage your team’s databases and data shares in Workspaces.</span>${viewer.userPortalUrl ? `<a href="${esc(viewer.userPortalUrl)}" target="_blank" rel="noopener">Open Workspaces ↗</a>` : ''}</div>` : '';
+  $('#app').innerHTML = `<div class="shell"><header class="header"><a class="brand" href="/"> <img src="/favicon.svg" alt="">iceberg<span>Administration</span></a><nav aria-label="Administration">${tabs}</nav><div class="header-actions">${isViewer ? '<span class="read-only-badge" title="Team administrators can inspect everything here; only platform administrators change it.">Read-only</span>' : ''}<div id="apps"></div><div id="account"></div></div></header><main class="content"><div class="page-heading"><div><h1 tabindex="-1">${titles[state.page]}</h1><p class="lead">${({ databases: 'Iceberg catalogs and dedicated storage buckets, organized by team and environment.', users: 'Accounts and per-team database roles across your workspaces.', teams: 'Teams own databases, memberships and extension service accounts.', shares: 'Tables, views and semantic models that team administrators share with other teams and external parties.', explorer: 'Browse all databases, namespaces, tables, views and semantic models across the platform.', infrastructure: 'Live health, compute and storage across your stack.', guide: 'Portal, AI agent or API. Three ways to configure the platform.' })[state.page]}</p></div>${['databases', 'users', 'teams'].includes(state.page) ? `<button class="button primary" id="create" ${!online || (state.page !== 'teams' && !teams.length) ? 'disabled' : ''}>${icon('plus')}${({ databases: 'Create database', users: 'Create user', teams: 'Create team' })[state.page]}</button>` : ''}</div>${readOnlyBar}${!online ? `<div class="notice error" role="alert">${icon('alert')}<span>The data provider is unavailable. Start the stack and refresh the page.</span></div>` : ''}<div id="status" class="inline-status" role="status" aria-live="polite">${esc(state.status)}</div><div id="page-content"></div><footer><span>Iceberg Data Platform · Administration</span><span>Open standards, with Apache Iceberg at the core</span></footer></main></div>`;
+  document.body.classList.toggle('read-only', viewer.access === 'viewer');
   for (const nav of document.querySelectorAll('[data-page]')) nav.onclick = () => { state.page = nav.dataset.page; state.query = ''; render(); };
-  $('#logout').onclick = async () => { try { const result = await api('/session', 'DELETE'); if (result.logoutUrl) { location.assign(result.logoutUrl); return; } login(); } catch (e) { notifyStatus(e.message); } };
-  $('#logout-mobile').onclick = $('#logout').onclick;
+  placeApps();
+  // Who is signed in, their role and the provider's status, then Getting started, the theme and Sign out.
+  placeAccount([isViewer ? 'Team administrator · read-only' : 'Platform administrator', online ? `${health.provider} online` : 'Stack offline']);
   if ($('#create')) $('#create').onclick = () => state.page === 'databases' ? databaseModal() : state.page === 'teams' ? teamModal() : userModal();
-  $('.stats').hidden = state.page === 'infrastructure';
-  $('.page-heading').classList.toggle('infrastructure-heading', state.page === 'infrastructure');
-  themeControls();
+  document.title = `${titles[state.page]} · Iceberg administration`;
   renderPage();
+  const heading = $('.page-heading h1');
+  if (navigated) heading.focus();
+  else if (focused !== null) ((focused && $(`#app ${focused}`)) || heading).focus({ preventScroll: true });
 }
 function renderPage() {
   const { databases, users, health } = state.data;
@@ -114,12 +158,12 @@ function renderPage() {
   if (state.page === 'guide') { renderGuide(); return; }
   const isDb = state.page === 'databases';
   const teams = state.data.teams;
-  $('#page-content').innerHTML = `<section class="panel"><div class="panel-heading"><div><h2>${isDb ? 'All databases' : 'All users'} <span class="number-badge">${isDb ? databases.length : users.length}</span></h2><p>${isDb ? 'Catalog and storage, organized by team.' : 'Service accounts with access to team databases.'}</p></div><button class="icon-button" id="refresh" aria-label="Refresh">${icon('refresh')}</button></div><div class="filters"><label class="search">${icon('search')}<input id="search" placeholder="${isDb ? 'Search databases…' : 'Search users…'}" value="${esc(state.query)}" aria-label="Search"></label>${isDb ? `<select id="team-filter" aria-label="Filter by team"><option value="">All teams</option>${teams.map(t => `<option value="${esc(t.id)}" ${t.id === state.team ? 'selected' : ''}>${esc(t.name)}</option>`).join('')}</select><select id="env-filter" aria-label="Filter by environment"><option value="">All environments</option>${Object.entries(envNames).map(([v, t]) => `<option value="${v}" ${v === state.environment ? 'selected' : ''}>${t}</option>`).join('')}</select>` : '<span class="filter-note">Credentials are shown only once</span>'}</div><div id="table"></div></section><div class="bottom-callout"><div class="callout-icon">${icon('layers')}</div><div><h3>One database. One bucket.</h3><p>Connect through Iceberg REST, or give your team direct S3 access.</p></div><button id="guide-link">View the first steps ${icon('arrow')}</button></div>`;
-  $('#search').oninput = event => { state.query = event.target.value; saveAdminRoute(true); renderTable(); };
+  $('#page-content').innerHTML = `<section class="panel"><div class="panel-heading"><div><h2>${isDb ? 'All databases' : 'All users'} <span class="count">${isDb ? databases.length : users.length}</span></h2><p>${isDb ? 'Catalog and storage, organized by team.' : 'Service accounts with access to team databases.'}</p></div><button class="icon-button" id="refresh" aria-label="Refresh">${icon('refresh')}</button></div><div class="filters"><label class="search-field">${icon('search')}<input id="search" placeholder="${isDb ? 'Search databases…' : 'Search users…'}" aria-label="Search"></label>${isDb ? `<select id="team-filter" aria-label="Filter by team"><option value="">All teams</option>${teams.map(t => `<option value="${esc(t.id)}" ${t.id === state.team ? 'selected' : ''}>${esc(t.name)}</option>`).join('')}</select><select id="env-filter" aria-label="Filter by environment"><option value="">All environments</option>${Object.entries(envNames).map(([v, t]) => `<option value="${v}" ${v === state.environment ? 'selected' : ''}>${t}</option>`).join('')}</select>` : '<span class="filter-note">Credentials are shown only once.</span>'}</div><div id="table"></div></section><div class="bottom-callout card"><span class="tile-icon">${icon('layers')}</span><div><h3>Explore and share your data</h3><p>Connect through Iceberg REST or S3, or follow the guide for API and AI agent setup.</p></div><button class="button quiet" id="guide-link">Open the guide ${icon('arrow')}</button></div>`;
+  $('#search').value = state.query; $('#search').oninput = event => { state.query = event.target.value; saveAdminRoute(true); renderTable(); };
   if (keycloakUsers) {
     if (!isDb) $('.panel-heading p').textContent = 'Keycloak accounts with access to team databases.';
     if (!isDb) $('.filter-note').textContent = 'Sign-in with Keycloak · permissions managed here';
-    $('.bottom-callout p').textContent = 'Sign in to the user portal and open a notebook with your own permissions.';
+    $('.bottom-callout p').textContent = 'Sign in to Workspaces to browse catalogs, run marimo notebooks and manage team data shares.';
   }
   if (isDb) { $('#team-filter').onchange = e => { state.team = e.target.value; saveAdminRoute(true); renderTable(); }; $('#env-filter').onchange = e => { state.environment = e.target.value; saveAdminRoute(true); renderTable(); }; }
   $('#refresh').onclick = load;
@@ -134,14 +178,15 @@ function bindMembershipRows() { for (const box of document.querySelectorAll('#mo
 const userRoles = user => Object.fromEntries(user.memberships.map(m => [m.team, m.role]));
 function renderTeams() {
   const { teams, databases, users } = state.data;
-  $('#page-content').innerHTML = `<section class="panel"><div class="panel-heading"><div><h2>All teams <span class="number-badge">${teams.length}</span></h2><p>A central place for ownership and membership.</p></div><button class="icon-button" id="refresh" aria-label="Refresh">${icon('refresh')}</button></div><div class="filters"><label class="search">${icon('search')}<input id="search" aria-label="Search" placeholder="Search teams…" value="${esc(state.query)}"></label></div><div id="team-table"></div></section>`;
+  const ro = viewer.access === 'viewer';
+  $('#page-content').innerHTML = `<section class="panel"><div class="panel-heading"><div><h2>All teams <span class="count">${teams.length}</span></h2><p>A central place for ownership and membership.</p></div><button class="icon-button" id="refresh" aria-label="Refresh">${icon('refresh')}</button></div><div class="filters"><label class="search-field">${icon('search')}<input id="search" aria-label="Search" placeholder="Search teams…"></label></div><div id="team-table"></div></section>`;
   function table() {
     const items = teams.filter(t => `${t.name} ${t.description}`.toLowerCase().includes(state.query.toLowerCase()));
-    $('#team-table').innerHTML = items.length ? `<div class="table-scroll"><table><thead><tr><th>Team</th><th>Databases</th><th>Members</th><th>Actions</th></tr></thead><tbody>${items.map(t => `<tr><td><strong>${esc(t.name)}</strong><p class="subtle">${esc(t.description)}</p></td><td>${databases.filter(d => d.team === t.id).length}</td><td>${users.filter(u => u.teams.includes(t.id)).length}</td><td><div class="row-actions"><button class="text-button" data-edit-team="${t.id}">Edit</button><button class="text-button danger" data-delete-team="${t.id}">Delete</button></div></td></tr>`).join('')}</tbody></table></div>` : `<div class="empty"><span class="empty-icon">${icon('layers')}</span><h3>${teams.length ? 'No results found' : '[ NO TEAMS ]'}</h3><p>${teams.length ? 'Adjust your search.' : 'Create a team first. Then add databases and users.'}</p></div>`;
+    $('#team-table').innerHTML = items.length ? `<div class="table-scroll"><table><thead><tr><th>Team</th><th>Databases</th><th>Members</th>${ro ? '' : '<th>Actions</th>'}</tr></thead><tbody>${items.map(t => `<tr><td><strong>${esc(t.name)}</strong><p class="subtle">${esc(t.description)}</p></td><td>${databases.filter(d => d.team === t.id).length}</td><td>${users.filter(u => u.teams.includes(t.id)).length}</td>${ro ? '' : `<td><div class="row-actions"><button class="text-button" data-edit-team="${t.id}">Edit</button><button class="text-button danger" data-delete-team="${t.id}">Delete</button></div></td>`}</tr>`).join('')}</tbody></table></div>` : `<div class="empty"><span class="empty-icon">${icon('layers')}</span><h3>${teams.length ? 'No teams match your search' : 'No teams yet'}</h3><p>${teams.length ? 'Try another name or clear the search.' : 'Create a team first, then add its databases and users.'}</p></div>`;
     for (const b of document.querySelectorAll('[data-edit-team]')) b.onclick = () => teamModal(b.dataset.editTeam);
     for (const b of document.querySelectorAll('[data-delete-team]')) b.onclick = () => confirmAction('Delete team', `Team ${esc(teamName(b.dataset.deleteTeam))} will be deleted. Move or delete its databases first. Users must remain members of at least one other team.`, `/teams/${b.dataset.deleteTeam}`, 'Team deleted.');
   }
-  $('#search').oninput = e => { state.query = e.target.value; saveAdminRoute(true); table(); };
+  $('#search').value = state.query; $('#search').oninput = e => { state.query = e.target.value; saveAdminRoute(true); table(); };
   $('#refresh').onclick = load;
   table();
   renderAutomation();
@@ -150,12 +195,13 @@ function renderTeams() {
 function renderAutomation() {
   const { automationPrincipals: items = [], extensions = [] } = state.data;
   if (!items.length && !extensions.length) return;
+  const ro = viewer.access === 'viewer';
   const origin = id => extensions.find(e => e.id === id)?.origin;
-  $('#page-content').insertAdjacentHTML('beforeend', `<section class="panel"><div class="panel-heading"><div><h2>Extension service accounts <span class="number-badge">${items.length}</span></h2><p>Extensions such as Conversational BI act for a team in one environment, with the team's write access there. Team administrators enable them in the extension; you can revoke them here.</p></div></div>${items.length ? `<div class="table-scroll"><table><thead><tr><th>Extension</th><th>Team</th><th>Environment</th><th>Enabled</th><th>Actions</th></tr></thead><tbody>${items.map(i => `<tr><td><strong>${esc(i.extension)}</strong><p class="subtle">${origin(i.extension) ? esc(origin(i.extension)) : 'Not registered'}</p></td><td>${esc(teamName(i.team) || i.team)}</td><td><span class="tag">${esc(i.environment)}</span></td><td>${date(i.createdAt)}<p class="subtle">${esc(i.createdBy || '—')}</p></td><td><div class="row-actions"><button class="text-button danger" data-revoke-automation="${esc(i.id)}">Revoke</button></div></td></tr>`).join('')}</tbody></table></div>` : `<div class="empty"><span class="empty-icon">${icon('key')}</span><h3>[ NO SERVICE ACCOUNTS ]</h3><p>Registered extensions: ${extensions.map(e => esc(e.id)).join(', ')}. Team administrators enable them per environment.</p></div>`}</section>`);
+  $('#page-content').insertAdjacentHTML('beforeend', `<section class="panel"><div class="panel-heading"><div><h2>Extension service accounts <span class="count">${items.length}</span></h2><p>Extensions such as Conversational BI act for a team in one environment, with the team's write access there. Team administrators enable them in the extension; platform administrators can revoke them here.</p></div></div>${items.length ? `<div class="table-scroll"><table><thead><tr><th>Extension</th><th>Team</th><th>Environment</th><th>Enabled</th>${ro ? '' : '<th>Actions</th>'}</tr></thead><tbody>${items.map(i => `<tr><td><strong>${esc(i.extension)}</strong><p class="subtle">${origin(i.extension) ? esc(origin(i.extension)) : 'Not registered'}</p></td><td>${esc(teamName(i.team) || i.team)}</td><td><span class="chip">${esc(envNames[i.environment] || i.environment)}</span></td><td>${date(i.createdAt)}<p class="subtle">${esc(i.createdBy || '—')}</p></td>${ro ? '' : `<td><div class="row-actions"><button class="text-button danger" data-revoke-automation="${esc(i.id)}">Revoke</button></div></td>`}</tr>`).join('')}</tbody></table></div>` : `<div class="empty"><span class="empty-icon">${icon('key')}</span><h3>No extension service accounts yet</h3><p>Registered extensions: ${extensions.map(e => esc(e.id)).join(', ')}. Team administrators enable them per environment.</p></div>`}</section>`);
   for (const b of document.querySelectorAll('[data-revoke-automation]')) { const item = items.find(i => i.id === b.dataset.revokeAutomation); b.onclick = () => confirmAction('Revoke service account', `${esc(item.extension)} can no longer act for ${esc(teamName(item.team) || item.team)} in ${esc(item.environment)}. It gets no new tokens; tokens already issued expire on their own (after one hour, unless POLARIS_TOKEN_LIFETIME is set).`, `/automation-principals/${item.id}`, 'Service account revoked.', 'Revoke'); }
 }
 async function renderExplorer() {
-  $('#page-content').innerHTML = `<section class="panel explorer"><div class="panel-heading"><div><h2>All databases <span id="explorer-count" class="number-badge">…</span></h2><p>Expand a database or namespace to view its contents.</p></div><button class="icon-button" id="explorer-refresh" aria-label="Refresh catalog">${icon('refresh')}</button></div><div class="filters"><label class="search">${icon('search')}<input id="explorer-search" aria-label="Search databases" placeholder="Search databases…"></label><span class="tag">Portal administrator · read only</span></div><div id="explorer-tree" aria-live="polite" aria-busy="true"><p class="explorer-note">Loading databases…</p></div></section>`;
+  $('#page-content').innerHTML = `<section class="panel explorer"><div class="panel-heading"><div><h2>All databases <span id="explorer-count" class="count">…</span></h2><p>Expand a database or namespace to view its contents.</p></div><button class="icon-button" id="explorer-refresh" aria-label="Refresh catalog">${icon('refresh')}</button></div><div class="filters"><label class="search-field">${icon('search')}<input id="explorer-search" aria-label="Search databases" placeholder="Search databases…"></label><span class="filter-note">Browsing here changes nothing</span></div><div id="explorer-tree" aria-live="polite" aria-busy="true"><p class="explorer-note loading">Loading databases…</p></div></section>`;
   const tree = $('#explorer-tree'), search = $('#explorer-search'), count = $('#explorer-count');
   $('#explorer-refresh').onclick = renderExplorer;
   function branch(database, namespace, label, subtitle) {
@@ -171,7 +217,7 @@ async function renderExplorer() {
       if (loaded || loading) return;
       loading = true;
       content.setAttribute('aria-busy', 'true');
-      content.innerHTML = '<p class="explorer-note" role="status">Loading contents…</p>';
+      content.innerHTML = '<p class="explorer-note loading" role="status">Loading contents…</p>';
       try {
         const query = new URLSearchParams({ database });
         for (const part of namespace) query.append('namespace', part);
@@ -250,10 +296,11 @@ function renderTable() {
   const items = (isDb ? databases : users).filter(item => `${item.name} ${isDb ? teamName(item.team) : item.memberships.map(m => `${teamName(m.team)} ${roleNames[m.role] || m.role}`).join(' ')}`.toLowerCase().includes(state.query.toLowerCase()) && (!isDb || ((!state.team || item.team === state.team) && (!state.environment || item.environment === state.environment))));
   if (!items.length) {
     const empty = !(isDb ? databases : users).length;
-    $('#table').innerHTML = `<div class="empty"><span class="empty-icon">${icon(isDb ? 'database' : 'users')}</span><h3>${empty ? isDb ? '[ NO DATABASES ]' : '[ NO USERS ]' : 'No results found'}</h3><p>${!teams.length ? 'Create a team on the Teams page first.' : empty ? isDb ? 'Create a database; its dedicated bucket is provisioned immediately.' : 'Create a user and select one or more teams.' : 'Adjust your search or filters.'}</p>${empty && teams.length && state.data.health.status === 'online' ? `<button class="button" id="empty-create">${icon('plus')}${isDb ? 'Create your first database' : 'Create user'}</button>` : ''}</div>`;
+    $('#table').innerHTML = `<div class="empty"><span class="empty-icon">${icon(isDb ? 'database' : 'users')}</span><h3>${empty ? isDb ? 'No databases yet' : 'No users yet' : isDb ? 'No databases match' : 'No users match'}</h3><p>${!teams.length ? 'Create a team on the Teams page first.' : empty ? isDb ? 'Create a database; its dedicated bucket is provisioned immediately.' : 'Create a user and select one or more teams.' : 'Try another search or clear the filters.'}</p>${empty && teams.length && state.data.health.status === 'online' ? `<button class="button" id="empty-create">${icon('plus')}${isDb ? 'Create your first database' : 'Create user'}</button>` : ''}</div>`;
     if ($('#empty-create')) $('#empty-create').onclick = () => isDb ? databaseModal() : userModal(); return;
   }
-  $('#table').innerHTML = `<div class="table-scroll"><table><thead><tr>${(isDb ? ['Database', 'Team', 'Environment', 'Users', 'Status', 'Actions'] : ['User', 'Team access', 'Created', 'Actions']).map(t => `<th>${t}</th>`).join('')}</tr></thead><tbody>${items.map(item => isDb ? `<tr><td><button class="database-name" data-connect="${esc(item.id)}" ${item.status === 'deleting' ? 'disabled' : ''}><span class="db-icon">${icon('database')}</span><span><strong>${esc(item.name)}</strong><small>${esc(item.bucket)}</small></span></button></td><td><span class="team-avatar">${esc(teamName(item.team).slice(0, 2).toUpperCase())}</span>${esc(teamName(item.team))}</td><td><span class="tag env-${esc(item.environment)}">${esc(envNames[item.environment] || item.environment)}</span></td><td>${item.status === 'deleting' ? '—' : users.filter(u => u.teams.includes(item.team)).length}</td><td><span class="ready"><span class="dot"></span>${item.status === 'deleting' ? 'Resume deletion' : 'Available'}</span></td><td><div class="row-actions"><button class="icon-button" data-connect="${esc(item.id)}" aria-label="Connect to ${esc(item.name)}" ${item.status === 'deleting' ? 'disabled' : ''}>${icon('arrow')}</button><button class="text-button" data-rename-db="${esc(item.id)}" ${item.status === 'deleting' ? 'disabled' : ''}>Rename</button><button class="text-button" data-move="${esc(item.id)}" ${item.status === 'deleting' ? 'disabled' : ''}>Move</button><button class="text-button danger" data-delete-db="${esc(item.id)}">Delete</button></div></td></tr>` : `<tr><td><div class="database-name"><span class="db-icon">${icon('key')}</span><span><strong>${esc(item.name)}</strong><small>${esc(identityLabel(item))}</small></span></div></td><td><div class="team-tags">${item.memberships.map(m => `<span class="tag">${esc(teamName(m.team))} · ${esc(roleNames[m.role] || m.role)}</span>`).join('')}</div></td><td>${date(item.createdAt)}</td><td><div class="row-actions">${identityActions(item)}<button class="text-button" data-memberships="${esc(item.id)}" ${['pending', 'revoking'].includes(item.identity?.status) ? 'disabled' : ''}>Edit access</button><button class="text-button danger" data-delete="${esc(item.id)}">Revoke</button></div></td></tr>`).join('')}</tbody></table></div><div class="table-footer">${items.length} ${isDb ? 'databases' : 'users'}<span>Managed in your local workspace</span></div>`;
+  const ro = viewer.access === 'viewer';
+  $('#table').innerHTML = `<div class="table-scroll"><table><thead><tr>${(isDb ? ['Database', 'Team', 'Environment', 'Users', 'Status', 'Actions'] : ['User', 'Team access', 'Created', ...(ro ? [] : ['Actions'])]).map(t => `<th>${t}</th>`).join('')}</tr></thead><tbody>${items.map(item => isDb ? `<tr><td><button class="database-name" data-connect="${esc(item.id)}" ${item.status === 'deleting' ? 'disabled' : ''}><span class="db-icon">${icon('database')}</span><span><strong>${esc(item.name)}</strong><small>${esc(item.bucket)}</small></span></button></td><td>${esc(teamName(item.team))}</td><td><span class="chip env-${esc(item.environment)}">${esc(envNames[item.environment] || item.environment)}</span></td><td>${item.status === 'deleting' ? '—' : users.filter(u => u.teams.includes(item.team)).length}</td><td><span class="ready"><span class="status-dot ${item.status === 'deleting' ? 'warning' : 'success'}"></span>${item.status === 'deleting' ? 'Deletion incomplete' : 'Available'}</span></td><td><div class="row-actions"><button class="icon-button" data-connect="${esc(item.id)}" aria-label="Connect to ${esc(item.name)}" ${item.status === 'deleting' ? 'disabled' : ''}>${icon('arrow')}</button><button class="text-button" data-rename-db="${esc(item.id)}" ${item.status === 'deleting' ? 'disabled' : ''}>Rename</button><button class="text-button" data-move="${esc(item.id)}" ${item.status === 'deleting' ? 'disabled' : ''}>Move</button><button class="text-button danger" data-delete-db="${esc(item.id)}">Delete</button></div></td></tr>` : `<tr><td><div class="database-name"><span class="db-icon">${icon('key')}</span><span><strong>${esc(item.name)}</strong><small>${esc(identityLabel(item))}</small></span></div></td><td><div class="team-tags">${item.memberships.map(m => `<span class="chip">${esc(teamName(m.team))} · ${esc(roleNames[m.role] || m.role)}</span>`).join('')}</div></td><td>${date(item.createdAt)}</td>${ro ? '' : `<td><div class="row-actions">${identityActions(item)}<button class="text-button" data-memberships="${esc(item.id)}" ${['pending', 'revoking'].includes(item.identity?.status) ? 'disabled' : ''}>Edit access</button><button class="text-button danger" data-delete="${esc(item.id)}">Revoke</button></div></td>`}</tr>`).join('')}</tbody></table></div><div class="table-footer"><span>${isDb ? 'Databases' : 'Users'} <span class="count">${items.length}</span></span><span>${esc(state.data.health.provider)} catalog</span></div>`;
   bindIdentityActions();
   for (const b of document.querySelectorAll('[data-connect]')) b.onclick = () => connectionModal(b.dataset.connect);
   for (const b of document.querySelectorAll('[data-delete]')) b.onclick = () => deleteModal(b.dataset.delete);
@@ -263,12 +310,18 @@ function renderTable() {
   for (const b of document.querySelectorAll('[data-delete-db]')) b.onclick = () => confirmAction('Delete database', `Database ${esc(b.dataset.deleteDb)}, all tables, views, namespaces, files and its dedicated bucket will be permanently deleted. Users and their team memberships will remain.`, `/databases/${encodeURIComponent(b.dataset.deleteDb)}`, 'Database and bucket deleted.');
 }
 const modal = $('#modal');
-function closeModal() { modal.close(); modal.innerHTML = ''; }
+// The dialog returns focus to the control that opened it; when a redraw has replaced that control, to its equivalent.
+let modalOpener = null;
+function closeModal() {
+  modal.close(); modal.replaceChildren();
+  if (modalOpener && !$('#app').contains(document.activeElement)) $(`#app ${modalOpener}`)?.focus();
+  modalOpener = null;
+}
 modal.addEventListener('cancel', event => { event.preventDefault(); if (!$('#close-modal')?.disabled) closeModal(); });
 function openModal(title, subtitle, content) {
-  modal.innerHTML = `<div class="modal-header"><div><span class="eyebrow">ICEBERG WORKSPACE</span><h2 id="modal-title">${title}</h2></div><button class="icon-button" id="close-modal" aria-label="Close">${icon('close')}</button></div><p class="modal-subtitle">${subtitle}</p><p class="modal-status inline-status" role="status" aria-live="polite"></p>${content}`;
+  modal.innerHTML = `<div class="modal-header"><h2 id="modal-title">${title}</h2><button class="icon-button" id="close-modal" aria-label="Close">${icon('close')}</button></div><p class="modal-subtitle">${subtitle}</p><p class="modal-status inline-status" role="status" aria-live="polite"></p>${content}`;
   $('#close-modal').onclick = closeModal;
-  if (!modal.open) modal.showModal();
+  if (!modal.open) { modalOpener = focusKey(document.activeElement); modal.showModal(); }
 }
 function formSubmit(handler) {
   $('#modal-form').onsubmit = async event => {
@@ -277,18 +330,19 @@ function formSubmit(handler) {
     $('#close-modal').disabled = true;
     try { const data = new FormData(form), input = Object.fromEntries(data); if (form.querySelector('.team-choices')) { input.memberships = data.getAll('teams').map(team => ({ team, role: data.get(`role:${team}`) })); for (const key of Object.keys(input)) if (key === 'teams' || key.startsWith('role:')) delete input[key]; if (input.memberships.length > 100) throw new Error('Select no more than 100 teams.'); } await handler(input); }
     catch (error) { const el = form.querySelector('.form-error'); if (el) el.textContent = error.message; }
-    finally { button.disabled = false; button.textContent = original; if ($('#close-modal')) $('#close-modal').disabled = false; }
+    // The disabled button lost focus; give it back when the form is still there, so an error is not a dead end.
+    finally { button.disabled = false; button.textContent = original; if ($('#close-modal')) $('#close-modal').disabled = false; if (button.isConnected && document.activeElement === document.body) button.focus(); }
   };
 }
-const nameInput = (label, placeholder) => `<label>${label}<input name="name" required minlength="3" maxlength="48" pattern="[a-z][a-z0-9_\\-]{2,47}" aria-describedby="name-help" title="Use 3–48 lowercase letters, digits, hyphens or underscores, starting with a letter." placeholder="${placeholder}" autocomplete="off"><small id="name-help">Use 3–48 lowercase letters, digits, hyphens or underscores, starting with a letter.</small></label>`;
+const nameInput = (label, placeholder) => `<label class="field">${label}<input name="name" required minlength="3" maxlength="48" pattern="[a-z][a-z0-9_\\-]{2,47}" aria-describedby="name-help" title="Use 3–48 lowercase letters, digits, hyphens or underscores, starting with a letter." placeholder="${placeholder}" autocomplete="off"><small id="name-help">Use 3–48 lowercase letters, digits, hyphens or underscores, starting with a letter.</small></label>`;
 function teamModal(id) {
   const team = state.data.teams.find(t => t.id === id);
-  openModal(team ? 'Edit team' : 'A new team', 'Manage teams centrally in your workspace.', `<form id="modal-form">${nameInput('Team name', 'e.g. data-platform')}<label>Description<textarea name="description" maxlength="280">${esc(team?.description)}</textarea></label><p class="form-error" role="alert"></p><div class="modal-actions"><button class="button primary" type="submit">${team ? 'Save' : 'Create team'}</button></div></form>`);
+  openModal(team ? 'Edit team' : 'A new team', 'Manage teams centrally in your workspace.', `<form id="modal-form">${nameInput('Team name', 'e.g. data-platform')}<label class="field">Description<textarea name="description" maxlength="280">${esc(team?.description)}</textarea></label><p class="form-error" role="alert"></p><div class="modal-actions"><button class="button primary" type="submit">${team ? 'Save' : 'Create team'}</button></div></form>`);
   if (team) $('#modal-form [name=name]').value = team.name;
   formSubmit(async input => { await api(id ? `/teams/${id}` : '/teams', id ? 'PATCH' : 'POST', input); await saved('Team saved.'); });
 }
 function databaseModal() {
-  openModal('A new database', 'A dedicated place for your team data.', `<form id="modal-form">${nameInput('Database name', 'e.g. analytics')}<div class="form-row"><label>Team<select name="team" required>${teamOptions()}</select></label><label>Environment<select name="environment">${Object.entries(envNames).map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}</select></label></div><label>Description <span class="optional">optional</span><textarea name="description" maxlength="280" placeholder="What will your team use this database for?"></textarea></label><div class="info-box">${icon('layers')}<span>Your database gets its own bucket. Existing team members automatically receive access with their role in this team.</span></div><p class="form-error" role="alert"></p><div class="modal-actions"><button class="button primary" type="submit">${icon('plus')}Create database</button></div></form>`);
+  openModal('A new database', 'A dedicated place for your team data.', `<form id="modal-form">${nameInput('Database name', 'e.g. analytics')}<div class="form-row"><label class="field">Team<select name="team" required>${teamOptions()}</select></label><label class="field">Environment<select name="environment">${Object.entries(envNames).map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}</select></label></div><label class="field">Description <span class="optional">optional</span><textarea name="description" maxlength="280" placeholder="What will your team use this database for?"></textarea></label><div class="notice">${icon('layers')}<span>Your database gets its own bucket. Existing team members automatically receive access with their role in this team.</span></div><p class="form-error" role="alert"></p><div class="modal-actions"><button class="button primary" type="submit">${icon('plus')}Create database</button></div></form>`);
   formSubmit(async input => { await api('/databases', 'POST', input); await saved('Your database has been created.'); });
 }
 function renameDatabaseModal(id) {
@@ -299,7 +353,7 @@ function renameDatabaseModal(id) {
 }
 function moveModal(id) {
   const db = state.data.databases.find(d => d.id === id);
-  openModal('Move database', `${esc(db.name)} · ${envNames[db.environment]} will be owned by another team.`, `<form id="modal-form"><label>Team<select name="team" required>${teamOptions(db.team)}</select></label><div class="info-box">${icon('users')}<span>Members of the new team receive access with the role they hold in that team. Members of the previous team lose access unless they also belong to the new team. The bucket and connection details stay the same.</span></div><p class="form-error" role="alert"></p><div class="modal-actions"><button class="button primary" type="submit">Move</button></div></form>`);
+  openModal('Move database', `${esc(db.name)} · ${envNames[db.environment]} will be owned by another team.`, `<form id="modal-form"><label class="field">Team<select name="team" required>${teamOptions(db.team)}</select></label><div class="notice">${icon('users')}<span>Members of the new team receive access with the role they hold in that team. Members of the previous team lose access unless they also belong to the new team. The bucket and connection details stay the same.</span></div><p class="form-error" role="alert"></p><div class="modal-actions"><button class="button primary" type="submit">Move</button></div></form>`);
   formSubmit(async input => { await api(`/databases/${encodeURIComponent(id)}`, 'PATCH', input); state.team = ''; await saved('Database moved and permissions updated.'); });
 }
 function accessModal(id) {
@@ -321,12 +375,12 @@ function accessModal(id) {
 function userModal(database) {
   if (keycloakUsers) { identityModal(null, database); return; }
   const selected = state.data.databases.find(d => d.id === database)?.team;
-  openModal('A new user', 'Create a service account and assign it to one or more teams.', `<form id="modal-form">${nameInput('Username', 'e.g. pipeline_reader')}${membershipRows(selected ? { [selected]: 'reader' } : {})}<div class="info-box">${icon('key')}<span>Each role applies to all current and future databases of that team. Secrets are shown only once.</span></div><p class="form-error" role="alert"></p><div class="modal-actions"><button class="button primary" type="submit">Create user ${icon('arrow')}</button></div></form>`);
+  openModal('A new user', 'Create a service account and assign it to one or more teams.', `<form id="modal-form">${nameInput('Username', 'e.g. pipeline_reader')}${membershipRows(selected ? { [selected]: 'reader' } : {})}<div class="notice">${icon('key')}<span>Each role applies to all current and future databases of that team. Secrets are shown only once.</span></div><p class="form-error" role="alert"></p><div class="modal-actions"><button class="button primary" type="submit">Create user ${icon('arrow')}</button></div></form>`);
   bindMembershipRows();
   formSubmit(async input => {
     if (!input.memberships.length) throw new Error('Select at least one team.');
     const result = await api('/users', 'POST', input);
-    openModal('Your user is ready', 'Save these credentials now. You cannot view the secret again later.', `<div class="credential"><span>Client-ID</span><code>${esc(result.credentials.clientId)}</code></div><div class="credential"><span>Client-secret</span><code>${esc(result.credentials.clientSecret)}</code></div>${result.bucketCredentials ? `<div class="code-label">S3 · buckets of teams with bucket administration</div><div class="credential"><span>S3 access key</span><code>${esc(result.bucketCredentials.accessKeyId)}</code></div><div class="credential"><span>S3 secret key</span><code>${esc(result.bucketCredentials.secretAccessKey)}</code></div><p class="subtle">Use these S3 credentials at ${esc(result.bucketCredentials.endpoint)} or in the RustFS console.</p>` : ''}<div class="info-box">${icon('check')}<span>${esc(input.name)} belongs to ${input.memberships.map(m => `${esc(teamName(m.team))} (${esc(roleNames[m.role])})`).join(', ')}.</span></div><div class="modal-actions"><button class="button" id="copy-credentials">Copy credentials</button><button class="button primary" id="saved">Saved securely</button></div>`);
+    openModal('Your user is ready', 'Save these credentials now. You cannot view the secret again later.', `<div class="credential"><span>Client-ID</span><code>${esc(result.credentials.clientId)}</code></div><div class="credential"><span>Client-secret</span><code>${esc(result.credentials.clientSecret)}</code></div>${result.bucketCredentials ? `<div class="code-label">S3 · buckets of teams with bucket administration</div><div class="credential"><span>S3 access key</span><code>${esc(result.bucketCredentials.accessKeyId)}</code></div><div class="credential"><span>S3 secret key</span><code>${esc(result.bucketCredentials.secretAccessKey)}</code></div><p class="subtle">Use these S3 credentials at ${esc(result.bucketCredentials.endpoint)} or in the RustFS console.</p>` : ''}<div class="notice">${icon('check')}<span>${esc(input.name)} belongs to ${input.memberships.map(m => `${esc(teamName(m.team))} (${esc(roleNames[m.role])})`).join(', ')}.</span></div><div class="modal-actions"><button class="button" id="copy-credentials">Copy credentials</button><button class="button primary" id="saved">Saved securely</button></div>`);
     $('#copy-credentials').onclick = () => copy(JSON.stringify(result.bucketCredentials ? { database: result.credentials, s3: result.bucketCredentials } : result.credentials, null, 2));
     $('#saved').onclick = closeModal;
     await load();
@@ -336,19 +390,20 @@ function userModal(database) {
 const utcDate = timestamp => new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }).format(new Date(timestamp));
 function renderShares() {
   const { shares = [], databases } = state.data;
+  const ro = viewer.access === 'viewer';
   const database = id => databases.find(d => d.id === id), owner = s => teamName(database(s.database)?.team) || '—';
-  $('#page-content').innerHTML = `<section class="panel"><div class="panel-heading"><div><h2>All data shares <span class="number-badge">${shares.length}</span></h2><p>Team administrators create and edit shares in the user portal. You can revoke them here.</p></div><button class="icon-button" id="refresh" aria-label="Refresh">${icon('refresh')}</button></div><div class="filters"><label class="search">${icon('search')}<input id="search" aria-label="Search" placeholder="Search shares…" value="${esc(state.query)}"></label><span class="tag">Portal administrator · revoke only</span></div><div id="share-table"></div></section>`;
+  $('#page-content').innerHTML = `<section class="panel"><div class="panel-heading"><div><h2>All data shares <span class="count">${shares.length}</span></h2><p>${ro ? 'Team administrators create and edit shares in Workspaces. Platform administrators can revoke them here.' : 'Team administrators create and edit shares in Workspaces. You can revoke them here.'}</p></div><button class="icon-button" id="refresh" aria-label="Refresh">${icon('refresh')}</button></div><div class="filters"><label class="search-field">${icon('search')}<input id="search" aria-label="Search" placeholder="Search shares…"></label>${ro ? '' : '<span class="filter-note">You can revoke shares here</span>'}</div><div id="share-table"></div></section>`;
   function table() {
     const items = shares.filter(s => `${s.name} ${s.recipient} ${s.recipientTeamName || ''} ${s.recipientTeam || ''} ${database(s.database)?.name || ''} ${owner(s)}`.toLowerCase().includes(state.query.toLowerCase()));
-    $('#share-table').innerHTML = items.length ? `<div class="table-scroll"><table><thead><tr><th>Share</th><th>Database</th><th>Team</th><th>Shared objects</th><th>Expires</th><th>Created</th><th>Actions</th></tr></thead><tbody>${items.map(s => `<tr><td><strong>${esc(s.name)}</strong><p class="subtle">${esc([s.recipientTeam ? `Team: ${s.recipientTeamName || s.recipientTeam}` : '', s.external !== false ? `External: ${s.recipient || '—'}` : '', s.listed ? 'Listed' : ''].filter(Boolean).join(' · '))}</p></td><td>${esc(database(s.database)?.name || s.database)}</td><td>${esc(owner(s))}</td><td><div class="team-tags">${s.objects.map(o => `<span class="tag">${esc([...o.namespace, o.name].join('.'))}</span>`).join('')}</div></td><td>${s.expiresAt ? `${utcDate(s.expiresAt)}<p class="subtle">end of day UTC</p>` : 'Never'}</td><td>${date(s.createdAt)}<p class="subtle">${esc(s.createdBy || '—')}</p></td><td><div class="row-actions"><button class="text-button danger" data-revoke-share="${esc(s.id)}">${s.status === 'revoking' ? 'Resume revocation' : 'Revoke'}</button></div></td></tr>`).join('')}</tbody></table></div>` : `<div class="empty"><span class="empty-icon">${icon('key')}</span><h3>${shares.length ? 'No results found' : '[ NO DATA SHARES ]'}</h3><p>${shares.length ? 'Adjust your search.' : 'Nothing is shared with other teams or external parties.'}</p></div>`;
+    $('#share-table').innerHTML = items.length ? `<div class="table-scroll"><table><thead><tr><th>Share</th><th>Database</th><th>Team</th><th>Shared objects</th><th>Expires</th><th>Created</th>${ro ? '' : '<th>Actions</th>'}</tr></thead><tbody>${items.map(s => `<tr><td><strong>${esc(s.name)}</strong><p class="subtle">${esc([s.recipientTeam ? `Team: ${s.recipientTeamName || s.recipientTeam}` : '', s.external !== false ? `External: ${s.recipient || '—'}` : '', s.listed ? 'Listed' : ''].filter(Boolean).join(' · '))}</p></td><td>${esc(database(s.database)?.name || s.database)}</td><td>${esc(owner(s))}</td><td><div class="team-tags">${s.objects.map(o => `<span class="tag">${esc([...o.namespace, o.name].join('.'))}</span>`).join('')}</div></td><td>${s.expiresAt ? `${utcDate(s.expiresAt)}<p class="subtle">end of day UTC</p>` : 'Never'}</td><td>${date(s.createdAt)}<p class="subtle">${esc(s.createdBy || '—')}</p></td>${ro ? '' : `<td><div class="row-actions"><button class="text-button danger" data-revoke-share="${esc(s.id)}">${s.status === 'revoking' ? 'Resume revocation' : 'Revoke'}</button></div></td>`}</tr>`).join('')}</tbody></table></div>` : `<div class="empty"><span class="empty-icon">${icon('key')}</span><h3>${shares.length ? 'No data shares match your search' : 'No data shares yet'}</h3><p>${shares.length ? 'Try another name or clear the search.' : 'Nothing is shared with other teams or external parties. Team administrators create data shares in Workspaces.'}</p></div>`;
     for (const b of document.querySelectorAll('[data-revoke-share]')) { const share = shares.find(s => s.id === b.dataset.revokeShare); b.onclick = () => confirmAction('Revoke data share', `Access through ${esc(share.name)}${share.recipient ? ` (${esc(share.recipient)})` : ''} stops working immediately. Storage credentials that were already issued expire on their own shortly after.`, `/shares/${share.id}`, 'Data share revoked.', 'Revoke'); }
   }
-  $('#search').oninput = e => { state.query = e.target.value; saveAdminRoute(true); table(); };
+  $('#search').value = state.query; $('#search').oninput = e => { state.query = e.target.value; saveAdminRoute(true); table(); };
   $('#refresh').onclick = load;
   table();
 }
 async function confirmAction(title, description, path, status, label = 'Delete') {
-  openModal(title, description, `<form id="modal-form"><p class="form-error" role="alert"></p><div class="modal-actions"><button class="button" type="button" id="cancel-delete">Cancel</button><button class="button destructive" type="submit">${label}</button></div></form>`);
+  openModal(title, description, `<form id="modal-form"><p class="form-error" role="alert"></p><div class="modal-actions"><button class="button ghost" type="button" id="cancel-delete">Cancel</button><button class="button danger primary" type="submit">${label}</button></div></form>`);
   $('#cancel-delete').onclick = closeModal;
   formSubmit(async () => { $('#cancel-delete').disabled = true; try { await api(path, 'DELETE'); await saved(status); } finally { if ($('#cancel-delete')) $('#cancel-delete').disabled = false; } });
 }
@@ -358,7 +413,7 @@ async function connectionModal(id) {
     const connection = await api(`/databases/${encodeURIComponent(id)}/connection`);
     const config = JSON.stringify({ uri: connection.uri, warehouse: connection.warehouse, 'oauth2-server-uri': connection.oauth2ServerUri, scope: connection.scope, credential: connection.credential, 'header.X-Iceberg-Access-Delegation': 'vended-credentials' }, null, 2);
     const db = state.data.databases.find(d => d.id === id);
-    openModal(`${esc(db.name)} · ${envNames[db.environment]}`, `Team ${esc(teamName(db.team))} · Connect your application using an Iceberg REST client.`, `<div class="credential"><span>${connection.bucket ? 'Dedicated bucket' : 'Existing storage location'}</span><code>${esc(connection.bucket || connection.storageLocation)}</code></div><div class="code-label">ICEBERG REST CONFIGURATION</div><pre>${esc(config)}</pre><p class="subtle">Replace the placeholders with database user credentials. These addresses are accessible from this computer.</p><div class="modal-actions"><button class="button" id="add-user">${icon('plus')}Add user</button><button class="button primary" id="copy-config">Copy configuration</button></div>`);
+    openModal(`${esc(db.name)} · ${envNames[db.environment]}`, `Team ${esc(teamName(db.team))} · Connect your application using an Iceberg REST client.`, `<div class="credential"><span>${connection.bucket ? 'Dedicated bucket' : 'Existing storage location'}</span><code>${esc(connection.bucket || connection.storageLocation)}</code></div><div class="code-label">Iceberg REST configuration</div><pre>${esc(config)}</pre><p class="subtle">Replace the placeholders with database user credentials. These addresses are accessible from this computer.</p><div class="modal-actions"><button class="button" id="add-user">${icon('plus')}Add user</button><button class="button primary" id="copy-config">Copy configuration</button></div>`);
     $('#copy-config').onclick = () => copy(config); $('#add-user').onclick = () => userModal(id);
   } catch (e) { notifyStatus(e.message); }
 }
@@ -366,7 +421,13 @@ function deleteModal(id) {
   const user = state.data.users.find(u => u.id === id);
   confirmAction('Revoke access', `User ${esc(user.name)} and their database permissions will be removed.${keycloakUsers ? ' Their Keycloak account is preserved. Notebook shutdown is checked every 30 seconds. Previously issued storage credentials expire separately.' : ' Associated S3 access will also be removed.'}`, `/users/${encodeURIComponent(id)}`, 'Access revoked.');
 }
-api('/session').then(session => { loginUrl = session.loginUrl; keycloakUsers = session.userManagement === 'keycloak'; return session.authenticated ? load() : login(); }).catch(() => login());
+async function start() {
+  const session = await api('/session');
+  loginUrl = session.loginUrl; keycloakUsers = session.userManagement === 'keycloak';
+  viewer = { access: session.access || 'admin', user: session.user || '', userPortalUrl: session.userPortalUrl || '', userPortalPages: session.userPortalPages || [] };
+  return session.authenticated ? load() : login();
+}
+start().catch(() => login());
 
 async function refreshOverview() {
   if (!state.data || document.hidden || refreshingOverview || activeMutations) return;
@@ -375,7 +436,9 @@ async function refreshOverview() {
   try {
     const next = await api('/overview');
     if (state.status === serverDown) { state.status = ''; if ($('#status')) $('#status').textContent = ''; }
-    if (!state.data || state.data !== previous || page !== state.page || activeMutations || modal.open || document.activeElement?.matches('input, select, textarea')) return;
+    // Someone at work keeps the page as it is: typing or choosing in a field, an open dialog or menu, or a hidden tab.
+    // Any other focused control gets its focus back after the redraw (render).
+    if (!state.data || state.data !== previous || page !== state.page || activeMutations || document.hidden || $('dialog[open]') || $('.header [aria-expanded="true"]') || document.activeElement?.matches('input, select, textarea')) return;
     if (JSON.stringify(previous) === JSON.stringify(next)) return;
     state.data = next;
     // These pages own their own tree/polling state; update their overview on the next navigation.

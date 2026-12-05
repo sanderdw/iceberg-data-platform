@@ -1,6 +1,6 @@
 # Agent skills
 
-The installation folder contains seven skills for coding agents in `.agents/skills`, in the open [Agent Skills](https://agentskills.io) format, and an `AGENTS.md` (with a `CLAUDE.md` pointer) that explains `iceberg_connect.py`, the MCP servers and semantic models to any agent started there. Start your agent in the installation folder and ask it to use a skill, for example "Set up a demo company for my class".
+The installation folder contains the skills below for coding agents in `.agents/skills`, in the open [Agent Skills](https://agentskills.io) format, and an `AGENTS.md` (with a `CLAUDE.md` pointer) that explains `iceberg_connect.py`, the MCP servers and semantic models to any agent started there. Start your agent in the installation folder and ask it to use a skill, for example "Set up a demo company for my class".
 
 - **Read `.agents/skills` by themselves:** Codex, GitHub Copilot (VS Code and CLI), Gemini CLI and Cursor.
 - **Claude Code** only reads `.claude/skills`. The installer adds a pointer there for each skill, so it finds them too.
@@ -10,7 +10,7 @@ The skills that use the platform's MCP server explain how to connect each agent.
 - [`quick-share`](https://github.com/sanderdw/iceberg-data-platform/blob/main/.agents/skills/quick-share/SKILL.md) makes the portals reachable from anywhere for a short demo. It puts your Compose installation on the internet at public addresses without access control; for a class, [install on Kubernetes](run-a-class.md) instead. It starts two free Cloudflare quick tunnels with public `trycloudflare.com` addresses and trusted certificates, so nobody installs an app or imports a certificate. It is for the Compose installation; the [Kubernetes chart](install-kubernetes.md) has HTTPS hosts of its own.
     - Participants use only the user portal address. It also carries the Iceberg catalog and S3 API, so DuckDB and PyIceberg on their own laptops work too.
     - The other address serves the administration portal and sign-in.
-    - With Conversational BI installed, a third address serves the chat, linked from the user portal. The dbt, Ingestion, Replication and Maintenance extensions are not shared this way.
+    - With Conversational BI installed, a third address serves the chat, linked from the user portal. The other extensions are not shared this way.
     - A gateway keeps the Keycloak administration console, the Polaris management API and the RustFS console off the internet.
     - The addresses are random, public and change whenever the tunnels restart, so end the session with the skill's undo.
 - [`demo-company`](https://github.com/sanderdw/iceberg-data-platform/blob/main/.agents/skills/demo-company/SKILL.md) sets up a fictional Energy, Webshop or Retail company for a class or training through the [administration MCP server](admin-guide.md#connect-an-mcp-client). It creates one account for each of up to 48 participants in teams of about 4, each with its own databases, gives the platform administrator read-only access to every team, and ends with a printable page of sign-in slips. Connect the agent to the administration MCP server first; the skill explains how.
@@ -21,5 +21,6 @@ The skills that use the platform's MCP server explain how to connect each agent.
 - `ingestion` loads data from an API, a database or files through the [Ingestion extension](ingestion.md)'s MCP server. It starts from a template, keeps secrets out of the pipeline definition, runs the load and checks the result with the user portal's MCP tools. Without the extension it tells you how to add it.
 - `maintenance` finds tables that need maintenance and dry-runs, sets and schedules policies through the [Maintenance extension](maintenance.md)'s MCP server (beta). It explains what it found, asks before changing a policy or maintaining acceptance or production, and warns that expired snapshots end time travel. Without the extension it tells you how to add it.
 - `agent-evaluations` writes question sets with known answers for Conversational BI, runs them, explains failures and compares LLMs through the [Evaluations extension](evaluations.md)'s MCP server. It asks before runs that act for the team, and before switching live evaluation on.
+- `machine-learning` interviews you about what you want to predict, profiles the table, plans, trains and explains a model through the [Machine Learning extension](machine-learning.md)'s MCP server. It cites the extension's findings for every figure, trains only after you approve, and asks before scoring a model that is not usable. Without the extension it tells you how to add it.
 
 The skills are updated with the installer. Keep your own changes in a copy under another name.

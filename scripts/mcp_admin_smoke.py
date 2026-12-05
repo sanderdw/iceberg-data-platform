@@ -38,7 +38,7 @@ def main():
     load_dotenv()
     issuer = os.environ["OIDC_ISSUER"].rstrip("/")
     admin_url, users_url = os.environ["PORTAL_ORIGIN"].rstrip("/"), os.environ["USER_ORIGIN"].rstrip("/")
-    redirect = f"http://localhost:{os.environ.get('MCP_CALLBACK_PORT', '3010')}/callback"
+    redirect = "http://localhost:3010/callback"
     name = f"mcp-smoke-{int(time.time())}"
     secrets = set()
 
@@ -64,10 +64,15 @@ def main():
     assert challenge.status_code == 401 and "resource_metadata=" in challenge.headers.get("www-authenticate", "")
     say("PASS: administration resource metadata and bearer challenge")
 
-    admin = sign_in(issuer, "iceberg-mcp", redirect, "demo-admin", os.environ["DEMO_ADMIN_PASSWORD"])
+    admin = sign_in(issuer, "iceberg-admin-mcp", redirect, "demo-admin", os.environ["DEMO_ADMIN_PASSWORD"])
     secrets.add(admin)
     listed, (overview,) = run(admin, [("get_overview", {})])
     assert len(listed) == TOOL_COUNT, sorted(t.name for t in listed)
+    hints = {t.name: t.annotations for t in listed}
+    assert {"delete_share", "delete_automation_principal"} <= set(hints), sorted(hints)
+    assert not any(tool.startswith("revoke_") for tool in hints), sorted(hints)
+    # Leaving a team out removes it, and a retry may hand out another one-time password.
+    assert hints["update_user_access"].destructive_hint and not hints["retry_user_setup"].idempotent_hint
     assert not overview.is_error, text(overview)
     assert overview.structured_content["health"]["status"] == "online"
     assert "demo-team" in {t["name"] for t in overview.structured_content["teams"]}
@@ -84,16 +89,19 @@ def main():
         ok(admin, "update_user_access", {"user": demo_user["id"],
                                           "memberships": [*original_memberships, {"team": team, "role": "admin"}]})
         promoted = True
+        # Each portal accepts only its own MCP client's tokens, so the user portal needs a sign-in of its own.
         self_service_url = users_url + "/mcp"
-        self_service = ok(admin, "create_database", {"team": team, "name": self_service_name},
+        member = sign_in(issuer, "iceberg-user-mcp", redirect, "demo-admin", os.environ["DEMO_ADMIN_PASSWORD"])
+        secrets.add(member)
+        self_service = ok(member, "create_database", {"team": team, "name": self_service_name},
                           url=self_service_url)["id"]
-        assert ok(admin, "rename_database", {"database": self_service, "name": "mcp_self_service_renamed"},
+        assert ok(member, "rename_database", {"database": self_service, "name": "mcp_self_service_renamed"},
                   url=self_service_url)["id"] == self_service
         self_service_name = "mcp_self_service_renamed"
-        _, (refused,) = run(admin, [("delete_database", {"database": self_service,
+        _, (refused,) = run(member, [("delete_database", {"database": self_service,
                                                             "confirm_name": "wrong-name"})], url=self_service_url)
         assert refused.is_error, text(refused)
-        assert ok(admin, "delete_database", {"database": self_service, "confirm_name": self_service_name},
+        assert ok(member, "delete_database", {"database": self_service, "confirm_name": self_service_name},
                   url=self_service_url)["deleted"]
         self_service = None
         say("PASS: team admin creates, renames and permanently deletes a database through user MCP")
@@ -121,7 +129,7 @@ def main():
         assert name in {u["name"] for u in ok(admin, "list_users", {})["users"]}
         say("PASS: Keycloak account created with a one-time password, found, and its access updated")
 
-        reader = sign_in(issuer, "iceberg-mcp", redirect, "demo-reader", os.environ["DEMO_READER_PASSWORD"])
+        reader = sign_in(issuer, "iceberg-admin-mcp", redirect, "demo-reader", os.environ["DEMO_READER_PASSWORD"])
         secrets.add(reader)
         listed, (refused,) = run(reader, [("get_overview", {})])
         assert len(listed) == TOOL_COUNT
@@ -130,9 +138,12 @@ def main():
 
         databases = ok(admin, "list_databases", {}, )
         assert any(d["id"] == database for d in databases["databases"])
-        _, (own,) = run(admin, [("list_databases", {})], url=users_url + "/mcp")
-        assert not own.is_error, text(own)
-        say("PASS: the same sign-in also serves the user portal's MCP endpoint")
+        # A token for the administration server is refused by the user portal's, and the reverse.
+        for token, url in ((admin, users_url), (member, admin_url)):
+            response = httpx.post(url + "/mcp", headers={"Authorization": f"Bearer {token}"},
+                                  json={"jsonrpc": "2.0", "id": 1, "method": "tools/list"}, timeout=15)
+            assert response.status_code == 401, (url, response.status_code)
+        say("PASS: each MCP server accepts only tokens of its own client")
     finally:
         if user:
             ok(admin, "delete_user", {"user": user})
