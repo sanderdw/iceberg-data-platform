@@ -7,11 +7,11 @@ function guideCode(label, text) {
 const AGENT_DOCS = 'https://sanderdw.github.io/iceberg-data-platform/ai-agents/';
 
 function guideSteps(steps) {
-  return steps.map(([title, text, extra = ''], i) => `<div class="guide-step"><span>0${i + 1}</span><div><h3>${title}</h3><p>${text}</p>${extra}</div></div>`).join('');
+  return steps.map(([title, text, extra = ''], i) => `<div class="guide-step"><span class="guide-number" aria-hidden="true">${i + 1}</span><div><h3>${title}</h3><p>${text}</p>${extra}</div></div>`).join('');
 }
 
-function guideTrack(id, number, label, title, text, steps) {
-  return `<div class="guide-track" id="guide-${id}"><span class="eyebrow">${number} / ${label}</span><h3>${title}</h3><p>${text}</p>${guideSteps(steps)}</div>`;
+function guideTrack(id, label, title, text, steps) {
+  return `<div class="guide-track" id="guide-${id}"><span class="eyebrow">${label}</span><h3>${title}</h3><p>${text}</p>${guideSteps(steps)}</div>`;
 }
 
 function renderGuide() {
@@ -27,7 +27,7 @@ function renderGuide() {
     ['Create a user', 'Create a service account, select at least one team and choose a role per team. Each role applies to the databases of that team. Save the secret when it appears.'],
     ['Connect your application', 'Open the connection details for your database. Use the Iceberg REST configuration in Spark or PyIceberg, for example.'],
   ];
-  portal[0][2] = '<button class="button guide-start" type="button" id="guide-teams">Start with a team</button>';
+  portal[0][2] = '<button class="button primary guide-start" type="button" id="guide-teams">Start with a team</button>';
 
   const prompts = [
     'Give me an overview of the workspace: teams, their databases per environment and who has access.',
@@ -39,7 +39,7 @@ function renderGuide() {
   ];
   const agent = loginUrl ? [
     ['Register the server', 'Add the administration MCP server to your agent with its address and the client ID, without a client secret. The documentation shows how for Claude Code, Codex, GitHub Copilot, Google Antigravity, Claude on the web and others.',
-      guideCode('ADDRESS', `${origin}/mcp`) + guideCode('CLIENT ID', 'iceberg-admin-mcp')
+      guideCode('Address', `${origin}/mcp`) + guideCode('Client ID', 'iceberg-admin-mcp')
         + `<a class="button guide-start" href="${AGENT_DOCS}" target="_blank" rel="noopener">How to connect your agent</a>`],
     ['Sign in', 'The agent opens Keycloak in your browser when it first needs you. Sign in with your platform administrator account.'],
     ['Ask', 'Describe the outcome. The agent reads the workspace first and then calls the same operations as this portal, with the same rules.',
@@ -91,23 +91,23 @@ curl -b cookies.txt ${headers} \\
     ['Explore the endpoints', 'Every endpoint with its schema. Try it out uses your current session and adds the write headers.',
       '<a class="button guide-start" href="/docs" target="_blank" rel="noopener">Open API docs</a>'],
     ['Script it in Python', 'Run this with Python and <code>requests</code>. It signs in as you, then creates a team, a development and a production database, and a user.',
-      guideCode('PYTHON', script)],
+      guideCode('Python', script)],
     ['Automate with curl', 'Writes need <code>Content-Type: application/json</code> and <code>X-Portal-Request: 1</code>. Sessions last up to eight hours. Errors return <code>{"error": ...}</code> with status 409 for conflicts and 422 for invalid input.',
-      guideCode('BASH', curl)],
+      guideCode('Bash', curl)],
   ];
 
   const ways = [
-    ['portal', '01', 'PORTAL', 'Point and click', 'First steps and one-off changes.'],
-    ['agent', '02', 'AGENT', 'Ask an AI agent', 'Describe the result, let MCP do the work.'],
-    ['api', '03', 'API', 'Script it', 'Repeatable setups and automation.'],
+    ['portal', 'Portal', 'Point and click', 'First steps and one-off changes.'],
+    ['agent', 'AI agent', 'Ask an AI agent', 'Describe the result, let MCP do the work.'],
+    ['api', 'API', 'Script it', 'Repeatable setups and automation.'],
   ];
   const readOnlyNote = viewer.access === 'viewer'
-    ? '<p class="read-only-note">You are signed in as a team administrator with read-only access here. You can inspect everything in this portal; manage your team’s databases and data shares in Workspaces.</p>'
+    ? `<div class="notice read-only-note" role="note">${icon('info')}<span>You are signed in as a team administrator with read-only access here. You can inspect everything in this portal; manage your team’s databases and data shares in Workspaces.</span></div>`
     : '';
-  $('#page-content').innerHTML = `<section class="panel guide">${readOnlyNote}<span class="eyebrow">GUIDE / THREE WAYS IN</span><h2>Teams, databases and users. Set them up your way.</h2><p class="guide-lead">Every route uses the same operations and the same rules. Click through it once, let an agent do the legwork, or script it so the next setup takes seconds.</p><nav class="guide-index" aria-label="Ways to get started">${ways.map(([id, number, label, title, text]) => `<button type="button" data-track="${id}"><span>${number} / ${label}</span><strong>${title}</strong><small>${text}</small></button>`).join('')}</nav>`
-    + guideTrack('portal', '01', 'PORTAL', 'Point and click.', 'The pages of this portal, one step at a time.', portal)
-    + guideTrack('agent', '02', 'AGENT', 'Ask an AI agent.', 'This portal serves a Model Context Protocol endpoint at <code>/mcp</code>. An agent such as Claude Code gets the administration operations as tools and signs in as you.', agent)
-    + guideTrack('api', '03', 'API', 'Script it.', 'The portal itself runs on a JSON API. Use it directly for setups you want to repeat.', scripted)
+  $('#page-content').innerHTML = `<section class="panel guide">${readOnlyNote}<span class="eyebrow">Three ways in</span><h2>Teams, databases and users, set up your way</h2><p class="guide-lead">Every route uses the same operations and the same rules. Click through it once, let an agent do the legwork, or script it so the next setup takes seconds.</p><nav class="guide-index" aria-label="Ways to get started">${ways.map(([id, label, title, text]) => `<button class="card" type="button" data-track="${id}"><span>${label}</span><strong>${title}</strong><small>${text}</small></button>`).join('')}</nav>`
+    + guideTrack('portal', 'Portal', 'Point and click', 'The pages of this portal, one step at a time.', portal)
+    + guideTrack('agent', 'AI agent', 'Ask an AI agent', 'This portal serves a Model Context Protocol endpoint at <code>/mcp</code>. An agent such as Claude Code gets the administration operations as tools and signs in as you.', agent)
+    + guideTrack('api', 'API', 'Script it', 'The portal itself runs on a JSON API. Use it directly for setups you want to repeat.', scripted)
     + `<div class="panel-note">${keycloakUsers
       ? 'Keycloak manages sign-in. This portal manages teams and data permissions. Destructive agent tools are marked as such, and deleting a database requires its exact name. <code>create_user</code> puts the temporary password in the agent\'s transcript, so treat that transcript as confidential.'
       : 'This local portal uses one administrator login. Users are service accounts and must belong to at least one team. Their permissions follow their teams\' databases, including after a move.'} A team can only be deleted when it has no databases and no user would lose their last team.</div></section>`;

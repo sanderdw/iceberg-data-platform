@@ -49,7 +49,7 @@ try {
     if (path === '/api/details') return route.fulfill({json: {kind: 'database', database}});
     if (path === '/api/received-shares') return route.fulfill({json: []});
     if (path === '/api/shares') return route.fulfill({json: {shares: [], limits: {shares: 20, objects: 50}}});
-    const asset = path === '/' ? 'user_portal/public/index.html' : path.startsWith('/fonts/') || /^\/(favicon\.svg|(apps|account)-menu\.(js|css))$/.test(path) ? `public${path}` : `user_portal/public${path}`;
+    const asset = path === '/' ? 'user_portal/public/index.html' : path.startsWith('/fonts/') || /^\/(favicon\.svg|design-system\.css|(apps|account)-menu\.(js|css))$/.test(path) ? `public${path}` : `user_portal/public${path}`;
     const contentType = path.endsWith('.js') ? 'text/javascript' : path.endsWith('.css') ? 'text/css' : path.endsWith('.ttf') ? 'font/ttf' : path.endsWith('.svg') ? 'image/svg+xml' : 'text/html';
     return route.fulfill({body: await readFile(asset), contentType});
   });
@@ -74,7 +74,7 @@ try {
   await page.locator('#workspace-nav [data-page=team]').click();
   await mkdir('test-results/team', {recursive: true});
   await page.screenshot({path: 'test-results/team/overview-dark.png', fullPage: true});
-  await page.locator('#team-databases').getByRole('button', {name: 'Browse →', exact: true}).click();
+  await page.locator('#team-databases').getByRole('button', {name: /^Energy/}).click();
   await expect(page.locator('#catalog-page')).toBeVisible();
   await expect(page.locator('.catalog-summary')).toContainText('Energy');
   await page.goBack();

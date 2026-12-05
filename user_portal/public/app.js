@@ -77,7 +77,7 @@ function clearNotice() { $('#notice').hidden = true; $('#notice').textContent = 
 // A form's error sits beside its buttons, where the person is looking, not in the notice at the top of the page.
 function formError() { const e = element('p', '', 'form-error'); e.setAttribute('role', 'alert'); return e; }
 function showFormError(target, error) { if (!target.isConnected) { notice(error.message, true); return; } target.textContent = error.message; target.scrollIntoView({block: 'nearest'}); }
-function notice(message, error = false) { placeNotice(); $('#notice').textContent = `[ ${error ? 'ERROR: ' : ''}${message} ]`; $('#notice').className = error ? 'error' : ''; $('#notice').hidden = false; }
+function notice(message, error = false) { placeNotice(); $('#notice').textContent = message; $('#notice').className = error ? 'notice error' : 'notice'; $('#notice').hidden = false; }
 function symbol(kind) {
   const paths = {database: '<ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 4 16 4 16 0V5M4 12c0 4 16 4 16 0"/>', namespace: '<path d="m12 3 10 5-10 5L2 8Zm-10 9 10 5 10-5M2 17l10 5 10-5"/>', table: '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M9 9v12"/>', view: '<path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/>', 'semantic-model': '<circle cx="6" cy="6" r="2.5"/><circle cx="18" cy="6" r="2.5"/><circle cx="12" cy="18" r="2.5"/><path d="M8.5 6h7M7 8.2l4 7.6M17 8.2l-4 7.6"/>'};
   const e = element('span', undefined, 'object-icon');
@@ -88,7 +88,7 @@ function databaseOwner(db) { return db.ownerTeamName || state.teams.find(t => t.
 function databaseLabel(db) {
   const label = element('span', undefined, 'database-label');
   label.append(element('strong', db.name));
-  if (db.shared) label.append(element('span', 'Shared · Read-only', 'shared-badge'), element('small', `Owner: ${databaseOwner(db)}`));
+  if (db.shared) label.append(element('span', 'Shared · Read-only', 'chip shared-badge'), element('small', `Owner: ${databaseOwner(db)}`));
   return label;
 }
 function databaseGroups(items, getDatabase, renderItems) {
@@ -105,32 +105,30 @@ function databaseGroups(items, getDatabase, renderItems) {
 function renderDatabaseContext(host, db) {
   host.hidden = !db?.shared;
   host.replaceChildren();
-  if (db?.shared) host.append(element('span', 'Shared · Read-only', 'shared-badge'), element('span', `Owned by ${databaseOwner(db)} · Only shared tables, views and semantic models are available.`));
+  if (db?.shared) host.append(element('span', 'Shared · Read-only', 'chip shared-badge'), element('span', `Owned by ${databaseOwner(db)} · Only shared tables, views and semantic models are available.`));
 }
 function renderNotebookContext(notebook) {
   const db = state.databases.find(d => d.id === notebook.database);
   $('#editor-title').textContent = $('#editor-title').title = `${db?.name || notebook.database} · ${envNames[notebook.environment]}`;
   renderDatabaseContext($('#editor-database-context'), db);
 }
-// A red 3x3 dot matrix covers the notebook frame from opening a notebook until marimo has loaded.
+// A thin loading bar with words and the time it has taken covers the notebook frame until marimo has loaded.
 let loaderTimer = null;
 function notebookLoader(label) {
   let loader = $('#notebook-loader');
   if (!loader) {
     loader = element('div', undefined, 'notebook-loader'); loader.id = 'notebook-loader'; loader.setAttribute('role', 'status');
-    const matrix = element('div', undefined, 'notebook-loader-matrix'); matrix.setAttribute('aria-hidden', 'true');
-    for (let i = 0; i < 9; i++) { const dot = element('span'); dot.style.setProperty('--wave', Math.floor(i / 3) + i % 3); matrix.append(dot); }
-    const meta = element('div'), time = element('span', '00:00', 'notebook-loader-time'); time.setAttribute('aria-hidden', 'true');
-    meta.append(element('span', '', 'notebook-loader-label'), time); loader.append(matrix, meta);
+    const meta = element('div', undefined, 'loading'), time = element('span', '00:00', 'notebook-loader-time'); time.setAttribute('aria-hidden', 'true');
+    const words = element('div'); words.append(element('span', '', 'notebook-loader-label'), time); meta.append(words); loader.append(meta);
     const start = Date.now(); clearInterval(loaderTimer);
     loaderTimer = setInterval(() => { const s = Math.floor((Date.now() - start) / 1000); time.textContent = `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`; }, 1000);
   }
-  loader.querySelector('.notebook-loader-label').textContent = `[ ${label} ]`;
+  loader.querySelector('.notebook-loader-label').textContent = `${label}…`;
   return loader;
 }
 function hideNotebookLoader() { clearInterval(loaderTimer); loaderTimer = null; $('#notebook-loader')?.remove(); }
 function resetEditor() { hideNotebookLoader(); closeNewNotebook(); $('#frame-host').replaceChildren(); $('#editor').hidden = true; $('#browser').hidden = false; activeNotebook = null; $('#notebook-empty').hidden = false; }
-function loginScreen() { if (loginUrl) { $('#login').innerHTML = '<a class="button" href="/auth/login">Sign in with Keycloak</a>'; $('#login a').href = `/auth/login?return_to=${encodeURIComponent('/' + location.hash)}`; $('#login-screen .hint').textContent = 'Sign in with your Keycloak account. Your team roles decide what you can read, write and share.'; } $('#workspace-nav').hidden = true; $('#read-only').hidden = true; IcebergApps.mount($('#apps'), {}); mountedHeader = {}; IcebergAccount.mount($('#account')); sharesContext = null; databaseFormContext = null; $('#database-form').replaceChildren(); $('#team-shares').replaceChildren(); showPage('catalog', false); state = null; database = null; namespace = []; selectedObject = null; browseVersion++; resetEditor(); $('#workspace-screen').hidden = true; $('#login-screen').hidden = false; clearNotice(); placeNotice(); }
+function loginScreen() { if (loginUrl) { $('#login').innerHTML = '<a class="button primary" href="/auth/login">Sign in with Keycloak</a>'; $('#login a').href = `/auth/login?return_to=${encodeURIComponent('/' + location.hash)}`; $('#login-screen .hint').textContent = 'Sign in with your Keycloak account. Your team roles decide what you can read, write and share.'; } $('#workspace-nav').hidden = true; $('#read-only').hidden = true; IcebergApps.mount($('#apps'), {}); mountedHeader = {}; IcebergAccount.mount($('#account')); sharesContext = null; databaseFormContext = null; $('#database-form').replaceChildren(); $('#team-shares').replaceChildren(); showPage('catalog', false); state = null; database = null; namespace = []; selectedObject = null; browseVersion++; resetEditor(); $('#workspace-screen').hidden = true; $('#login-screen').hidden = false; clearNotice(); placeNotice(); }
 // A stopped server answers through the proxy with plain text, or not at all.
 const serverDown = 'The workspace server is not responding. Try again in a moment.';
 async function api(path, method = 'GET', body) { let response, result; try { response = await fetch(`/api${path}`, {method, headers: method === 'GET' ? {} : {'Content-Type': 'application/json', 'X-Portal-Request': '1'}, body: method === 'GET' ? undefined : JSON.stringify(body ?? {})}); } catch { throw new Error(serverDown); } try { result = await response.json(); } catch { throw new Error(response.status >= 500 ? serverDown : `The request failed with HTTP ${response.status}.`); } if (!response.ok) { if (response.status === 401) loginScreen(); throw new Error(result.error || 'The action failed.'); } return result; }
@@ -193,11 +191,11 @@ function renderState() {
     }
   }
   if (!state.databases.length) $('#databases').append(element('p', 'This team has no databases in this environment yet.', 'hint'));
-  $('#notebooks').replaceChildren(...databaseGroups(state.notebooks, n => state.databases.find(d => d.id === n.database), items => items.map(n => { const db = state.databases.find(d => d.id === n.database); const b = action('', () => showNotebook(n)), label = databaseLabel(db || {name: n.database}); label.append(element('small', envNames[n.environment])); b.append(label, element('span', '↗')); return b; })));
+  $('#notebooks').replaceChildren(...databaseGroups(state.notebooks, n => state.databases.find(d => d.id === n.database), items => items.map(n => { const db = state.databases.find(d => d.id === n.database); const b = action('', () => showNotebook(n), 'db'), label = databaseLabel(db || {name: n.database}); label.append(element('small', envNames[n.environment])); b.append(label, element('span', '↗')); return b; })));
   if (activeNotebook) renderNotebookContext(activeNotebook);
   $('#notebook-examples-hint').hidden = !state.notebookExamples;
   if (!state.notebooks.length) $('#notebooks').append(element('p', 'Open a database in marimo to get started.', 'hint'));
-  $('#notebook-databases').replaceChildren(...databaseGroups(state.databases, db => db, items => items.map(db => { const b = action('', () => openNotebook(db.id)); b.append(databaseLabel(db), element('span', '↗')); return b; })));
+  $('#notebook-databases').replaceChildren(...databaseGroups(state.databases, db => db, items => items.map(db => { const b = action('', () => openNotebook(db.id), 'db'); b.append(databaseLabel(db), element('span', '↗')); return b; })));
   if (!state.databases.length) $('#notebook-databases').append(element('p', 'This team has no databases in this environment yet.', 'hint'));
   const context = JSON.stringify([state.activeTeam, state.activeEnvironment, state.activeRole, state.databases.map(db => db.id)]);
   if (sharesContext !== context) { sharesContext = context; $('#team-shares').replaceChildren(); if (workspacePage === 'shares') renderTeamShares(); }
@@ -223,13 +221,13 @@ function renderTeamOverview() {
     ['Your active notebooks', state.notebooks.length],
   ]));
   $('#team-databases-description').textContent = `Available in ${envNames[state.activeEnvironment]}.`;
+  // Each database is a tile: its name and where it comes from, opened in the catalog with one tap.
   const databaseRows = databaseGroups(state.databases, db => db, items => items.map(db => {
-    const row = element('div', undefined, 'object-row'), label = element('div', undefined, 'object-label');
-    label.append(databaseLabel(db));
-    const actions = element('div', undefined, 'database-actions');
-    actions.append(action('Browse →', () => browse(db.id, [])));
-    row.append(symbol('database'), label, actions);
-    return row;
+    const tile = action('', () => browse(db.id, []), 'tile'), icon = symbol('database'), text = element('span', undefined, 'tile-text');
+    icon.className = 'tile-icon';
+    text.append(element('span', db.name, 'tile-name'), element('span', db.shared ? `Shared by ${databaseOwner(db)} · read-only` : envNames[db.environment], 'tile-state'));
+    tile.append(icon, text);
+    return tile;
   }));
   $('#team-databases').replaceChildren(...databaseRows);
   if (!databaseRows.length) $('#team-databases').append(element('p', 'This team has no databases in this environment yet.', 'catalog-empty'));
@@ -248,15 +246,15 @@ function renderDatabases() {
     label.append(databaseLabel(db));
     if (db.description) label.append(element('small', db.description));
     const actions = element('div', undefined, 'database-actions');
-    actions.append(action('Browse →', () => browse(db.id, [])));
-    if (canManage && !db.shared) actions.append(action('Rename', () => databaseForm('rename', db)), action('Delete', () => databaseForm('delete', db)));
+    actions.append(action('Browse →', () => browse(db.id, []), 'text-button'));
+    if (canManage && !db.shared) actions.append(action('Rename', () => databaseForm('rename', db), 'text-button'), action('Delete', () => databaseForm('delete', db), 'text-button danger'));
     return [label, databaseOwner(db), envNames[db.environment], actions];
   };
   const rows = state.databases.filter(db => !db.shared).map(databaseRow);
   if (canManage) (state.deletingDatabases || []).forEach(db => {
     const label = element('div');
     label.append(element('strong', db.name), element('small', 'Deletion incomplete'));
-    rows.push([label, team.name, envNames[db.environment], action('Resume deletion', () => databaseForm('delete', db))]);
+    rows.push([label, team.name, envNames[db.environment], action('Resume deletion', () => databaseForm('delete', db), 'text-button danger')]);
   });
   $('#managed-databases').replaceChildren(rows.length
     ? dataGrid(['Database', 'Owner team', 'Environment', 'Actions'], rows, 'Team databases')
@@ -271,12 +269,12 @@ function databaseForm(kind, db = null) {
   const title = kind === 'create' ? 'Create database' : kind === 'rename' ? `Rename ${db.name}` : `Delete ${db.name}`;
   const name = element('input'); name.maxLength = 48; name.required = true;
   const buttons = element('div', undefined, 'database-actions');
-  const submit = element('button', kind === 'create' ? 'Create database' : kind === 'rename' ? 'Save name' : 'Delete database permanently'); submit.type = 'submit';
-  const cancel = element('button', 'Cancel', 'quiet'); cancel.type = 'button'; cancel.addEventListener('click', () => host.replaceChildren());
+  const submit = element('button', kind === 'create' ? 'Create database' : kind === 'rename' ? 'Save name' : 'Delete database permanently', kind === 'delete' ? 'button danger primary' : 'button primary'); submit.type = 'submit';
+  const cancel = element('button', 'Cancel', 'button ghost'); cancel.type = 'button'; cancel.addEventListener('click', () => host.replaceChildren());
   buttons.append(submit, cancel);
   form.append(element('h3', title));
   if (kind === 'delete') {
-    form.append(element('p', 'This permanently deletes every namespace, table, view, stored file, the dedicated bucket, and all data shares. This also applies in Production. Saved team notebook files remain.', 'database-warning'));
+    form.append(element('p', 'This permanently deletes every namespace, table, view, stored file, the dedicated bucket, and all data shares. This also applies in Production. Saved team notebook files remain.', 'notice error database-warning'));
     form.append(element('p', `Type ${db.name} to confirm.`, 'hint'));
     form.append(field('Database name', name));
   } else {
@@ -353,7 +351,7 @@ function renderTeamExtensions(items) {
   $('#team-extensions-list').replaceChildren(grid);
 }
 $('#refresh-team').addEventListener('click', event => busy(event.currentTarget, async () => { await loadState(); await loadTeamMembers(); }));
-function clearBrowser() { clearNotice(); database = null; namespace = []; selectedObject = null; browseVersion++; $('#database-label').textContent = 'CATALOG'; renderDatabaseContext($('#catalog-database-context'), null); $('#namespace-title').textContent = 'Select a database'; $('#breadcrumbs').replaceChildren(); $('#objects').replaceChildren(element('p', 'Select a database from the catalog.', 'empty')); }
+function clearBrowser() { clearNotice(); database = null; namespace = []; selectedObject = null; browseVersion++; $('#database-label').textContent = 'Catalog'; renderDatabaseContext($('#catalog-database-context'), null); $('#namespace-title').textContent = 'Select a database'; $('#breadcrumbs').replaceChildren(); $('#objects').replaceChildren(element('p', 'Select a database from the catalog.', 'empty')); }
 async function loadState(background = false) {
   const previous = state, next = await api('/workspace');
   if (background && (pendingActions || state !== previous)) return;
@@ -378,8 +376,8 @@ async function browse(db, ns, background = false) {
   showPage('catalog', false); clearNotice(); selectedObject = null; const version = ++browseVersion; database = db; namespace = [...ns]; saveRoute(); $('#browser').hidden = false; renderState();
   $('#database-label').textContent = state.databases.find(d => d.id === db)?.name || db; $('#namespace-title').textContent = ns.length ? ns.at(-1) : 'Namespaces';
   const crumbs = [[], ...ns.map((_, i) => ns.slice(0, i + 1))];
-  $('#breadcrumbs').replaceChildren(...crumbs.flatMap((parts, i) => { const b = element('button', parts.at(-1) || state.databases.find(d => d.id === db)?.name || db); b.addEventListener('click', () => browse(db, parts)); return i ? [element('span', '/'), b] : [b]; }));
-  $('#objects').replaceChildren(element('p', '[ LOADING... ]', 'empty'));
+  $('#breadcrumbs').replaceChildren(...crumbs.flatMap((parts, i) => { const b = element('button', parts.at(-1) || state.databases.find(d => d.id === db)?.name || db, 'text-button'); b.addEventListener('click', () => browse(db, parts)); return i ? [element('span', '/'), b] : [b]; }));
+  $('#objects').replaceChildren(element('p', 'Loading…', 'loading catalog-loading'));
   try {
     const query = new URLSearchParams({database: db}); ns.forEach(p => query.append('namespace', p));
     const [result, detail] = await Promise.all([api(`/contents?${query}`), api(`/details?${query}&kind=${ns.length ? 'namespace' : 'database'}`)]); if (version !== browseVersion) return;
@@ -388,7 +386,7 @@ async function browse(db, ns, background = false) {
 }
 function renderListing(db, ns, detail, result) {
     const rows = [];
-    function row(name, kind, iconName, actionLabel, action) { const r = element('div', undefined, 'object-row'); const label = element('div', undefined, 'object-label'); label.append(element('strong', name), element('small', kind)); const button = element('button', actionLabel, 'quiet'); button.addEventListener('click', () => busy(button, action)); r.append(symbol(iconName), label, button); rows.push(r); }
+    function row(name, kind, iconName, actionLabel, action) { const r = element('div', undefined, 'object-row'); const label = element('div', undefined, 'object-label'); label.append(element('strong', name), element('small', kind)); const button = element('button', actionLabel, 'text-button'); button.addEventListener('click', () => busy(button, action)); r.append(symbol(iconName), label, button); rows.push(r); }
     result.namespaces.forEach(parts => row(parts.at(-1), 'Namespace', 'namespace', 'Open →', () => browse(db, parts)));
     result.tables.forEach(t => row(t.name, 'Iceberg table', 'table', 'Details →', () => inspectObject(db, ns, 'table', t.name)));
     result.views.forEach(v => row(v.name, 'Iceberg view', 'view', 'Details →', () => inspectObject(db, ns, 'view', v.name)));

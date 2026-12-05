@@ -20,7 +20,7 @@ function dataGrid(headers, rows, caption) {
   if (!rows.length) return element('p', 'No entries available.', 'catalog-empty');
   const wrap = element('div', undefined, 'data-grid');
   wrap.tabIndex = 0; wrap.setAttribute('role', 'region'); wrap.setAttribute('aria-label', caption);
-  const table = element('table'); table.append(element('caption', caption, 'sr-only'));
+  const table = element('table'); table.append(element('caption', caption, 'visually-hidden'));
   const head = element('thead'), heading = element('tr');
   headers.forEach(h => { const cell = element('th', h); cell.scope = 'col'; heading.append(cell); });
   head.append(heading); table.append(head);
@@ -34,7 +34,9 @@ function facts(entries) {
   return list;
 }
 function propertyGrid(values) { return dataGrid(['Property', 'Value'], Object.entries(values || {}).sort(([a], [b]) => a.localeCompare(b)), 'Properties'); }
-function action(label, callback) { const button = element('button', label, 'quiet'); button.type = 'button'; button.addEventListener('click', () => busy(button, callback)); return button; }
+// A button that runs callback once at a time. Its look is a design-system class: 'button' by default, 'text-button' in a
+// table row, 'button primary' for the one action that moves the work forward.
+function action(label, callback, className = 'button') { const button = element('button', label, className); button.type = 'button'; button.addEventListener('click', () => busy(button, callback)); return button; }
 
 /* Tools on the user's computer sign in as the user through Keycloak's device login. */
 function connectPanel(db) {
@@ -45,7 +47,7 @@ function connectPanel(db) {
   panel.append(download, intro);
   connectSnippets(db.id).forEach(([title, code, hint]) => {
     const block = element('pre', code, 'view-sql'), buttons = element('div', undefined, 'share-actions');
-    buttons.append(copyButton('Copy', code, `${title} snippet copied.`));
+    buttons.append(copyButton('Copy', code, `${title} snippet copied.`, 'button quiet small'));
     panel.append(element('h3', title), block, element('p', hint, 'hint'), buttons);
   });
   panel.append(element('p', db.shared ? 'Shared databases are read-only.' : 'The DuckDB attach is read-only. Add --write to write; your role still decides what is allowed.', 'hint'));
@@ -71,8 +73,9 @@ function renderCatalogListing(detail, contents, rows) {
     summary.append(facts(entries));
     const props = element('details', undefined, 'catalog-disclosure'); props.append(element('summary', 'Namespace properties'), propertyGrid(detail.properties)); summary.append(props);
   }
-  const searchLabel = element('label', 'Filter objects', 'catalog-search');
-  const search = element('input'); search.type = 'search'; search.placeholder = 'Find a namespace, table, view or semantic model'; searchLabel.append(search);
+  const searchLabel = element('label', undefined, 'search-field catalog-search');
+  searchLabel.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/></svg>';
+  const search = element('input'); search.type = 'search'; search.placeholder = 'Filter namespaces, tables, views and semantic models'; search.setAttribute('aria-label', 'Filter objects'); searchLabel.append(search);
   const list = element('div'); list.append(...rows);
   const empty = element('p', rows.length ? 'No matching objects.' : 'This namespace is empty.', 'catalog-empty'); empty.hidden = rows.length > 0;
   search.addEventListener('input', () => { let visible = 0; rows.forEach(row => { row.hidden = !row.querySelector('.object-label').textContent.toLowerCase().includes(search.value.toLowerCase()); if (!row.hidden) visible++; }); empty.hidden = visible > 0; });
@@ -100,8 +103,9 @@ async function inspectObject(db, ns, kind, name) {
 function producerCard(producer) {
   const card = element('section', undefined, 'producer-card');
   card.append(element('span', `Produced by ${producer.name}`, 'eyebrow'));
-  const quality = producer.quality ? `${producer.quality.status}${producer.quality.summary ? ' · ' + producer.quality.summary : ''}` : 'No tests recorded';
-  const status = element('span', quality, `producer-quality ${producer.quality ? producer.quality.status : 'none'}`);
+  const verdict = {pass: 'Passed', warn: 'Warnings', fail: 'Failed'}[producer.quality?.status] || producer.quality?.status;
+  const quality = producer.quality ? `${verdict}${producer.quality.summary ? ' · ' + producer.quality.summary : ''}` : 'No tests recorded';
+  const status = element('span', quality, `chip producer-quality ${producer.quality ? producer.quality.status : 'none'}`);
   card.append(status, facts([['Last run', producer.runAt ? timestamp(Date.parse(producer.runAt)) : null],
     ['Revision', producer.revision ? producer.revision.slice(0, 12) : null], ['Node', producer.node], ['Version', producer.version]]));
   if (producer.inputs.length) {
@@ -131,11 +135,11 @@ function producerCard(producer) {
 
 /* Accessible tab strip shared by the object detail views. */
 function makeTabs(label) {
-  const tabs = element('div', undefined, 'catalog-tabs'); tabs.setAttribute('role', 'tablist'); tabs.setAttribute('aria-label', `${label} details`);
+  const tabs = element('div', undefined, 'segmented catalog-tabs'); tabs.setAttribute('role', 'tablist'); tabs.setAttribute('aria-label', `${label} details`);
   const panel = element('section', undefined, 'catalog-panel'); panel.id = 'catalog-tab-panel'; panel.setAttribute('role', 'tabpanel'); panel.tabIndex = 0;
   const tabButtons = [];
   function tab(name, render) {
-    const button = element('button', name, 'quiet'); button.type = 'button'; button.id = `tab-${tabButtons.length}`;
+    const button = element('button', name); button.type = 'button'; button.id = `tab-${tabButtons.length}`;
     button.setAttribute('role', 'tab'); button.setAttribute('aria-controls', panel.id);
     const select = () => {
       tabButtons.forEach(b => { b.setAttribute('aria-selected', String(b === button)); b.tabIndex = b === button ? 0 : -1; });
@@ -155,7 +159,7 @@ function makeTabs(label) {
 function renderObjectDetails(detail, db, ns, name, version) {
   if (detail.kind === 'semantic-model') return renderSemanticModel(detail, db, ns, name);
   const host = $('#objects'), toolbar = element('div', undefined, 'catalog-actions');
-  toolbar.append(element('span', detail.kind === 'table' ? 'APACHE ICEBERG TABLE' : 'APACHE ICEBERG VIEW', 'eyebrow'));
+  toolbar.append(element('span', detail.kind === 'table' ? 'Apache Iceberg table' : 'Apache Iceberg view', 'eyebrow'));
   toolbar.append(action('Copy identifier', async () => { await navigator.clipboard.writeText([db, ...ns, name].map(p => '"' + p.replaceAll('"', '""') + '"').join('.')); notice('Identifier copied.'); }));
   const {tabs, panel, tab} = makeTabs(detail.kind);
   const overview = tab('Overview', p => {
@@ -176,7 +180,7 @@ function renderObjectDetails(detail, db, ns, name, version) {
     let selectedSnapshot = detail.currentSnapshotId;
     const preview = tab('Preview', p => {
       const controls = element('div', undefined, 'preview-controls');
-      const label = element('label', 'Snapshot'), picker = element('select'); picker.setAttribute('aria-label', 'Preview snapshot');
+      const label = element('label', 'Snapshot', 'field'), picker = element('select'); picker.setAttribute('aria-label', 'Preview snapshot');
       detail.snapshots.forEach(s => { const option = element('option', `${s.id === detail.currentSnapshotId ? 'Current · ' : ''}${timestamp(s.timestamp)} · ${s.id}`); option.value = s.id; picker.append(option); });
       if (!detail.snapshots.length) { const option = element('option', 'Empty table'); option.value = ''; picker.append(option); }
       picker.value = selectedSnapshot || ''; label.append(picker);
@@ -192,11 +196,11 @@ function renderObjectDetails(detail, db, ns, name, version) {
           if (result.columnsTruncated || result.cellsTruncated) output.append(element('p', 'Display limited to 50 columns and 512 characters per cell.', 'hint'));
         } catch (error) { if (version === browseVersion && output.isConnected) output.replaceChildren(element('p', error.message, 'catalog-empty')); }
         finally { picker.disabled = false; }
-      }));
+      }, 'button primary'));
       p.append(element('p', 'Read up to 100 rows from a snapshot using your data permissions. Row order is unspecified.', 'hint'), controls, output);
     });
     tab('Snapshots', p => {
-      p.append(element('h3', 'Snapshots'), dataGrid(['Snapshot', 'Committed', 'Operation', 'Parent', ''], detail.snapshots.map(s => [s.id + (s.id === detail.currentSnapshotId ? ' · current' : ''), timestamp(s.timestamp), s.summary.operation, s.parentId, action('Preview snapshot', () => { selectedSnapshot = s.id; preview(); })]), 'Snapshot history'));
+      p.append(element('h3', 'Snapshots'), dataGrid(['Snapshot', 'Committed', 'Operation', 'Parent', ''], detail.snapshots.map(s => [s.id + (s.id === detail.currentSnapshotId ? ' · current' : ''), timestamp(s.timestamp), s.summary.operation, s.parentId, action('Preview snapshot', () => { selectedSnapshot = s.id; preview(); }, 'text-button')]), 'Snapshot history'));
       p.append(element('h3', 'Branches & tags'), dataGrid(['Name', 'Type', 'Snapshot', 'Keep snapshots', 'Snapshot age (ms)', 'Reference age (ms)'], detail.refs.map(r => [r.name, r.type, r.snapshotId, r.minSnapshotsToKeep, r.maxSnapshotAgeMs, r.maxRefAgeMs]), 'Branches and tags'));
       p.append(element('h3', 'Current snapshot history'), dataGrid(['Became current', 'Snapshot'], detail.history.map(h => [timestamp(h.timestamp), h.snapshotId]), 'Current snapshot history'));
     });
@@ -274,7 +278,7 @@ async function openDataset(db, ns, dataset) {
 
 function renderSemanticModel(detail, db, ns, name) {
   const host = $('#objects'), toolbar = element('div', undefined, 'catalog-actions');
-  toolbar.append(element('span', 'SEMANTIC MODEL · APACHE OSSIE', 'eyebrow'));
+  toolbar.append(element('span', 'Semantic model · Apache Ossie', 'eyebrow'));
   // The Polaris name, as notebooks and MCP tools address it; a model is not a SQL relation.
   toolbar.append(action('Copy name', async () => { await navigator.clipboard.writeText([db, ...ns, name].join('.')); notice('Name copied.'); }));
   const conversational = (state.extensions || []).find(e => e.id === 'conversationalbi');
@@ -311,7 +315,7 @@ function renderSemanticModel(detail, db, ns, name) {
     datasets.forEach(d => {
       p.append(element('h3', d.name));
       p.append(facts([['Source', d.source], ['Primary key', d.primaryKey.join(', ')], ...(d.uniqueKeys.length ? [['Unique keys', d.uniqueKeys.map(k => k.join(', ')).join('; ')]] : []), ['Description', d.description], ...d.aiContext.map(c => [c.label, c.value])]));
-      if (d.table) p.append(action('Open table →', () => openDataset(db, ns, d)));
+      if (d.table) p.append(action('Open table →', () => openDataset(db, ns, d), 'text-button'));
       p.append(dataGrid(['Field', 'Label', 'Type', 'Dimension', 'Expression', 'Description'], d.fields.map(f => [f.name, f.label, f.datatype, f.timeDimension ? 'Time' : f.dimension ? 'Yes' : 'No', expressionText(f.expressions), [f.description, ...f.synonyms.length ? [`Also called: ${f.synonyms.join(', ')}.`] : [], ...f.aiContext.map(c => `${c.label}: ${c.value}`)].filter(Boolean).join(' ')]), `Fields of ${d.name}`));
     });
   });
@@ -326,12 +330,13 @@ function renderSemanticModel(detail, db, ns, name) {
     try { stored = JSON.parse(detail.definition); } catch { stored = undefined; }
     // YAML by default for reading; JSON is exactly what Polaris stores. Text that is not JSON is shown as stored.
     const formats = stored === undefined ? {Stored: detail.definition} : {YAML: toYaml(stored), JSON: detail.definition};
-    const box = element('pre', undefined, 'view-sql'), buttons = element('div', undefined, 'share-actions');
-    const choices = Object.keys(formats).map(name => { const b = element('button', name, 'quiet'); b.type = 'button'; b.addEventListener('click', () => show(name)); return b; });
+    const box = element('pre', undefined, 'view-sql'), buttons = element('div', undefined, 'share-actions'), formatChoice = element('div', undefined, 'segmented');
+    formatChoice.setAttribute('role', 'group'); formatChoice.setAttribute('aria-label', 'Format');
+    const choices = Object.keys(formats).map(name => { const b = element('button', name); b.type = 'button'; b.addEventListener('click', () => show(name)); return b; });
     let current;
     function show(name) { current = name; box.textContent = formats[name]; choices.forEach(b => b.setAttribute('aria-pressed', String(b.textContent === name))); }
-    if (choices.length > 1) buttons.append(...choices);
-    buttons.append(action('Copy', async () => { await navigator.clipboard.writeText(formats[current]); notice(`Definition copied as ${current}.`); }));
+    if (choices.length > 1) { formatChoice.append(...choices); buttons.append(formatChoice); }
+    buttons.append(action('Copy', async () => { await navigator.clipboard.writeText(formats[current]); notice(`Definition copied as ${current}.`); }, 'button quiet'));
     p.append(element('p', stored === undefined ? 'The document exactly as Polaris stores it.' : 'The document Polaris stores, as YAML for reading or as the stored JSON.', 'hint'), buttons, box);
     show(Object.keys(formats)[0]);
   });

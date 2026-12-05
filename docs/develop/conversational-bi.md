@@ -4,7 +4,7 @@ How the [Conversational BI](../conversational-bi.md) extension is built. Its sou
 
 | | |
 | --- | --- |
-| Chat | CopilotKit v2 generative UI, Chart.js, Nothing design |
+| Chat | CopilotKit v2 generative UI, Chart.js, [Iceberg Data Platform Design System](design-system.md) |
 | Agent | Pydantic AI, defined in YAML ([`analyst.yaml`](https://github.com/sanderdw/iceberg-data-platform/blob/main/extensions/conversationalbi/conversationalbi/agent/analyst.yaml)), served over AG-UI |
 | API | [OpenAPI contract](https://github.com/sanderdw/iceberg-data-platform/blob/main/extensions/conversationalbi/contracts/conversationalbi-api/v1/openapi.yaml) |
 | Engine | DuckDB 2.0.0 with `iceberg_scan`, in a disposable, locked-down process per query |

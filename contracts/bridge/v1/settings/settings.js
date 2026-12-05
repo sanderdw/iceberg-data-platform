@@ -67,9 +67,9 @@
       const dialog = make('dialog', 'environments-dialog');
       const form = make('form');
       form.method = 'dialog';
-      const cancel = make('button', 'quiet', 'Cancel');
+      const cancel = make('button', 'button ghost', 'Cancel');
       cancel.value = 'cancel';
-      const confirm = make('button', danger ? 'danger' : '', action);
+      const confirm = make('button', danger ? 'button danger primary' : 'button primary', action);
       confirm.value = 'confirm';
       const actions = make('div', 'environments-dialog-actions');
       actions.append(cancel, confirm);
@@ -123,7 +123,7 @@
     box.append(make('span', '', `${title} is not enabled for ${membership.teamName} in ${LABELS[environment]}.`));
     const status = make('span', 'environments-error');
     if (isAdmin(membership)) {
-      const enable = button('quiet', 'Enable', async () => {
+      const enable = button('button', 'Enable', async () => {
         if (enable.getAttribute('aria-disabled') === 'true') return;
         enable.setAttribute('aria-disabled', 'true');
         status.textContent = '';
@@ -159,7 +159,7 @@
     if (extra) node.append(extra);
     if (isAdmin(membership)) {
       // The pressed button stays enabled while it works (aria-disabled), so the confirmation gives focus back to it.
-      const action = button(on ? 'danger' : 'quiet', on ? 'Disable' : 'Enable', async () => {
+      const action = button(on ? 'button danger' : 'button', on ? 'Disable' : 'Enable', async () => {
         if (action.getAttribute('aria-disabled') === 'true') return;
         action.setAttribute('aria-disabled', 'true');
         status.textContent = '';
@@ -212,7 +212,7 @@
     const agents = make('p', 'settings-small', 'AI agents and scripts do the same with ');
     agents.append(make('code', '', 'enable_environment'), ' and ', make('code', '', 'disable_environment'), ', or with POST and DELETE on ',
       make('code', '', '/api/v1/teams/{team}/environments/{environment}'), '.');
-    anchor.append(make('p', 'eyebrow', 'ENVIRONMENTS'), make('h2', '', `Turn ${title} on per team environment`),
+    anchor.append(make('p', 'eyebrow', 'Environments'), make('h2', '', `Turn ${title} on per team environment`),
       make('p', 'settings-lead', `${title} only works for a team in an environment (development, acceptance or ` +
         'production) where a team administrator turned it on. Each team decides this per environment, so a team can ' +
         'try it in development long before it lets it touch production.'),
@@ -228,7 +228,7 @@
     const current = all.find(s => s.id === section) || all[0];
     const page = make('div', 'settings-page');
     const head = make('div', 'settings-head');
-    head.append(make('p', 'eyebrow', 'SETTINGS'), make('h1', '', 'Settings'),
+    head.append(make('p', 'eyebrow', title), make('h1', '', 'Settings'),
       make('p', 'settings-lead', `How ${title} works for your teams. Choose a setting to see what it does and change it.`));
     const nav = make('nav', 'settings-nav');
     nav.setAttribute('aria-label', 'Settings');

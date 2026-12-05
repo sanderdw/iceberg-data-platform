@@ -607,6 +607,30 @@ def test_every_extension_uses_the_reference_account_menu():
         assert 'id="theme"' not in html and 'id="logout"' not in html, f"{page}: the theme switch and Sign out belong in the account menu"
 
 
+def test_every_app_uses_the_reference_design_system():
+    """The admin portal, the user portal (which serves the admin portal's copy) and every extension with a web UI copy
+    the Iceberg Data Platform Design System unchanged from contracts/design-system/v1, and load it before their own
+    stylesheet. The admin portal's header menus are copies of the bridge contract too."""
+    root = Path(__file__).resolve().parent.parent
+    reference = (root / "contracts/design-system/v1/design-system.css").read_bytes()
+    copies = [root / "public/design-system.css"]
+    copies += [p for p in (root / "extensions").glob("*/*/public/design-system.css") if ".venv" not in p.parts]
+    copies += list((root / "extensions").glob("*/web/src/design-system.css"))
+    assert {"dbt", "ingestion", "replication", "maintenance", "evaluations"} <= {p.parts[-4] for p in copies if p.parts[-3] != "web"}
+    assert {"conversationalbi", "ml"} <= {p.parts[-4] for p in copies if p.parts[-3] == "web"}
+    for copy in copies:
+        assert copy.read_bytes() == reference, f"{copy} differs from contracts/design-system/v1/design-system.css"
+    for page in [root / "public/index.html", root / "user_portal/public/index.html",
+                 *(p for p in (root / "extensions").glob("*/*/public/index.html") if ".venv" not in p.parts and "assets" not in p.read_text())]:
+        html = page.read_text()
+        assert '/design-system.css"' in html, f"{page} does not load the design system"
+        own = html.find('/style.css"')
+        assert own == -1 or html.find('/design-system.css"') < own, f"{page} loads its own styles before the design system"
+    for name in ("apps-menu.css", "apps-menu.js", "account-menu.css", "account-menu.js"):
+        source = next((root / "contracts/bridge/v1").glob(f"*/{name}"))
+        assert (root / "public" / name).read_bytes() == source.read_bytes(), f"public/{name} differs from {source}"
+
+
 def test_a_compat_job_skips_a_release_outside_the_extension_range():
     """scripts/bridge_compat.py: an extension's compat job runs against the newest release only when it is in range."""
     from scripts.bridge_compat import decide, in_range

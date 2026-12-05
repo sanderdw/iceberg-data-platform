@@ -86,7 +86,8 @@ def test_api_docs_require_session_and_send_write_headers():
 
 
 def test_admin_portal_uses_the_reference_header_menus():
-    """The portal serves the Apps and account menus copied unchanged from contracts/bridge/v1, as extensions do."""
+    """The portal serves the design system and the Apps and account menus copied unchanged from contracts/, as extensions
+    do, and loads the design system before its own stylesheet."""
     root = Path(__file__).resolve().parent.parent
     with TestClient(create_app(MemoryPolaris(), PASSWORD)) as c:
         for menu in ("apps-menu", "account-menu"):
@@ -95,6 +96,10 @@ def test_admin_portal_uses_the_reference_header_menus():
                 assert (root / "public" / name).read_bytes() == reference, f"public/{name} differs from the reference"
                 assert c.get(f"/{name}").content == reference
                 assert f'"/{name}"' in c.get("/").text
+        design_system = (root / "contracts/design-system/v1/design-system.css").read_bytes()
+        assert c.get("/design-system.css").content == design_system
+        page = c.get("/").text
+        assert page.index('"/design-system.css"') < page.index('"/apps-menu.css"') < page.index('"/style.css"')
 
 
 def test_login_throttle():

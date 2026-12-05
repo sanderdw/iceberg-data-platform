@@ -53,7 +53,7 @@ try {
       else { shares = []; body = {deleted: true}; }
     }
     if (body) return route.fulfill({status, json: body});
-    const asset = path === '/' ? 'user_portal/public/index.html' : path.startsWith('/fonts/') || /^\/(favicon\.svg|(apps|account)-menu\.(js|css))$/.test(path) ? `public${path}` : `user_portal/public${path}`;
+    const asset = path === '/' ? 'user_portal/public/index.html' : path.startsWith('/fonts/') || /^\/(favicon\.svg|design-system\.css|(apps|account)-menu\.(js|css))$/.test(path) ? `public${path}` : `user_portal/public${path}`;
     const mime = path.endsWith('.js') ? 'text/javascript' : path.endsWith('.css') ? 'text/css' : path.endsWith('.ttf') ? 'font/ttf' : path.endsWith('.svg') ? 'image/svg+xml' : 'text/html';
     await route.fulfill({body: await readFile(asset), contentType: mime});
   });
@@ -191,13 +191,13 @@ try {
   await expect(page.locator('#notice')).toContainText('Added 2 tables that energy_model reads.');
   await expect(page.getByLabel('readings')).toBeChecked();
   await expect(page.getByLabel('meters')).toBeChecked();
-  await expect(page.locator('.share-selection')).toContainText('SELECTED · 4');
+  await expect(page.locator('.share-selection')).toContainText('Selected 4');
   await expect(page.locator('.share-model-warning')).toBeHidden();
   await page.getByLabel('meters').uncheck();
   await expect(page.locator('.share-model-warning')).toContainText('energy_model reads analytics.meters');
   await page.getByLabel('energy_model').uncheck();
   await expect(page.locator('.share-model-warning')).toBeHidden();
-  await expect(page.locator('.share-selection')).toContainText('SELECTED · 2');
+  await expect(page.locator('.share-selection')).toContainText('Selected 2');
   await page.getByLabel('Share name').fill('Sensor Events');
   await page.getByRole('button', {name: 'Create share and show credential', exact: true}).click();
   expect(await page.getByLabel('Share name').evaluate(input => input.validity.patternMismatch)).toBe(true);

@@ -21,9 +21,9 @@ function canShare() { return ['admin', 'bucket-admin'].includes(state?.activeRol
 // A share can be listed only when a data catalog extension publishes listings.
 function canList() { return (state?.extensions || []).some(e => e.listing); }
 const LISTING_HINT = 'Publishes names, schemas, descriptions and semantic model metrics to the data catalog, so others can find this data product and ask for access. A listing grants no access.';
-function field(label, input) { const wrap = element('label', label); wrap.append(input); return wrap; }
+function field(label, input) { const wrap = element('label', label, 'field'); wrap.append(input); return wrap; }
 function textInput(value, maxLength, required = false) { const input = element('input'); input.value = value || ''; input.maxLength = maxLength; input.required = required; return input; }
-function copyButton(label, text, done) { return action(label, async () => { await navigator.clipboard.writeText(text); notice(done); }); }
+function copyButton(label, text, done, className = 'button') { return action(label, async () => { await navigator.clipboard.writeText(text); notice(done); }, className); }
 
 function renderTeamShares() {
   $('#share-permissions').hidden = canShare();
@@ -73,7 +73,7 @@ async function loadShares(host, db, background = false) {
 
 function renderShares(host, db, result) {
   const intro = element('p', `Share selected tables, views and semantic models with another team, externally${canList() ? ', in the data catalog' : ''}, or a combination. Team members use their own accounts; external recipients receive a separate credential.${canList() ? ' A listing shows only metadata.' : ''}`, 'hint');
-  const create = action('New data share', async () => shareForm(host, db)); create.classList.remove('quiet');
+  const create = action('New data share', async () => shareForm(host, db), 'button primary');
   create.disabled = !canShare() || result.shares.length >= result.limits.shares;
   if (canShare() && create.disabled) create.title = 'This database has reached its data share limit.';
   const rows = result.shares.map(share => {
@@ -81,14 +81,14 @@ function renderShares(host, db, result) {
     const objects = element('div');
     // The first two names as tags; the rest as a count, with their names in its tooltip.
     const tags = element('div', undefined, 'share-tags'), paths = share.objects.map(objectPath);
-    tags.append(...paths.slice(0, 2).map(path => { const tag = element('span', path, 'share-tag'); tag.title = path; return tag; }));
+    tags.append(...paths.slice(0, 2).map(path => { const tag = element('span', path, 'tag share-tag'); tag.title = path; return tag; }));
     if (paths.length > 2) { const more = element('span', `+${paths.length - 2} more`, 'share-more'); more.title = paths.slice(2).join(', '); tags.append(more); }
     objects.append(tags);
     if (missing.length) objects.append(element('small', `Not granted (dropped or recreated): ${missing.map(objectPath).join(', ')}. Edit and save to grant again.`, 'share-drift'));
     if (extra.length) objects.append(element('small', `Still granted under a new name: ${extra.map(objectPath).join(', ')}. Edit and save to remove.`, 'share-drift'));
     const actions = element('div', undefined, 'share-actions');
     if (share.status === 'revoking') actions.append(element('span', 'Revoking…', 'hint'));
-    else actions.append(action('Edit', async () => shareForm(host, db, share)), ...(share.external !== false ? [action('New secret', async () => issued(host, db, await api(`/shares/${share.id}/rotate`, 'POST'), 'The previous secret no longer works.'))] : []), revokeButton(host, db, share));
+    else actions.append(action('Edit', async () => shareForm(host, db, share), 'text-button'), ...(share.external !== false ? [action('New secret', async () => issued(host, db, await api(`/shares/${share.id}/rotate`, 'POST'), 'The previous secret no longer works.'), 'text-button')] : []), revokeButton(host, db, share));
     const name = element('div'); name.append(element('strong', share.name), element('small', [share.recipientTeam ? `Team: ${share.recipientTeamName || share.recipientTeam}` : '', share.external !== false ? `External: ${share.recipient || '—'}` : '', share.listed ? 'Listed' : ''].filter(Boolean).join(' · ')));
     return [name, objects, share.expiresAt ? `${share.expiresAt.slice(0, 10)} · end of day UTC` : 'Never', `${share.createdBy || '—'} · ${timestamp(share.createdAt)}`, actions];
   });
@@ -103,11 +103,11 @@ function renderShares(host, db, result) {
 }
 
 function revokeButton(host, db, share) {
-  const wrap = element('span', undefined, 'share-actions'), start = element('button', 'Revoke', 'quiet'); start.type = 'button';
+  const wrap = element('span', undefined, 'share-actions'), start = element('button', 'Revoke', 'text-button danger'); start.type = 'button';
   start.addEventListener('click', () => {
     wrap.classList.add('share-confirmation');
-    const cancel = element('button', 'Cancel', 'quiet'); cancel.type = 'button'; cancel.addEventListener('click', () => { wrap.classList.remove('share-confirmation'); wrap.replaceChildren(start); });
-    wrap.replaceChildren(action(`Revoke ${share.name} now`, async () => { await api(`/shares/${share.id}`, 'DELETE'); notice('Share revoked. Recipients no longer have access through this share.'); await loadShares(host, db); }), cancel);
+    const cancel = element('button', 'Cancel', 'button ghost small'); cancel.type = 'button'; cancel.addEventListener('click', () => { wrap.classList.remove('share-confirmation'); wrap.replaceChildren(start); });
+    wrap.replaceChildren(cancel, action(`Revoke ${share.name} now`, async () => { await api(`/shares/${share.id}`, 'DELETE'); notice('Share revoked. Recipients no longer have access through this share.'); await loadShares(host, db); }, 'button danger primary small'));
   });
   wrap.append(start); return wrap;
 }
@@ -169,8 +169,8 @@ async function shareForm(host, db, share) {
   [internal, external, listed].forEach(box => box.addEventListener('change', audienceChanged));
   const expiry = element('input'); expiry.type = 'date'; expiry.value = share?.expiresAt ? share.expiresAt.slice(0, 10) : '';
   expiry.min = new Date().toISOString().slice(0, 10);
-  const chosen = element('div', undefined, 'share-selection'), warning = element('p', VIEW_WARNING, 'share-warning'); warning.setAttribute('role', 'note');
-  const modelWarning = element('p', '', 'share-model-warning'); modelWarning.setAttribute('role', 'note'); modelWarning.hidden = true;
+  const chosen = element('div', undefined, 'share-selection'), warning = element('p', VIEW_WARNING, 'notice share-warning'); warning.setAttribute('role', 'note');
+  const modelWarning = element('p', '', 'notice error share-model-warning'); modelWarning.setAttribute('role', 'note'); modelWarning.hidden = true;
   const checkbox = o => [...form.querySelectorAll('input[type=checkbox]')].find(b => b.dataset.objectKey === objectKey(o));
   // Selecting a model selects the tables it reads; removing one of them later shows what the recipient would miss.
   // Submitting waits for pending selections, so a quick submit still sends the model's tables.
@@ -201,11 +201,12 @@ async function shareForm(host, db, share) {
     modelWarning.textContent = `The recipient cannot query a semantic model without its tables. Not selected: ${missing.join('; ')}.`;
     modelWarning.hidden = !missing.length;
   }
-  const save = element('button', share ? 'Save share' : 'Create share and show credential'); save.type = 'submit';
+  const save = element('button', share ? 'Save share' : 'Create share and show credential', 'button primary'); save.type = 'submit';
   function refresh() {
     const objects = [...selected.values()].sort((a, b) => objectPath(a).localeCompare(objectPath(b)));
-    chosen.replaceChildren(element('div', `SELECTED · ${objects.length}`, 'eyebrow'), ...objects.map(o => {
-      const row = element('div', undefined, 'share-object'), remove = element('button', 'Remove', 'ghost'); remove.type = 'button';
+    const count = element('div', 'Selected ', 'eyebrow'); count.append(element('span', String(objects.length), 'count'));
+    chosen.replaceChildren(count, ...objects.map(o => {
+      const row = element('div', undefined, 'share-object'), remove = element('button', 'Remove', 'text-button'); remove.type = 'button';
       remove.addEventListener('click', () => { selected.delete(objectKey(o)); const box = checkbox(o); if (box) box.checked = false; refresh(); });
       row.append(symbol(o.kind), element('span', objectPath(o)), remove); return row;
     }));
@@ -213,7 +214,7 @@ async function shareForm(host, db, share) {
     checkModels(objects);
   }
   const picker = element('fieldset'); picker.append(element('legend', 'Tables, views and semantic models'), element('p', `Select up to ${maxObjects} objects, including at least one table. The recipient can read exactly these objects and cannot list anything else. Selecting a semantic model also selects the tables it reads.`, 'hint'), objectPicker(db, selected, o => { refresh(); added(o); }), chosen, warning, modelWarning);
-  const cancel = element('button', 'Cancel', 'quiet'); cancel.type = 'button'; cancel.addEventListener('click', () => loadShares(host, db));
+  const cancel = element('button', 'Cancel', 'button ghost'); cancel.type = 'button'; cancel.addEventListener('click', () => loadShares(host, db));
   const buttons = element('div', undefined, 'share-actions'); buttons.append(save, cancel);
   const problem = formError();
   form.append(element('h3', share ? `Edit ${share.name}` : 'New data share'), nameField, audience, field('Recipient', recipient), field('Description', description), field('Expires at the end of this UTC day (optional)', expiry), picker, problem, buttons);
@@ -308,10 +309,10 @@ if __name__ == "__main__":
 function issued(host, db, result, message) {
   // The secret lives in this panel only. Closing it discards the last copy the portal ever had.
   const {share, credentials, connection} = result, panel = element('section', undefined, 'share-issued'), snippet = duckdbSnippet(share, credentials, connection);
-  panel.append(element('h3', `Credential for ${share.name}`), element('p', 'This secret is shown once. Send it to the recipient over a secure channel; replace it with “New secret” if it is lost or leaked.', 'share-warning'));
+  panel.append(element('h3', `Credential for ${share.name}`), element('p', 'This secret is shown once. Send it to the recipient over a secure channel; replace it with “New secret” if it is lost or leaked.', 'notice error share-warning'));
   panel.append(facts([['Client ID', credentials.clientId], ['Client secret', credentials.clientSecret], ['Catalog URI', connection.uri], ['Catalog / warehouse', connection.warehouse], ['Token endpoint', connection.oauth2ServerUri], ['Scope', connection.scope], ['Storage endpoint', connection.s3Endpoint]]));
   panel.append(element('h3', 'Shared names'), element('p', 'The credential cannot list namespaces, tables or semantic models. The recipient loads these names directly; a semantic model with a GET on its address, using a token from the token endpoint.', 'hint'), dataGrid(['Kind', 'Identifier', 'Address'], connection.identifiers.map(i => [KIND_LABELS[i.kind] || i.kind, i.identifier, i.url || '']), 'Shared identifiers'));
-  const done = action('Done, I stored the secret', async () => loadShares(host, db)); done.classList.remove('quiet');
+  const done = action('Done, I stored the secret', async () => loadShares(host, db), 'button primary');
   const buttons = element('div', undefined, 'share-actions'); buttons.append(copyButton('Copy credential', connection.credential, 'Credential copied.'), copyButton('Copy DuckDB snippet', snippet, 'Snippet copied.'), done);
   panel.append(buttons); host.replaceChildren(panel); notice(message);
 }

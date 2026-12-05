@@ -12,8 +12,11 @@ function metricState(section, maxAge = 60) {
   if (section.status !== 'online') return 'Unavailable';
   return !section.updatedAt || Date.now() - Date.parse(section.updatedAt) > maxAge * 1000 ? 'Stale' : 'Live';
 }
+// A state in words with its colour on the dot: green when it is live, red when it is gone, amber for anything in between.
 function metricBadge(status) {
-  return `<span class="metric-badge ${['Live', 'online', 'running'].includes(status) ? 'metric-good' : 'metric-warning'}">${esc(status)}</span>`;
+  const value = String(status || ''), tone = ['live', 'online', 'running'].includes(value.toLowerCase()) ? 'success'
+    : ['unavailable', 'offline', 'exited', 'dead'].includes(value.toLowerCase()) ? 'fail' : 'warning';
+  return `<span class="metric-badge"><span class="status-dot ${tone}"></span>${esc(value.charAt(0).toUpperCase() + value.slice(1))}</span>`;
 }
 function probeChart(history, name) {
   if (!history?.length) return '<span class="subtle">Awaiting samples</span>';
@@ -25,12 +28,12 @@ function probeChart(history, name) {
 }
 function renderInfrastructure() {
   const target = $('#page-content');
-  target.innerHTML = `<section class="infrastructure"><div class="panel-heading"><div><h2>Stack overview</h2><p id="monitor-updated">Collecting infrastructure metrics…</p></div><button class="button" id="monitor-refresh">${icon('refresh')}Refresh</button></div><div id="monitor-error" role="alert"></div><div id="monitor-content" aria-busy="true"><p class="explorer-note">Waiting for the monitoring service…</p></div></section>`;
+  target.innerHTML = `<section class="infrastructure"><div class="panel-heading"><div><h2>Stack overview</h2><p id="monitor-updated">Collecting infrastructure metrics…</p></div><button class="button quiet" id="monitor-refresh">${icon('refresh')}Refresh</button></div><div id="monitor-error" role="alert"></div><div id="monitor-content" aria-busy="true"><p class="explorer-note loading">Waiting for the monitoring service…</p></div></section>`;
   const content = $('#monitor-content'), error = $('#monitor-error'), updated = $('#monitor-updated'), refresh = $('#monitor-refresh');
   let snapshot, busy = false, bucketSort = 'bytes';
   const current = () => content.isConnected && state.data && state.page === 'infrastructure';
   const stamp = (section, age) => `${metricBadge(metricState(section, age))}<span class="subtle">Updated ${esc(metricTime(section?.updatedAt))}</span>`;
-  const card = (label, value, note) => `<article class="metric-card"><span>${esc(label)}</span><strong>${esc(value)}</strong><small>${esc(note)}</small></article>`;
+  const card = (label, value, note) => `<article class="metric-card card"><span>${esc(label)}</span><strong class="tabular">${esc(value)}</strong><small>${esc(note)}</small></article>`;
   function draw() {
     const { services, containers, postgres, storage, disk } = snapshot;
     const pg = postgres?.data || {}, buckets = storage?.data?.buckets || [], rows = containers?.data || [];
@@ -83,7 +86,7 @@ function renderInfrastructure() {
     } catch (e) {
       if (!current()) return;
       // The alert speaks when the error changes, not again on every failed poll.
-      if (error.textContent !== e.message) { error.className = 'alert'; error.textContent = e.message; }
+      if (error.textContent !== e.message) { error.className = 'notice error'; error.textContent = e.message; }
       updated.textContent = snapshot ? 'Connection lost · showing last received readings' : 'Monitoring unavailable · retrying every 15 seconds';
       if (snapshot) {
         snapshot = { ...snapshot, ...Object.fromEntries(['services', 'postgres', 'containers', 'storage', 'disk'].map(key => [key, { ...snapshot[key], status: 'unavailable' }])) };

@@ -28,7 +28,7 @@ try {
     return route.fulfill({body: await readFile(asset), contentType});
   });
   await page.goto('http://navigation.test');
-  await expect(page.getByRole('heading', {name: 'Teams.', exact: true})).toBeVisible();
+  await expect(page.getByRole('heading', {name: 'Teams', exact: true})).toBeVisible();
   // One header row; no breadcrumb strip, no counters, and nothing read-only for a platform administrator.
   await expect(page.locator('.topbar, .stats, .read-only-badge, .read-only-bar')).toHaveCount(0);
   await expect(page.locator('.header nav .nav-item')).toHaveText(['Teams', 'Users', 'Databases0', 'Data shares', 'Catalog', 'Infrastructure']);
@@ -42,7 +42,7 @@ try {
   await page.keyboard.press('Enter');
   await expect(account).toHaveAttribute('aria-expanded', 'true');
   await expect(accountMenu.locator('.account-identity')).toHaveText('ada.adminPlatform administratorpolaris online');
-  await expect(accountMenu.getByRole('button')).toHaveText(['Getting started', 'Light / ○', 'Sign out']);
+  await expect(accountMenu.getByRole('button')).toHaveText(['Getting started', 'Light theme', 'Sign out']);
   await page.keyboard.press('Tab');
   await expect(page.getByRole('button', {name: 'Getting started'})).toBeFocused();
   await page.keyboard.press('Escape');
@@ -54,7 +54,7 @@ try {
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
   await expect(accountMenu).toBeVisible();
   await page.getByRole('button', {name: 'Switch to dark mode'}).click();
-  await page.getByRole('heading', {name: 'Teams.', exact: true}).click();
+  await page.getByRole('heading', {name: 'Teams', exact: true}).click();
   await expect(accountMenu).toBeHidden();
   // The Apps menu: the user portal's pages and the extensions, each in a new tab; one menu open at a time.
   const apps = page.locator('.apps-toggle'), appsMenu = page.locator('.apps-menu');
@@ -82,15 +82,15 @@ try {
   // The Apps menu survives a new page: it still opens, and closes on a click elsewhere.
   await apps.click();
   await expect(appsMenu).toBeVisible();
-  await page.getByRole('heading', {name: 'Users.', exact: true}).click();
+  await page.getByRole('heading', {name: 'Users', exact: true}).click();
   await expect(appsMenu).toBeHidden();
   await page.reload();
-  await expect(page.getByRole('heading', {name: 'Users.', exact: true})).toBeVisible();
+  await expect(page.getByRole('heading', {name: 'Users', exact: true})).toBeVisible();
   await page.getByRole('button', {name: 'Teams', exact: true}).click();
   await page.goBack();
-  await expect(page.getByRole('heading', {name: 'Users.', exact: true})).toBeVisible();
+  await expect(page.getByRole('heading', {name: 'Users', exact: true})).toBeVisible();
   await page.goForward();
-  await expect(page.getByRole('heading', {name: 'Teams.', exact: true})).toBeVisible();
+  await expect(page.getByRole('heading', {name: 'Teams', exact: true})).toBeVisible();
   await page.getByRole('button', {name: 'Users', exact: true}).click();
   await page.getByRole('button', {name: 'Create user', exact: true}).first().click();
   await page.locator('#modal-form input[name=name]').fill('draft-user');
@@ -116,38 +116,38 @@ try {
   // A status message stays on its page and is cleared by navigation.
   await page.locator('tbody tr').filter({hasText: 'alice-renamed'}).getByRole('button', {name: 'Edit access'}).click();
   await page.getByRole('dialog').getByRole('button', {name: 'Save', exact: true}).click();
-  await expect(page.locator('#status')).toHaveText('[ Team access and permissions updated. ]');
+  await expect(page.locator('#status')).toHaveText('Team access and permissions updated.');
   await page.clock.runFor(31000);
-  await expect(page.locator('#status')).toHaveText('[ Team access and permissions updated. ]');
+  await expect(page.locator('#status')).toHaveText('Team access and permissions updated.');
   await page.getByRole('button', {name: 'Teams', exact: true}).click();
   await expect(page.locator('#status')).toBeEmpty();
   await page.goBack();
-  await expect(page.getByRole('heading', {name: 'Users.', exact: true})).toBeVisible();
+  await expect(page.getByRole('heading', {name: 'Users', exact: true})).toBeVisible();
   await expect(page.locator('#status')).toBeEmpty();
   // Getting started: portal, MCP agent and API, with commands for this origin. It sits in the account menu, so a narrower window keeps it.
   await page.setViewportSize({width: 1100, height: 800});
   await expect(page.getByRole('button', {name: 'Getting started'})).toHaveCount(0);
   await account.click();
   await page.getByRole('button', {name: 'Getting started'}).click();
-  await expect(page.getByRole('heading', {name: 'Getting started.', exact: true})).toBeVisible();
+  await expect(page.getByRole('heading', {name: 'Getting started', exact: true})).toBeVisible();
   await expect(accountMenu).toBeHidden();
   expect(await overflow(page)).toBeLessThanOrEqual(0);
   await page.setViewportSize({width: 1440, height: 1000});
-  for (const name of ['Point and click.', 'Ask an AI agent.', 'Script it.']) await expect(page.getByRole('heading', {name, exact: true})).toBeVisible();
+  for (const name of ['Point and click', 'Ask an AI agent', 'Script it']) await expect(page.getByRole('heading', {name, exact: true})).toBeVisible();
   await expect(page.locator('#guide-agent pre')).toHaveCount(2);
   await expect(page.locator('#guide-agent pre').first()).toHaveText('http://navigation.test/mcp');
   await expect(page.locator('#guide-agent pre').last()).toHaveText('iceberg-admin-mcp');
   await expect(page.locator('#guide-agent a[href="https://sanderdw.github.io/iceberg-data-platform/ai-agents/"]')).toBeVisible();
   await expect(page.locator('#guide-api pre').first()).toContainText("post('/api/identity/users'");
   await expect(page.locator('#guide-api a[href="/docs"]')).toBeVisible();
-  await page.getByRole('button', {name: /02 \/ AGENT/}).click();
+  await page.getByRole('button', {name: /^AI agent/}).click();
   await expect(page.locator('#guide-agent')).toBeInViewport();
   await page.screenshot({path: 'test-results/navigation/guide.png', fullPage: true});
   await page.setViewportSize({width: 390, height: 844});
   expect(await overflow(page)).toBeLessThanOrEqual(0);
   await page.screenshot({path: 'test-results/navigation/guide-mobile.png', fullPage: true});
   await page.getByRole('button', {name: 'Start with a team'}).click();
-  await expect(page.getByRole('heading', {name: 'Teams.', exact: true})).toBeVisible();
+  await expect(page.getByRole('heading', {name: 'Teams', exact: true})).toBeVisible();
   // A phone: nothing scrolls sideways, and both menus stay on the screen.
   expect(await overflow(page)).toBeLessThanOrEqual(0);
   for (const [toggle, menu] of [[account, accountMenu], [apps, appsMenu]]) {
@@ -176,7 +176,7 @@ try {
     return route.fulfill({body: await readFile(asset), contentType});
   });
   await readOnly.goto('http://navigation.test');
-  await expect(readOnly.getByRole('heading', {name: 'Teams.', exact: true})).toBeVisible();
+  await expect(readOnly.getByRole('heading', {name: 'Teams', exact: true})).toBeVisible();
   // Two signals: the pill in the header, and one bar on the pages where a team administrator could expect to change something.
   await expect(readOnly.locator('.header .read-only-badge')).toHaveText('Read-only');
   const bar = readOnly.locator('.read-only-bar'), workspacesLink = bar.getByRole('link', {name: 'Open Workspaces ↗', exact: true});
@@ -202,7 +202,7 @@ try {
   await expect(readOnly.locator('tbody')).toContainText('sales');
   for (const name of ['Create database', 'Rename', 'Move', 'Delete']) await expect(readOnly.getByRole('button', {name, exact: true})).toHaveCount(0);
   await readOnly.screenshot({path: 'test-results/navigation/read-only.png', fullPage: true});
-  for (const [name, heading, shown] of [['Users', 'Users.', 1], ['Data shares', 'Data shares.', 1], ['Catalog', 'Catalog.', 0], ['Teams', 'Teams.', 1]]) {
+  for (const [name, heading, shown] of [['Users', 'Users', 1], ['Data shares', 'Data shares', 1], ['Catalog', 'Catalog', 0], ['Teams', 'Teams', 1]]) {
     await readOnly.getByRole('button', {name, exact: true}).click();
     await expect(readOnly.getByRole('heading', {name: heading, exact: true})).toBeVisible();
     await expect(bar).toHaveCount(shown);

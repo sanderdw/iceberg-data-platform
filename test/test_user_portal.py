@@ -983,13 +983,16 @@ def test_the_workspace_says_whether_the_examples_are_offered(users, monkeypatch)
 
 
 def test_the_user_portal_serves_the_platforms_header_menus(users):
-    """The Apps and account menus are the administration portal's copies of contracts/bridge/v1."""
+    """The design system and the Apps and account menus are the administration portal's copies of contracts/."""
     root = Path(__file__).resolve().parent.parent
     page = users.client.get("/").text
     for menu in ("apps-menu", "account-menu"):
         for name in (f"{menu}.js", f"{menu}.css"):
             assert users.client.get(f"/{name}").content == (root / "contracts/bridge/v1" / menu / name).read_bytes()
             assert f'"/{name}"' in page
+    design_system = (root / "contracts/design-system/v1/design-system.css").read_bytes()
+    assert users.client.get("/design-system.css").content == design_system
+    assert page.index('"/design-system.css"') < page.index('"/apps-menu.css"') < page.index('"/style.css"')
 
 
 def test_the_apps_menu_lists_the_pages_in_the_order_of_the_navigation():

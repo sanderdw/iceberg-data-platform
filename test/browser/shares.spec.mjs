@@ -38,7 +38,7 @@ test('portal admin reviews and revokes data shares', async ({ page, context }) =
   await expect(page.locator('dialog, .modal').first()).toContainText('stops working immediately');
   expect(revoked).toEqual([]);
   await page.getByRole('button', { name: 'Revoke', exact: true }).last().click();
-  await expect(page.locator('#share-table')).toContainText('[ NO DATA SHARES ]');
+  await expect(page.locator('#share-table')).toContainText('No data shares yet');
   expect(revoked).toEqual([`/api/shares/${id}`]);
   expect(errors).toEqual([]);
 });

@@ -49,7 +49,7 @@ try {
       body = {columns: ['meter_id', 'kwh'], rows: [['9007199254740993', '1.25'], ['2', null]], snapshotId: input.snapshot_id, limit: 100};
     }
     if (body) return route.fulfill({json: body});
-    const asset = path === '/' ? 'user_portal/public/index.html' : path.startsWith('/fonts/') || /^\/(favicon\.svg|(apps|account)-menu\.(js|css))$/.test(path) ? `public${path}` : `user_portal/public${path}`;
+    const asset = path === '/' ? 'user_portal/public/index.html' : path.startsWith('/fonts/') || /^\/(favicon\.svg|design-system\.css|(apps|account)-menu\.(js|css))$/.test(path) ? `public${path}` : `user_portal/public${path}`;
     const mime = path.endsWith('.js') ? 'text/javascript' : path.endsWith('.css') ? 'text/css' : path.endsWith('.ttf') ? 'font/ttf' : path.endsWith('.svg') ? 'image/svg+xml' : 'text/html';
     await route.fulfill({body: await readFile(asset), contentType: mime});
   });
@@ -96,7 +96,7 @@ try {
     await page.getByRole('tab', {name, exact: true}).click();
     await noOverflow(page, `${name} at 1280×800`);
   }
-  expect(await page.evaluate(() => document.querySelector('header').getBoundingClientRect().height)).toBe(60);
+  expect(await page.evaluate(() => document.querySelector('header').getBoundingClientRect().height)).toBe(64);
   await page.getByRole('tab', {name: 'Overview', exact: true}).click();
   await page.setViewportSize({width: 1440, height: 1050});
   await page.getByRole('tab', {name: 'Schema', exact: true}).click();

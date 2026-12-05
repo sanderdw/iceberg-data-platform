@@ -165,7 +165,7 @@ async function useDevelopment(page) {
 async function pickModel(page, namespace = NAMESPACE, model = MODEL, tables = MODEL_TABLES) {
   await page.locator('.share-tree summary').filter({hasText: namespace}).click();
   await page.locator('.share-tree .share-object').filter({hasText: 'Semantic model'}).filter({hasText: model}).locator('input').check();
-  await expect(page.locator('.share-selection')).toContainText(`SELECTED · ${tables + 1}`);
+  await expect(page.locator('.share-selection')).toContainText(`Selected ${tables + 1}`);
 }
 // A share for another team only: its members read the model with their own accounts, no credential.
 async function fillTeamShare(page, shareDatabase, share, ...model) {
