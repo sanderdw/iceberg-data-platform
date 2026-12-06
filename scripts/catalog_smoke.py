@@ -79,7 +79,7 @@ def main():
             )
             old_preview = run_preview(directory.preview_request(session, db, ns, "events", old, 100))
             assert len(old_preview["rows"]) == 100 and old_preview["snapshotId"] == old
-            assert old_preview["columns"] == ["id", "event", "details"]
+            assert [c["name"] for c in old_preview["columns"]] == ["id", "event", "details"]
             latest = run_preview(directory.preview_request(session, db, ns, "events", None, 100))
             assert latest["rows"][0][:2] == ["999", "new"] and len(latest["rows"]) == 1
             print(
@@ -144,7 +144,7 @@ def check_semantic_models(provider, directory, session, db, ns, credentials):
     assert loaded.status_code == 200
     assert httpx.put(
         f"{base}/events",
-        json={"document": semantic_document(model), "expected-entity-version": "1"},
+        json={"document": semantic_document(model), "entity-version": "1"},
         headers=reader_headers,
         timeout=15,
     ).status_code == 403

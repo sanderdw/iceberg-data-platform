@@ -335,10 +335,11 @@ def run_job(job: dict) -> dict:
     secrets_to_scrub = [t for t in (catalog_token, proxy_secret) if t]
     conn = duckdb.connect(config=settings)
     try:
-        conn.execute("LOAD httpfs; LOAD avro; LOAD iceberg;")
         conn.execute("SET TimeZone = 'UTC'")
-        conn.execute("SET iceberg_use_metadata_log = false")
-        conn.execute(f"CREATE SECRET polaris_proxy (TYPE iceberg, TOKEN {sql_literal(proxy_secret)})")
+        if owned_dbs or shared_dbs:
+            conn.execute("LOAD httpfs; LOAD avro; LOAD iceberg;")
+            conn.execute("SET iceberg_use_metadata_log = false")
+            conn.execute(f"CREATE SECRET polaris_proxy (TYPE iceberg, TOKEN {sql_literal(proxy_secret)})")
 
         owned_by_name: dict[str, str] = {}
         ro_clause = ", READ_ONLY" if mode != "write" else ""
