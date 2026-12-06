@@ -5,7 +5,7 @@ import { readFile, mkdir } from 'node:fs/promises';
 const overview = {health: {status: 'online', provider: 'polaris'}, databases: [], users: [], shares: [], teams: [{id: 'team-a', name: 'Analytics', description: ''}],
   extensions: [{id: 'dbt', origin: 'http://dbt.test', title: 'Pipelines', purpose: 'Build, test and schedule dbt models'}]};
 // What the session says about the user portal: the Apps menu and the read-only bar link to it.
-const workspaces = {userPortalUrl: 'http://workspaces.test', userPortalPages: [{id: 'catalog', title: 'Catalog', url: 'http://workspaces.test/#catalog'}, {id: 'notebooks', title: 'Notebooks', url: 'http://workspaces.test/#notebooks'}]};
+const workspaces = {userPortalUrl: 'http://workspaces.test', userPortalPages: [{id: 'catalog', title: 'Catalog', url: 'http://workspaces.test/#catalog'}, {id: 'sql', title: 'SQL', url: 'http://workspaces.test/#sql'}]};
 const overflow = target => target.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
 // The header's parts, to tell one row from a wrapped one.
 const headerRow = target => target.evaluate(() => {
@@ -64,7 +64,7 @@ try {
   await apps.click();
   await expect(apps).toHaveAttribute('aria-expanded', 'true');
   await expect(accountMenu).toBeHidden();
-  await expect(appsMenu.locator('a.apps-link strong')).toHaveText(['Catalog', 'Notebooks', 'Pipelines']);
+  await expect(appsMenu.locator('a.apps-link strong')).toHaveText(['Catalog', 'SQL', 'Pipelines']);
   await expect(appsMenu.getByRole('link', {name: /Catalog/})).toHaveAttribute('href', 'http://workspaces.test/#catalog');
   await expect(appsMenu.getByRole('link', {name: /Pipelines/})).toHaveAttribute('href', 'http://dbt.test/');
   for (const link of await appsMenu.locator('a.apps-link').all()) { await expect(link).toHaveAttribute('target', '_blank'); await expect(link).toHaveAttribute('rel', 'noopener'); }
@@ -177,14 +177,17 @@ try {
   });
   await readOnly.goto('http://navigation.test');
   await expect(readOnly.getByRole('heading', {name: 'Teams', exact: true})).toBeVisible();
-  // Two signals: the pill in the header, and one bar on the pages where a team administrator could expect to change something.
+  // Two signals: the pill in the header, and one info alert on the pages where a team administrator could expect to change something.
   await expect(readOnly.locator('.header .read-only-badge')).toHaveText('Read-only');
-  const bar = readOnly.locator('.read-only-bar'), workspacesLink = bar.getByRole('link', {name: 'Open Workspaces ↗', exact: true});
-  await expect(bar).toContainText('You have read-only access. Manage your team’s databases and data shares in Workspaces.');
+  const bar = readOnly.locator('.alert.read-only-bar'), workspacesLink = bar.getByRole('link', {name: 'Open Workspaces ↗', exact: true});
+  await expect(bar.locator('.alert-title')).toHaveText('Read-only access');
+  await expect(bar).toContainText('You can inspect everything here. Manage your team’s databases and data shares in Workspaces.');
+  await expect(workspacesLink).toHaveClass(/alert-action/);
   await expect(workspacesLink).toHaveAttribute('href', 'http://workspaces.test');
   await expect(workspacesLink).toHaveAttribute('target', '_blank');
   await expect(workspacesLink).toHaveAttribute('rel', 'noopener');
-  expect((await bar.boundingBox()).height).toBeLessThanOrEqual(48);
+  // A title and one line of message: the alert stays compact.
+  expect((await bar.boundingBox()).height).toBeLessThanOrEqual(80);
   // The widest header, on a laptop: still one row with every label in full, and nothing scrolls sideways.
   expect(await overflow(readOnly)).toBeLessThanOrEqual(0);
   header = await headerRow(readOnly);

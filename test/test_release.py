@@ -23,6 +23,7 @@ from scripts.release import (
     ingestion_bundle,
     installer_source,
     maintenance_bundle,
+    notebooks_bundle,
     release_channel,
     release_files,
     replication_bundle,
@@ -75,7 +76,26 @@ def release_tree(tmp_path):
         target = root / "extensions/ml" / name
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(ROOT / "extensions/ml" / name, target)
+    # And the Notebooks extension's compose file, setup and agent skill.
+    for name in ("pyproject.toml", "compose.yaml", "scripts/setup.py", "skills/notebooks/SKILL.md"):
+        target = root / "extensions/notebooks" / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(ROOT / "extensions/notebooks" / name, target)
     return root
+
+
+def test_notebooks_bundle_uses_its_published_images(release_tree):
+    version, files = notebooks_bundle(release_tree)
+    compose = files["notebooks/compose.yaml"].decode()
+    assert compose.count(f"image: ghcr.io/sanderdw/iceberg-notebooks:{version}\n") == 2
+    assert f"image: ghcr.io/sanderdw/iceberg-notebooks-runner:{version}\n" in compose
+    assert f"RUNNER_IMAGE: ${{RUNNER_IMAGE:-ghcr.io/sanderdw/iceberg-notebooks-runner:{version}}}" in compose
+    assert "build:" not in compose and "context:" not in compose
+    assert files["notebooks/scripts/setup.py"] == (
+        release_tree / "extensions/notebooks/scripts/setup.py").read_bytes()
+    assert files[".agents/skills/notebooks/SKILL.md"] == (
+        release_tree / "extensions/notebooks/skills/notebooks/SKILL.md").read_bytes()
+    assert ":preview-1" in notebooks_bundle(release_tree, "preview-1")[1]["notebooks/compose.yaml"].decode()
 
 
 def test_ml_bundle_uses_its_published_images(release_tree):
@@ -283,7 +303,7 @@ def test_source_archive_is_reproducible_and_excludes_local_state(release_tree):
         members = archive.getnames()
         assert any(name.endswith("/.env.example") for name in members)
         assert any(name.endswith("/LICENSE") for name in members)
-        assert any(name.endswith("/01_pyiceberg_neighborhood.py") for name in members)
+        assert any(name.endswith("/user_portal/sql/executor.py") for name in members)
         pgadmin = next(name for name in members if name.endswith("/pgadmin/servers.json"))
         assert archive.extractfile(pgadmin).read() == (release_tree / "pgadmin" / "servers.json").read_bytes()
         screenshot = next(name for name in members if name.endswith("/docs/portal.png"))
@@ -306,7 +326,7 @@ def test_known_local_secret_in_public_source_is_rejected(release_tree, env_file)
 @pytest.mark.parametrize("extension,key", [
     ("conversationalbi", "ANTHROPIC_API_KEY"), ("dbt", "LAUNCHER_TOKEN"), ("ingestion", "ING_SECRET_KEY"),
     ("maintenance", "LAUNCHER_TOKEN"), ("replication", "REP_SECRET_KEY"), ("replication", "LAUNCHER_TOKEN"),
-    ("evaluations", "LAUNCHER_TOKEN"), ("ml", "LAUNCHER_TOKEN"),
+    ("evaluations", "LAUNCHER_TOKEN"), ("ml", "LAUNCHER_TOKEN"), ("notebooks", "LAUNCHER_TOKEN"),
 ])
 def test_install_bundle_refuses_an_extensions_local_secret(release_tree, extension, key):
     secret = secrets.token_hex(24)
@@ -342,9 +362,8 @@ def test_install_bundle_pins_the_release_and_image_tags(release_tree, tag, image
         files = {name.split("/", 1)[1]: archive.extractfile(name).read() for name in archive.getnames()}
     admin = json.loads(files["compose.yaml"])
     users = json.loads(files["compose.users.yaml"])
-    notebook_image = users["services"]["notebook-image"]["image"]
-    assert users["services"]["users"]["environment"]["NOTEBOOK_IMAGE"] == notebook_image
-    assert notebook_image == f"ghcr.io/sanderdw/iceberg-data-platform-notebook:{image_tag}"
+    assert users["services"]["sql-worker"]["image"] == users["services"]["users"]["image"]
+    assert users["services"]["users"]["image"] == f"ghcr.io/sanderdw/iceberg-data-platform-users:{image_tag}"
     for model in (admin, users):
         for service in model["services"].values():
             if service["image"].startswith("ghcr.io/sanderdw/"):
@@ -381,6 +400,8 @@ def test_install_bundle_is_portable_and_excludes_secrets(release_tree):
     assert b"Read `.agents/skills/ingestion/SKILL.md`" in files[".claude/skills/ingestion/SKILL.md"]
     assert {"maintenance/compose.yaml", "maintenance/scripts/setup.py", ".agents/skills/maintenance/SKILL.md"} <= set(files)
     assert b"Read `.agents/skills/maintenance/SKILL.md`" in files[".claude/skills/maintenance/SKILL.md"]
+    assert {"notebooks/compose.yaml", "notebooks/scripts/setup.py", ".agents/skills/notebooks/SKILL.md"} <= set(files)
+    assert b"Read `.agents/skills/notebooks/SKILL.md`" in files[".claude/skills/notebooks/SKILL.md"]
     assert "pgadmin/servers.json" in files
     assert files["iceberg_connect.py"] == (release_tree / "user_portal/client/iceberg_connect.py").read_bytes()
     assert files["AGENTS.md"] == (release_tree / "user_portal/client/AGENTS.md").read_bytes()
@@ -488,8 +509,21 @@ def test_install_bundle_is_portable_and_excludes_secrets(release_tree):
         mnt["services"]["mnt-launcher"]["environment"]["LAUNCHER_TOKEN"])
     assert mnt["services"]["mnt-gateway"]["ports"][0]["published"] == "3013"
     assert mnt["networks"]["platform"]["name"] == platform_model["networks"]["default"]["name"]
-    assert workspace_model["services"]["users"]["environment"]["NOTEBOOK_IMAGE"] == (
-        f"ghcr.io/sanderdw/iceberg-data-platform-notebook:{image_tag}"
+    # And Notebooks.
+    subprocess.run([sys.executable, str(installed / "scripts/setup.py"), "--extension", "notebooks",
+                    "--origin", "http://localhost:3016", "--handshake", str(installed / "notebooks/.env.bridge")],
+                   check=True, capture_output=True)
+    subprocess.run([sys.executable, str(installed / "notebooks/scripts/setup.py")], check=True, capture_output=True)
+    nb = json.loads(subprocess.check_output(["docker", "compose", "-f", "notebooks/compose.yaml", "--profile",
+                                             "images", "config", "--format", "json"], cwd=installed))
+    assert nb["services"]["nb-gateway"]["image"].startswith("ghcr.io/sanderdw/iceberg-notebooks:")
+    assert nb["services"]["runner-image"]["image"] == nb["services"]["nb-launcher"]["environment"]["RUNNER_IMAGE"]
+    assert nb["services"]["nb-gateway"]["environment"]["LAUNCHER_TOKEN"] == (
+        nb["services"]["nb-launcher"]["environment"]["LAUNCHER_TOKEN"])
+    assert nb["services"]["nb-gateway"]["ports"][0]["published"] == "3016"
+    assert nb["networks"]["platform"]["name"] == platform_model["networks"]["default"]["name"]
+    assert workspace_model["services"]["sql-worker"]["image"] == (
+        f"ghcr.io/sanderdw/iceberg-data-platform-users:{image_tag}"
     )
     assert platform_model["networks"]["default"]["name"] == workspace_model["networks"]["catalog"]["name"]
     assert platform_model["volumes"]["keycloak-data"]["name"] == "iceberg-platform_keycloak-data"

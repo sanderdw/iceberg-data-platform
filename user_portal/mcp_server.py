@@ -55,7 +55,9 @@ query_semantic_model: name metrics (a dataset's own metric as DATASET.metric), d
 (DATASET.field, optional time grain) and filters; it
 compiles the model's agreed SQL and reads with the user's own grants. Find the exact value to filter
 on, such as a region's spelling, with list_dimension_values instead of guessing. State the metric
-definition, filters and period with every answer, and use preview_rows only to look at raw rows. All tools read with the user's Polaris grants; none runs free-form SQL.
+definition, filters and period with every answer, and use preview_rows only to look at raw rows.
+For ad-hoc exploration beyond a semantic model, use run_sql_read (DuckDB SQL, read-only, scoped to one team and environment with the user's own grants, including received team shares). Prefer query_semantic_model for governed business metrics.
+Writers and team administrators can run DDL/DML and CREATE/DROP VIEW with run_sql_write; always ask the user before destructive SQL or writes in production. Saved SQL queries shared within a team and environment can be managed with list_saved_queries, get_saved_query, save_query and delete_saved_query. All tools act with the user's own Polaris grants.
 No tool uploads files or fetches URLs. To load data from elsewhere (a file, an API, another
 database), use the Ingestion (dlt) extension's MCP server when it is installed (the Replication
 (OLake) extension's to keep a database in step, with its updates and deletes), or write a uv
@@ -203,7 +205,7 @@ def session_for(access):
     )
 
 
-def create_mcp(directory, oidc, *, lock, previews, query_wait=15.0):
+def create_mcp(directory, oidc, *, lock, previews, query_wait=15.0, sql_service=None):
     mcp = mcp_server("iceberg-workspaces", oidc, USER_MCP_CLIENT_ID, title="Iceberg Workspaces", instructions=INSTRUCTIONS)
 
     @asynccontextmanager
@@ -386,7 +388,7 @@ def create_mcp(directory, oidc, *, lock, previews, query_wait=15.0):
     async def preview_rows(
         database: DatabaseId, namespace: Namespace, table: Name, limit: Limit = 20, snapshot_id: Snapshot = None
     ) -> dict[str, Any]:
-        """Up to 100 rows of a table rendered as text, at the current or a given snapshot."""
+        """Up to 100 rows of a table rendered as text, with each column's type, at the current or a given snapshot."""
         parts = namespace_parts(namespace, table)
         if not parts:
             raise ToolError("Select a namespace.")
@@ -585,5 +587,137 @@ def create_mcp(directory, oidc, *, lock, previews, query_wait=15.0):
         """Delete a share: all access through it ends immediately. confirm_name must equal the share's name."""
         session = await owned_share(database, share)
         return await query(directory.delete_share, session, share, confirm_name)
+
+    if sql_service is not None:
+        async def resolve_sql_session(team: str, environment: str):
+            session, profile = await resolve()
+            session.name = profile["user"]["name"]
+            session.team = team
+            session.environment = environment
+            session.all_teams = False
+            return session
+
+        @mcp.tool(annotations=READ_ONLY)
+        async def run_sql_read(
+            team: TeamId,
+            environment: Environment,
+            sql: Annotated[str, Field(min_length=1, max_length=200_000, description="Read-only DuckDB SQL query.")],
+            default_database: str | None = None,
+            limit: Annotated[int, Field(ge=1, le=10000)] = 200,
+        ) -> dict[str, Any]:
+            """Execute read-only DuckDB SQL against databases (and received shares) in one team and environment.
+
+            Prefer query_semantic_model for governed business metrics; use run_sql_read for ad-hoc exploration.
+            """
+            session = await resolve_sql_session(team, environment)
+            try:
+                return await sql_service.run_query(
+                    session,
+                    sql=sql,
+                    mode="read",
+                    default_database=default_database,
+                    limit=limit,
+                    team=team,
+                    environment=environment,
+                )
+            except ServiceError as exc:
+                raise ToolError(str(exc)) from None
+
+        @mcp.tool(annotations=DESTRUCTIVE)
+        async def run_sql_write(
+            team: TeamId,
+            environment: Environment,
+            sql: Annotated[str, Field(min_length=1, max_length=200_000, description="DuckDB DDL/DML SQL script.")],
+            default_database: str | None = None,
+            limit: Annotated[int, Field(ge=1, le=10000)] = 200,
+        ) -> dict[str, Any]:
+            """Execute write DuckDB SQL (CREATE/DROP SCHEMA, TABLE, VIEW, INSERT, UPDATE, DELETE, MERGE).
+
+            Requires the Writer or Administrator role in the team. Ask the user before mutating data or writing
+            in production.
+            """
+            session = await resolve_sql_session(team, environment)
+            try:
+                return await sql_service.run_query(
+                    session,
+                    sql=sql,
+                    mode="write",
+                    default_database=default_database,
+                    limit=limit,
+                    team=team,
+                    environment=environment,
+                )
+            except ServiceError as exc:
+                raise ToolError(str(exc)) from None
+
+        @mcp.tool(annotations=READ_ONLY)
+        async def list_saved_queries(
+            team: TeamId,
+            environment: Environment,
+            search: str = "",
+        ) -> dict[str, Any]:
+            """List saved SQL queries shared by a team in one environment."""
+            session = await resolve_sql_session(team, environment)
+            try:
+                return await sql_service.list_saved_queries(
+                    session, team=team, environment=environment, search=search
+                )
+            except ServiceError as exc:
+                raise ToolError(str(exc)) from None
+
+        @mcp.tool(annotations=READ_ONLY)
+        async def get_saved_query(
+            team: TeamId,
+            environment: Environment,
+            saved_query: Annotated[str, Field(pattern=r"^sq-[a-f0-9]{32}$")],
+        ) -> dict[str, Any]:
+            """Read a saved SQL query by its id."""
+            session = await resolve_sql_session(team, environment)
+            try:
+                return await sql_service.get_saved_query(
+                    session, saved_query, team=team, environment=environment
+                )
+            except ServiceError as exc:
+                raise ToolError(str(exc)) from None
+
+        @mcp.tool(annotations=CREATE)
+        async def save_query(
+            team: TeamId,
+            environment: Environment,
+            name: Annotated[str, Field(min_length=1, max_length=80)],
+            sql: Annotated[str, Field(min_length=1, max_length=200_000)],
+            description: str = "",
+            default_database: str | None = None,
+        ) -> dict[str, Any]:
+            """Save a team-shared SQL query in one environment (requires Writer or Administrator role)."""
+            session = await resolve_sql_session(team, environment)
+            try:
+                return await sql_service.create_saved_query(
+                    session,
+                    name=name,
+                    sql=sql,
+                    description=description,
+                    default_database=default_database,
+                    team=team,
+                    environment=environment,
+                )
+            except ServiceError as exc:
+                raise ToolError(str(exc)) from None
+
+        @mcp.tool(annotations=DESTRUCTIVE)
+        async def delete_saved_query(
+            team: TeamId,
+            environment: Environment,
+            saved_query: Annotated[str, Field(pattern=r"^sq-[a-f0-9]{32}$")],
+            confirm_name: str,
+        ) -> dict[str, Any]:
+            """Delete a saved SQL query; confirm_name must match its exact name."""
+            session = await resolve_sql_session(team, environment)
+            try:
+                return await sql_service.delete_saved_query(
+                    session, saved_query, confirm_name=confirm_name, team=team, environment=environment
+                )
+            except ServiceError as exc:
+                raise ToolError(str(exc)) from None
 
     return mcp

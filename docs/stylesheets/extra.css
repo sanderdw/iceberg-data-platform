@@ -42,6 +42,7 @@
   --quiet-text: #b5dcee;
   --quiet-border: #23485a;
   --fail-quiet: #2d1012;
+  --alert-info: #29a9eb; --alert-warning: #d4a843; --alert-error: #ff5c63; --alert-success: #4a9e5c;
   --md-typeset-table-color--light: #111;
   --md-code-fg-color: #e8e8e8;
   --md-code-bg-color: #111;
@@ -93,6 +94,7 @@
   --quiet-text: #0d4a62;
   --quiet-border: #c2dbe6;
   --fail-quiet: #fbe4e5;
+  --alert-info: #0277bd; --alert-warning: #7d6000; --alert-error: #b8141b; --alert-success: #2a7340;
   --md-default-bg-color--lighter: #fff;
   --md-default-bg-color--lightest: #f0f0f0;
   --md-code-fg-color: #1a1a1a;
@@ -157,17 +159,20 @@
 }
 .md-typeset table:not([class]) td { border-top: 1px solid var(--md-default-fg-color--lightest); }
 .md-typeset table:not([class]) tbody tr:hover { background: var(--md-default-bg-color--lightest); box-shadow: none; }
+/* Admonitions are the design system's alerts: the type's colour tints the box at 12% and colours the icon. */
 .md-typeset .admonition,
 .md-typeset details {
+  --alert-color: var(--alert-info);
   border: 0;
   border-radius: 12px;
-  background: var(--md-default-bg-color--lightest);
+  background: color-mix(in srgb, var(--alert-color) 12%, transparent);
   box-shadow: none;
 }
-.md-typeset :is(.admonition-title, summary) { background: transparent; font-weight: 500; }
-.md-typeset :is(.admonition-title, summary)::before { background-color: var(--md-default-fg-color--light); }
-.md-typeset :is(.admonition, details):is(.warning, .danger, .failure, .bug, .error) { background: var(--fail-quiet); }
-.md-typeset :is(.admonition, details):is(.warning, .danger, .failure, .bug, .error) > :is(.admonition-title, summary)::before { background-color: var(--accent-red); }
+.md-typeset :is(.admonition, details):is(.warning, .caution, .attention, .question, .help, .faq) { --alert-color: var(--alert-warning); }
+.md-typeset :is(.admonition, details):is(.danger, .error, .failure, .fail, .missing, .bug) { --alert-color: var(--alert-error); }
+.md-typeset :is(.admonition, details):is(.success, .check, .done) { --alert-color: var(--alert-success); }
+.md-typeset :is(.admonition-title, summary) { background: transparent; font-weight: 500; color: var(--heading-color); }
+.md-typeset :is(.admonition, details) > :is(.admonition-title, summary)::before { background-color: var(--alert-color); }
 
 /* A colour sample in the design system's tables. */
 .md-typeset .swatch { display: inline-block; width: 1em; height: 1em; margin-right: .35em; vertical-align: -.15em; border-radius: 4px; box-shadow: inset 0 0 0 1px var(--md-default-fg-color--lightest); }

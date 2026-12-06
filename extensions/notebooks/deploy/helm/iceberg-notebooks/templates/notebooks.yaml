@@ -1,0 +1,127 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: nb-launcher
+  labels:
+    {{- include "nb.labels" . | nindent 4 }}
+automountServiceAccountToken: false
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: nb-gateway
+  labels:
+    {{- include "nb.labels" . | nindent 4 }}
+spec:
+  selector:
+    {{- include "nb.selector" . | nindent 4 }}
+  ports:
+    - {name: http, port: 3016}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: notebooks
+  labels:
+    {{- include "nb.labels" . | nindent 4 }}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector:
+    matchLabels:
+      {{- include "nb.selector" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "nb.labels" . | nindent 8 }}
+        app.kubernetes.io/component: notebooks
+    spec:
+      serviceAccountName: nb-launcher
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      {{- include "nb.pullSecrets" . | nindent 6 }}
+      securityContext:
+        fsGroup: 10001
+        fsGroupChangePolicy: OnRootMismatch
+      containers:
+        - name: portal
+          image: {{ include "nb.image" (dict "root" . "name" "portal") }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          envFrom:
+            - secretRef: {name: {{ .Values.bridgeSecret }}}
+          env:
+            {{- include "nb.otelEnv" . | nindent 12 }}
+            - {name: NOTEBOOKS_PORT, value: "3016"}
+            - {name: LAUNCHER_URL, value: "http://localhost:3026"}
+            - name: LAUNCHER_TOKEN
+              valueFrom: {secretKeyRef: {name: iceberg-notebooks, key: LAUNCHER_TOKEN}}
+            - {name: MAX_NOTEBOOKS, value: {{ .Values.notebooks.maxConcurrent | quote }}}
+            - {name: NOTEBOOK_EXAMPLES, value: {{ .Values.notebooks.examples | quote }}}
+            - {name: NOTEBOOK_START_SECONDS, value: {{ .Values.notebooks.startSeconds | quote }}}
+            - {name: HOME, value: /tmp}
+          ports:
+            - {name: http, containerPort: 3016}
+          readinessProbe:
+            httpGet: {path: /api/health, port: http}
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: {path: /api/health, port: http}
+            periodSeconds: 20
+            failureThreshold: 6
+            initialDelaySeconds: 20
+          resources:
+            requests: {cpu: 50m, memory: 256Mi}
+            limits: {memory: 1Gi}
+          {{- include "nb.restricted" . | nindent 10 }}
+          volumeMounts:
+            - {name: tmp, mountPath: /tmp}
+        - name: launcher
+          image: {{ include "nb.image" (dict "root" . "name" "portal") }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: [/app/.venv/bin/uvicorn, "launcher.app:create_app", --factory, --host, 127.0.0.1, --port, "3026", --no-access-log]
+          env:
+            - name: LAUNCHER_TOKEN
+              valueFrom: {secretKeyRef: {name: iceberg-notebooks, key: LAUNCHER_TOKEN}}
+            - {name: LAUNCHER_BACKEND, value: kubernetes}
+            - name: NOTEBOOK_NAMESPACE
+              value: {{ include "nb.namespace" . | quote }}
+            - name: RUNNER_IMAGE
+              value: {{ include "nb.image" (dict "root" . "name" "runner") | quote }}
+            - name: NOTEBOOK_PULL_POLICY
+              value: {{ .Values.image.pullPolicy | quote }}
+            - name: NOTEBOOK_PULL_SECRETS
+              value: {{ $names := list }}{{ range .Values.imagePullSecrets }}{{ $names = append $names .name }}{{ end }}{{ join "," $names | quote }}
+            - {name: NOTEBOOK_STACK_NAME, value: iceberg-notebooks}
+            - {name: GATEWAY_PORT, value: "3016"}
+            - {name: MAX_NOTEBOOKS, value: {{ .Values.notebooks.maxConcurrent | quote }}}
+            - {name: NOTEBOOK_MEMORY, value: {{ .Values.notebooks.memory | quote }}}
+            - {name: NOTEBOOK_MEMORY_REQUEST, value: {{ .Values.notebooks.memoryRequest | quote }}}
+            - {name: NOTEBOOK_STORAGE, value: {{ .Values.notebooks.storage | quote }}}
+            {{- if .Values.notebooks.storageClass }}
+            - {name: NOTEBOOK_STORAGE_CLASS, value: {{ .Values.notebooks.storageClass | quote }}}
+            {{- end }}
+            - {name: NOTEBOOK_START_SECONDS, value: {{ .Values.notebooks.startSeconds | quote }}}
+          ports:
+            - {name: launcher, containerPort: 3026}
+          readinessProbe:
+            httpGet: {path: /health, port: launcher}
+            periodSeconds: 10
+          resources:
+            requests: {cpu: 20m, memory: 128Mi}
+            limits: {memory: 512Mi}
+          {{- include "nb.restricted" . | nindent 10 }}
+          volumeMounts:
+            - {name: tmp-launcher, mountPath: /tmp}
+            - {name: api, mountPath: /var/run/secrets/kubernetes.io/serviceaccount, readOnly: true}
+      volumes:
+        - {name: tmp, emptyDir: {}}
+        - {name: tmp-launcher, emptyDir: {}}
+        - name: api
+          projected:
+            sources:
+              - serviceAccountToken: {path: token, expirationSeconds: 3600}
+              - configMap:
+                  name: kube-root-ca.crt
+                  items: [{key: ca.crt, path: ca.crt}]
+              - downwardAPI:
+                  items: [{path: namespace, fieldRef: {fieldPath: metadata.namespace}}]

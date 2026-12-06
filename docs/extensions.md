@@ -1,9 +1,10 @@
 # Extensions
 
-The core platform stays small: catalog, storage, identity, portals and notebooks. Larger capabilities live in **extensions**. Each one has its own version and releases, and works with your data only through the platform's sign-in, catalog and storage, with the same grants as you.
+The core platform stays small: catalog, storage, identity, portals and the built-in SQL workbench, with no Docker socket. Larger capabilities live in **extensions**. Each one has its own version and releases, and works with your data only through the platform's sign-in, catalog and storage, with the same grants as you.
 
 | Extension | What it adds |
 | --- | --- |
+| [Notebooks (marimo)](notebooks.md) | Interactive Python notebooks with PyIceberg, DuckDB, Polars, dlt and eleven worked examples. Each session runs in an isolated container (a Pod on [Kubernetes](install-kubernetes.md)) and signs in **as you** via short-lived scoped Bridge `user-tokens`. Shared `/work` filespace per team and environment, plus an API and MCP server |
 | [Conversational BI](conversational-bi.md) | Ask questions about your own and shared semantic models in a chat. Answers come from governed queries compiled from the model, shown as generative UI: query cards, charts, tables and KPIs. Also an API and MCP server |
 | [dbt pipelines](dbt.md) | AI agents build, test and schedule dbt v2 pipelines on your team's tables through an API and MCP server. Each run is an isolated container (a Kubernetes Job on [Kubernetes](install-kubernetes.md)) that writes as the team's service account. A viewer shows each pipeline per environment, and writers edit a model there on a branch. Tables it builds show where they come from under **Produced by** |
 | [Ingestion (dlt)](ingestion.md) | Load REST APIs, PostgreSQL and MySQL or MariaDB tables, and CSV, JSONL or Parquet files into your team's databases with declarative [dlt](https://dlthub.com/docs) pipelines, on demand or on a schedule. Through a page, an API and an MCP server. Each run is an isolated container (a Kubernetes Job on Kubernetes) that writes as the team's service account. Tables it loads show **Produced by dlt** |
@@ -23,11 +24,11 @@ The installer adds extensions. In a terminal it asks for each one. To install wi
 
 ```bash
 curl -fsSL https://github.com/sanderdw/iceberg-data-platform/releases/latest/download/install.sh | \
-  ICEBERG_EXTENSIONS=conversationalbi,dbt,ingestion,replication,maintenance,evaluations,ml sh
+  ICEBERG_EXTENSIONS=conversationalbi,dbt,ingestion,replication,maintenance,evaluations,ml,notebooks sh
 ```
 
 ```powershell
-$env:ICEBERG_EXTENSIONS = 'conversationalbi,dbt,ingestion,replication,maintenance,evaluations,ml'
+$env:ICEBERG_EXTENSIONS = 'conversationalbi,dbt,ingestion,replication,maintenance,evaluations,ml,notebooks'
 irm https://github.com/sanderdw/iceberg-data-platform/releases/latest/download/install.ps1 | iex
 ```
 
@@ -35,8 +36,11 @@ irm https://github.com/sanderdw/iceberg-data-platform/releases/latest/download/i
 
 On Kubernetes, extensions have their own Helm charts; see [Install on Kubernetes](install-kubernetes.md#add-extensions). OpenMetadata has no chart yet and runs with Compose only.
 
-## Service accounts
+## Service accounts and personal tokens
 
-An extension acts for a team through a service account (an automation principal) for one environment. Only a team administrator enables it, the same way in every extension: under **Settings** › **Environments** (Settings is in the header), with an AI agent (`enable_environment`, `disable_environment`) or with `POST` and `DELETE /api/v1/teams/{team}/environments/{environment}`. The user portal's **Team overview** shows where each extension is enabled for the team, with a link to its Settings. Every extension has the same header: **Settings**, **Apps** and your username, which holds the light or dark theme and **Sign out**. The account can write to the team's databases in that environment, and reads the data shares the team received there. Platform administrators see every service account on the administration portal's Teams page and can revoke it; see the [administration guide](admin-guide.md#extension-service-accounts). The [security model](security.md) has the details.
+An extension must be enabled by a team administrator once per environment before it can touch that environment's data: under **Settings** › **Environments** (Settings is in the header), with an AI agent (`enable_environment`, `disable_environment`) or with `POST` and `DELETE /api/v1/teams/{team}/environments/{environment}`. The user portal's **Team overview** shows where each extension is enabled for the team, with a link to its Settings. Every extension has the same header: **Settings**, **Apps** and your username, which holds the light or dark theme and **Sign out**.
+
+- **Service accounts (automation principals):** scheduled and background extensions (dbt, Ingestion, Replication, Maintenance, Conversational BI, Evaluations, Machine Learning) act through a per-environment service account. It can write to the team's databases in that environment and reads the data shares the team received there. Platform administrators see every service account on the administration portal's Teams page and can revoke it; see the [administration guide](admin-guide.md#extension-service-accounts).
+- **Scoped personal tokens (`user-tokens`):** interactive extensions such as [Notebooks](notebooks.md) can instead request a short-lived Polaris token from the Bridge on behalf of the signed-in user, scoped strictly to that one team and environment. Polaris then enforces that person's own read or write role directly, still behind the team administrator's enable switch. The [security model](security.md) has the details.
 
 How extensions connect to the core is described in the [Extension Bridge](develop/extension-bridge.md).

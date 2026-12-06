@@ -8,8 +8,9 @@ Each server has its own address and its own Keycloak client. The client ID is th
 
 | Server | Keycloak client | On localhost | Over https, for example | For |
 | --- | --- | --- | --- | --- |
-| User portal | `iceberg-user-mcp` | `http://localhost:3002/mcp` | `https://users.<domain>/mcp` | Databases, catalog, semantic models and data shares, as you. See [core MCP tools](mcp.md) |
+| User portal | `iceberg-user-mcp` | `http://localhost:3002/mcp` | `https://users.<domain>/mcp` | Databases, catalog, SQL workbench, semantic models and data shares, as you. See [core MCP tools](mcp.md) |
 | Administration portal | `iceberg-admin-mcp` | `http://localhost:3000/mcp` | `https://admin.<domain>/mcp` | Teams, users and databases, with the `platform-admin` role. See the [administration guide](admin-guide.md#connect-an-mcp-client) |
+| Notebooks (marimo) | `iceberg-notebooks-mcp` | `http://localhost:3016/mcp` | `https://notebooks.<domain>/mcp` | Launching and managing interactive Python notebooks as you. See [Notebooks](notebooks.md#api-and-mcp-server) |
 | Conversational BI | `iceberg-conversationalbi-mcp` | `http://localhost:3007/mcp` | `https://cbi.<domain>/mcp` | Governed questions over semantic models. See [Conversational BI](conversational-bi.md#mcp-tools) |
 | dbt pipelines | `iceberg-dbt-mcp` | `http://localhost:3004/mcp` | `https://dbt.<domain>/mcp` | Building, testing and scheduling pipelines. See [dbt pipelines](dbt.md#mcp-tools) |
 | Ingestion (dlt) | `iceberg-ingestion-mcp` | `http://localhost:3008/mcp` | `https://ingest.<domain>/mcp` | Loading APIs, files and one-time database copies. See [Ingestion (dlt)](ingestion.md#mcp-tools) |

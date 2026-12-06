@@ -47,10 +47,10 @@ SOURCE_DIRS = ("server", "public", "user_portal", "scripts", "test", "docs", "co
 # Agent skills ship in the installation bundle at the same paths.
 SKILLS_DIR = ".agents/skills"
 # Extensionless files accepted in source directories.
-PLAIN_NAMES = {"Dockerfile", "Caddyfile", ".helmignore", "values.schema.json"}
+PLAIN_NAMES = {"Dockerfile", "Caddyfile", ".helmignore", "values.schema.json", "package.json", "package-lock.json", "tsconfig.json"}
 BINARY_SUFFIXES = {".png", ".ttf"}
-SUFFIXES = {".py", ".js", ".mjs", ".html", ".css", ".svg", ".txt", ".md", ".yaml", ".yml", ".tpl"} | BINARY_SUFFIXES
-IGNORED = {"__pycache__", ".pytest_cache", ".ruff_cache", ".venv"}
+SUFFIXES = {".py", ".js", ".mjs", ".ts", ".tsx", ".html", ".css", ".svg", ".txt", ".md", ".yaml", ".yml", ".tpl"} | BINARY_SUFFIXES
+IGNORED = {"__pycache__", ".pytest_cache", ".ruff_cache", ".venv", "node_modules"}
 # Git-ignored personal notes; never scanned or released.
 LOCAL_DIRS = ("docs/local_only/",)
 # Tracked in git but not part of the core source release: the presentation is published by the
@@ -60,6 +60,7 @@ TRACKED_UNRELEASED = ("presentation/", "extensions/", "dev/", ".claude/skills/re
                       ".github/workflows/conversationalbi-", ".github/workflows/dbt-",
                       ".github/workflows/evaluations-",
                       ".github/workflows/ingestion-", ".github/workflows/maintenance-", ".github/workflows/ml-",
+                      ".github/workflows/notebooks-",
                       ".github/workflows/openmetadata-", ".github/workflows/replication-")
 
 
@@ -307,6 +308,8 @@ def maintenance_bundle(root=ROOT, image_tag=None):
 
 ML = "extensions/ml"
 ML_SKILL = "skills/ml/SKILL.md"
+NB = "extensions/notebooks"
+NB_SKILL = "skills/notebooks/SKILL.md"
 
 
 def ml_bundle(root=ROOT, image_tag=None):
@@ -316,6 +319,14 @@ def ml_bundle(root=ROOT, image_tag=None):
     return version, {"ml/compose.yaml": compose,
                      "ml/scripts/setup.py": (root / ML / "scripts/setup.py").read_bytes(),
                      f"{SKILLS_DIR}/machine-learning/SKILL.md": (root / ML / ML_SKILL).read_bytes()}
+
+
+def notebooks_bundle(root=ROOT, image_tag=None):
+    """The Notebooks (marimo) extension for the installer: compose file on published images, setup and skill."""
+    version, compose = launcher_compose(root, NB, "iceberg-notebooks", image_tag)
+    return version, {"notebooks/compose.yaml": compose,
+                     "notebooks/scripts/setup.py": (root / NB / "scripts/setup.py").read_bytes(),
+                     f"{SKILLS_DIR}/notebooks/SKILL.md": (root / NB / NB_SKILL).read_bytes()}
 
 
 EVAL = "extensions/evaluations"
@@ -363,7 +374,7 @@ def build_install(root=ROOT, output=None, *, release_tag="latest", image_tag="la
     output = output or root / "dist"
     output.mkdir(parents=True, exist_ok=True)
     registry = "ghcr.io/sanderdw/iceberg-data-platform"
-    image_names = {"portal": "portal", "monitor": "portal", "users": "users", "notebook-image": "notebook",
+    image_names = {"portal": "portal", "monitor": "portal", "users": "users", "sql-worker": "users",
                    "keycloak-bootstrap": "portal", "bridge": "portal"}
     contents = {name: installer_source(root, name, release_tag, image_tag) for name in ("install.sh", "install.ps1")}
     for filename in ("compose.yaml", "compose.users.yaml"):
@@ -382,8 +393,6 @@ def build_install(root=ROOT, output=None, *, release_tag="latest", image_tag="la
             service.pop("build", None)
             if name in image_names:
                 service["image"] = f"{registry}-{image_names[name]}:{image_tag}"
-            if name == "users":
-                service["environment"]["NOTEBOOK_IMAGE"] = f"{registry}-notebook:{image_tag}"
         # JSON is valid YAML; keep Compose's normalized model without another dependency.
         contents[filename] = (json.dumps(model, indent=2) + "\n").encode()
     for filename in (".env.example", "scripts/setup.py", "pgadmin/servers.json", "compose.lan.yaml",
@@ -402,6 +411,7 @@ def build_install(root=ROOT, output=None, *, release_tag="latest", image_tag="la
     contents.update(maintenance_bundle(root, extension_image_tag)[1])
     contents.update(evaluations_bundle(root, extension_image_tag)[1])
     contents.update(ml_bundle(root, extension_image_tag)[1])
+    contents.update(notebooks_bundle(root, extension_image_tag)[1])
     # Getting-started skills for coding agents, opened in the installation directory.
     for path in files:
         relative = path.relative_to(root).as_posix()
@@ -424,7 +434,8 @@ def build_install(root=ROOT, output=None, *, release_tag="latest", image_tag="la
              *local_secrets((root / MNT).glob(".env*"), words=("TOKEN", "HEADERS")),
              *local_secrets((root / REP).glob(".env*"), words=("TOKEN", "HEADERS")),
              *local_secrets([*(root / EVAL).glob(".env*"), root / EVAL / "llm.env"], words=("KEY", "TOKEN", "HEADERS")),
-             *local_secrets([*(root / ML).glob(".env*"), root / ML / "llm.env"], words=("KEY", "TOKEN", "HEADERS"))]
+             *local_secrets([*(root / ML).glob(".env*"), root / ML / "llm.env"], words=("KEY", "TOKEN", "HEADERS")),
+             *local_secrets((root / NB).glob(".env*"), words=("TOKEN", "HEADERS"))]
     for filename, data in contents.items():
         if any(secret.encode() in data for secret in found):
             raise ValueError(f"Local credential found in bundled {filename}; value suppressed")

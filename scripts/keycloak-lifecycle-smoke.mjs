@@ -1,6 +1,5 @@
 // Exercises the account management UI with a disposable account; never logs passwords or tokens.
 import assert from 'node:assert/strict';
-import {execFileSync} from 'node:child_process';
 import {readFileSync} from 'node:fs';
 import {randomBytes} from 'node:crypto';
 import {chromium, expect} from '@playwright/test';
@@ -11,14 +10,13 @@ const env = Object.fromEntries(readFileSync('.env', 'utf8').split('\n')
   }));
 const adminURL = env.PORTAL_ORIGIN, usersURL = env.USER_ORIGIN;
 const prefix = 'demo';
-const project = 'iceberg-workspaces';
 const kcURL = env.KEYCLOAK_ORIGIN;
 const headers = {'X-Portal-Request': '1', 'Content-Type': 'application/json'};
 const username = 'lifecycle-' + randomBytes(6).toString('hex');
 const password = randomBytes(24).toString('base64url');
 const browser = await chromium.launch({headless: true, executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE || undefined});
 const admin = await browser.newContext();
-let principalId, subject, notebookId;
+let principalId, subject;
 
 async function signin(context, base, name, secret, changePassword = false) {
   const page = await context.newPage(); page.setDefaultTimeout(20000);
@@ -73,14 +71,11 @@ try {
   await signin(user, usersURL, username, temporary, true);
   const workspace = await checked(await user.request.get(usersURL + '/api/workspace'));
   assert.deepEqual(workspace.databases.map(d => d.id), [database]);
-  const notebook = await checked(await user.request.post(usersURL + '/api/notebooks', {headers, data: {database}}), 201);
-  notebookId = notebook.id;
-  assert.match(notebookId, /^[a-f0-9]{32}$/);
-  const output = execFileSync('docker', ['exec', '-i', project + '-marimo-' + notebookId,
-    '/app/.venv/bin/python', '-'], {encoding: 'utf8', timeout: 60000, stdio: ['pipe', 'pipe', 'pipe'], input:
-      "from user_portal.notebook.connection import connect\nc = connect()\nc.list_namespaces()\nprint('PASS')\n"});
-  assert.match(output, /PASS/);
-  console.log('PASS: first login requires a password change; new user opens a notebook with Polaris access');
+  const sqlRes = await checked(await user.request.post(usersURL + '/api/sql/queries', {
+    headers, data: {sql: 'SELECT 1 AS ok', mode: 'read'},
+  }));
+  assert.equal(Number(sqlRes.rows[0][0]), 1);
+  console.log('PASS: first login requires a password change; new user runs SQL with Polaris access');
 
   await page.locator(`[data-memberships="${principalId}"]`).click();
   await page.locator(`[name="role:${team}"]`).selectOption('reader');
@@ -94,10 +89,7 @@ try {
   assert.equal(accounts[0].linked, false);
   const denied = await user.request.get(usersURL + '/api/workspace');
   assert.ok([401, 403].includes(denied.status()));
-  await expect.poll(() => execFileSync('docker', ['ps', '--filter', 'name=' + project + '-marimo-' + notebookId,
-    '--format', '{{.Names}}'], {encoding: 'utf8'}).trim(), {timeout: 45000, intervals: [1000]}).toBe('');
-  notebookId = null;
-  console.log('PASS: revoke removes platform access and stops the notebook while preserving the Keycloak account');
+  console.log('PASS: revoke removes platform access while preserving the Keycloak account');
 
   await page.locator('#create').click();
   await page.locator('#identity-link').click();
@@ -119,8 +111,6 @@ try {
   await revoke(page, principalId);
   console.log('PASS: existing account can be explicitly linked again with its unchanged password');
 } finally {
-  // Only resources created by this invocation are removed. Production Revoke
-  // preserves Keycloak accounts; this test deletes its own disposable fixture.
   try {
     const usersResponse = await admin.request.get(adminURL + '/api/users');
     if (usersResponse.ok()) {

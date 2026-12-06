@@ -40,11 +40,23 @@ class TokenPolaris(MemoryPolaris):
         self.valid = {secret}
         return {"clientId": id, "clientSecret": secret}
 
+    def reset_user_secret(self, id):
+        principal = self.require_user(f"/principals/{id}")
+        p = principal["properties"]
+        if not p.get("portal.oidc-subject") or p.get("portal.identity-status", "linked") != "linked":
+            raise ServiceError(403, "Personal catalog tokens require a linked Keycloak identity.")
+        self.resets += 1
+        secret = f"secret-{self.resets}"
+        self.valid = {secret}
+        return {"clientId": id, "clientSecret": secret}
+
     def principal_token(self, client_id, secret, role):
         if secret not in self.valid:
             raise ServiceError(401, "refused")
         self.issued.append(role)
-        return {"access_token": f"polaris-token-for-{role}", "expires_in": 3600}
+        if isinstance(role, str):
+            return {"access_token": f"polaris-token-for-{role}", "expires_in": 3600}
+        return {"access_token": f"polaris-token-for-{client_id}:{'+'.join(role)}", "expires_in": 3600}
 
     def close(self):
         pass
@@ -88,14 +100,14 @@ def bridge():
 
 def test_discovery_is_public_and_complete(bridge):
     body = bridge.call("GET", "").json()
-    assert body["contractVersion"] == "1.0.0"
+    assert body["contractVersion"] == "1.1.0"
     assert body["capabilities"] == ["user-context", "automation-principals", "automation-tokens", "shared-data",
-                                    "listings", "team-extensions", "app-directory"]
+                                    "listings", "team-extensions", "app-directory", "user-tokens"]
     # app-directory: the user portal's pages and each extension's name, for the shared Apps menu.
     # In the order of the user portal's own navigation.
     assert [p["title"] for p in body["userPortalPages"]] == [
-        "Team overview", "Databases", "Catalog", "Notebooks", "Data shares"]
-    assert [p["id"] for p in body["userPortalPages"]] == ["team", "databases", "catalog", "notebooks", "shares"]
+        "Team overview", "Databases", "Catalog", "SQL", "Data shares"]
+    assert [p["id"] for p in body["userPortalPages"]] == ["team", "databases", "catalog", "sql", "shares"]
     assert all(p["url"].startswith("http") and "/#" in p["url"] for p in body["userPortalPages"])
     assert all(set(e) >= {"id", "origin", "title", "purpose"} for e in body["extensions"])
     assert body["oidc"] == {"issuer": ISSUER, "internalIssuer": ISSUER, "bridgeAudience": "iceberg-bridge"}
@@ -272,6 +284,99 @@ def test_revocation(bridge):
     response = bridge.call("POST", f"/automation-principals/{id}/tokens", "service", json={"access": "read"})
     assert (response.status_code, response.json()["code"]) == (404, "unknown_automation_principal")
     assert bridge.provider.list_automation() == []
+
+
+def test_user_tokens_are_scoped_and_require_enabled_team_environment(bridge, caplog):
+    path = f"/teams/{bridge.team}/tokens"
+    # Service accounts cannot mint personal user tokens.
+    assert bridge.call("POST", path, "service",
+                       json={"environment": "development", "access": "read"}).json()["code"] == "user_required"
+    # Non-members are refused.
+    assert bridge.call("POST", path, "carol",
+                       json={"environment": "development", "access": "read"}).json()["code"] == "not_a_member"
+    # Team admin must enable the extension for that environment first.
+    res = bridge.call("POST", path, "bob", json={"environment": "development", "access": "read"})
+    assert (res.status_code, res.json()["code"]) == (403, "extension_not_enabled")
+
+    # Enable for development, add a received share in development.
+    ap = bridge.call("POST", f"/teams/{bridge.team}/automation-principals", "alice",
+                     json={"environment": "development"}).json()["id"]
+    share = share_to(bridge, bridge.team, [ORDERS])
+
+    # Writer gets a scoped personal write token carrying both the team+env write role and the shares role.
+    with caplog.at_level("INFO", logger="iceberg.bridge.audit"):
+        res = bridge.call("POST", path, "bob",
+                          json={"environment": "development", "access": "write", "purpose": "sql query"})
+    assert res.status_code == 200
+    body = res.json()
+    write_role = f"scope-{bridge.team}-development-write"
+    shares_role = f"scope-{bridge.team}-development-shares"
+    read_role = f"scope-{bridge.team}-development-read"
+    assert body["user"] == bridge.writer["id"]
+    assert body["team"] == bridge.team
+    assert body["environment"] == "development"
+    assert body["access"] == "write"
+    assert body["accessToken"] == f"polaris-token-for-{bridge.writer['id']}:{write_role}+{shares_role}"
+    assert any(r.__dict__.get("otel.event.name") == "iceberg.bridge.user_token.issued" for r in caplog.records)
+    # Scope roles hold the dev database and received dev share, not production.
+    assert f"/principal-roles/{write_role}/catalog-roles/{bridge.dev}/writer" in bridge.provider.grants
+    assert f"/principal-roles/{read_role}/catalog-roles/{bridge.dev}/reader" in bridge.provider.grants
+    assert f"/principal-roles/{shares_role}/catalog-roles/{bridge.foreign}/{share['id']}" in bridge.provider.grants
+
+    # Production is not enabled yet.
+    prod = bridge.call("POST", path, "bob", json={"environment": "production", "access": "read"})
+    assert (prod.status_code, prod.json()["code"]) == (403, "extension_not_enabled")
+
+    # A reader can mint read tokens, never write tokens.
+    bridge.provider.update_memberships(bridge.writer["id"], {bridge.team: "reader"})
+    # Downgrading to reader immediately removes the write scope role from the user principal.
+    assert any(
+        p == f"/principals/{bridge.writer['id']}/principal-roles/{write_role}" and m == "DELETE"
+        for p, m, _ in bridge.provider.events
+    )
+    denied = bridge.call("POST", path, "bob", json={"environment": "development", "access": "write"})
+    assert (denied.status_code, denied.json()["code"]) == (403, "forbidden_role")
+    ok_read = bridge.call("POST", path, "bob", json={"environment": "development", "access": "read"})
+    assert ok_read.status_code == 200
+    assert ok_read.json()["accessToken"] == f"polaris-token-for-{bridge.writer['id']}:{read_role}+{shares_role}"
+
+    # Stale cached secret retries once on 401.
+    resets_before = bridge.provider.resets
+    bridge.provider.valid.clear()
+    retried = bridge.call("POST", path, "bob", json={"environment": "development", "access": "read"})
+    assert retried.status_code == 200
+    assert bridge.provider.resets == resets_before + 1
+
+    # Revoking the extension immediately blocks new personal tokens.
+    assert bridge.call("DELETE", f"/automation-principals/{ap}", "alice").status_code == 200
+    after_disable = bridge.call("POST", path, "bob", json={"environment": "development", "access": "read"})
+    assert (after_disable.status_code, after_disable.json()["code"]) == (403, "extension_not_enabled")
+
+
+def test_user_scope_roles_are_revoked_on_team_removal_and_share_delete(bridge):
+    bridge.call("POST", f"/teams/{bridge.team}/automation-principals", "alice",
+                json={"environment": "development"})
+    assert bridge.call("POST", f"/teams/{bridge.team}/tokens", "bob",
+                       json={"environment": "development", "access": "write"}).status_code == 200
+
+    # Newly created team shares flow into the existing scope shares role and vanish on delete.
+    share = share_to(bridge, bridge.team, [ORDERS])
+    shares_role = f"scope-{bridge.team}-development-shares"
+    assert f"/principal-roles/{shares_role}/catalog-roles/{bridge.foreign}/{share['id']}" in bridge.provider.grants
+    bridge.provider.delete_share(share["id"])
+    assert f"/principal-roles/{shares_role}/catalog-roles/{bridge.foreign}/{share['id']}" not in bridge.provider.grants
+
+    # Moving the user to another team revokes all scope roles of the old team immediately.
+    bridge.provider.update_memberships(bridge.writer["id"], {bridge.other: "reader"})
+    for suffix in ("-read", "-write", "-shares"):
+        expected = f"/principals/{bridge.writer['id']}/principal-roles/scope-{bridge.team}-development{suffix}"
+        assert any(p == expected and m == "DELETE" for p, m, _ in bridge.provider.events)
+
+    # Non-OIDC users are refused by reset_user_secret.
+    local_user = bridge.provider.create_user(UserInput(name="localonly", memberships=members([bridge.team], "reader")))["user"]
+    with pytest.raises(ServiceError) as exc:
+        bridge.provider.reset_user_secret(local_user["id"])
+    assert exc.value.status == 403
 
 
 ORDERS = {"kind": "table", "namespace": ["sales"], "name": "orders"}
@@ -548,7 +653,7 @@ def test_the_contract_follows_the_api_conventions(bridge):
     assert set(ids) == {
         "getDiscovery", "getMe", "listTeamAutomationPrincipals", "createAutomationPrincipal",
         "deleteAutomationPrincipal", "listAutomationPrincipals", "listTeamExtensions", "getAutomationPrincipal",
-        "createCatalogToken", "listListings", "getListing"}
+        "createCatalogToken", "createUserCatalogToken", "listListings", "getListing"}
     params = {p["name"] for ops in contract["paths"].values() for op in ops.values()
               for p in op.get("parameters", []) if p["in"] == "path"}
     assert params == {"team", "automationPrincipal", "listing"}

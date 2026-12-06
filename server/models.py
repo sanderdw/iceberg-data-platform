@@ -178,3 +178,9 @@ class AutomationInput(Input):
 class TokenRequest(Input):
     access: Literal["read", "write"]
     purpose: str = Field(default="", max_length=120)
+
+
+class UserTokenRequest(Input):
+    environment: Environment
+    access: Literal["read", "write"]
+    purpose: str = Field(default="", max_length=120)

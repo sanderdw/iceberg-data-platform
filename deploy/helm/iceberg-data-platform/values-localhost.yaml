@@ -19,6 +19,3 @@ postgres:
   storage: 2Gi
 rustfs:
   storage: 5Gi
-notebooks:
-  storage: 1Gi
-  memoryRequest: 256m

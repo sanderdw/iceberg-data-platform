@@ -1,0 +1,5 @@
+Notebooks (marimo) is installed.
+{{- if .Values.ingress.enabled }}
+Open https://{{ include "nb.host" . }} and sign in with your linked Keycloak account.
+{{- end }}
+Enable Notebooks per team and environment under Settings > Environments.

@@ -203,7 +203,7 @@ async function render(keep = false) {
     if (token === renderToken && !keep) window.scrollTo(0, 0);
   } catch (error) {
     if (error.signin) return;
-    if (!me) { show('loading'); fill($('#loading'), h('p', {class: 'notice error', role: 'alert', text: error.message})); return; }
+    if (!me) { show('loading'); fill($('#loading'), h('p', {class: 'alert error', role: 'alert', text: error.message})); return; }
     show('page'); failure(error);
   }
 }
@@ -418,7 +418,7 @@ async function renderEditor(token) {
     try {
       const checked = await send('/pipelines/validate', 'POST', {sourceType: type, source: data.source, resources: data.resources,
         team: state.team, environment: state.environment, database: data.database || undefined, namespace: data.namespace || undefined});
-      fill(result, h('div', {class: `notice ${checked.valid ? 'success' : 'error'}`},
+      fill(result, h('div', {class: `alert ${checked.valid ? 'success' : 'error'}`},
         checked.valid ? 'The definition is valid.' : h('ul', {class: 'plain'}, checked.problems.map(p => h('li', {text: p})))),
         h('dl', {class: 'facts'},
           h('dt', {text: 'Loads'}), h('dd', {text: checked.resourceNames.join(', ')}),
@@ -426,7 +426,7 @@ async function renderEditor(token) {
         h('p', {class: 'small-print', text: checked.note}));
       return checked.valid;
     } catch (error) {
-      fill(result, h('div', {class: 'notice error', text: error.message + (error.detail?.field ? ` (${error.detail.field})` : '')}));
+      fill(result, h('div', {class: 'alert error', text: error.message + (error.detail?.field ? ` (${error.detail.field})` : '')}));
       if (error.detail?.field?.startsWith('source')) editor.focus();
       return false;
     }
@@ -447,7 +447,7 @@ async function renderEditor(token) {
       }
     } catch (error) {
       failure(error);
-      fill(result, h('div', {class: 'notice error', text: error.message}));
+      fill(result, h('div', {class: 'alert error', text: error.message}));
     } finally { if (button) button.disabled = false; }
   }
 
@@ -694,7 +694,7 @@ function runTables(run, p) {
       h('tbody', {}, tables.map(t => h('tr', {}, h('td', {class: 'mono', text: `${p.namespace}.${t.name}`}), h('td', {class: 'number', text: number.format(t.rows)}))),
         h('tr', {class: 'total'}, h('td', {text: 'Total'}), h('td', {class: 'number', text: number.format(summary.rows || 0)})))))
       : h('p', {class: 'small muted', text: ACTIVE.has(run.status) ? 'Tables appear when the run finishes.' : 'No tables were loaded.'}),
-    summary.published?.errors?.length ? h('div', {class: 'notice error'}, 'Table properties could not be set:',
+    summary.published?.errors?.length ? h('div', {class: 'alert error'}, 'Table properties could not be set:',
       h('ul', {class: 'plain'}, summary.published.errors.map(e => h('li', {text: typeof e === 'string' ? e : JSON.stringify(e)})))) : null);
 }
 

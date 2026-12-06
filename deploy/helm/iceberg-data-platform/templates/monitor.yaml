@@ -7,10 +7,9 @@ metadata:
     {{- include "idp.component" (list . "monitor") | nindent 4 }}
 automountServiceAccountToken: false
 {{- $namespaces := list .Release.Namespace }}
-{{- if .Values.notebooks.enabled }}{{ $namespaces = append $namespaces (include "idp.notebooksNamespace" .) }}{{ end }}
 {{- range $namespace := $namespaces }}
 ---
-# Read-only: the pods and their usage in the platform and notebook namespaces.
+# Read-only: the pods and their usage in the platform namespace.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:

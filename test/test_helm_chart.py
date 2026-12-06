@@ -67,15 +67,15 @@ def test_external_postgres_needs_its_host_and_secret():
 
 def test_isolated_namespaces_cannot_reach_sign_in_or_the_portals():
     docs = render()
-    notebooks = next(d for d in docs if d["kind"] == "Namespace")
-    assert notebooks["metadata"]["labels"]["io.iceberg-platform.isolated"] == "true"
     policies = {d["metadata"]["name"]: d["spec"] for d in docs if d["kind"] == "NetworkPolicy"}
     for name in ("keycloak", "portal", "users"):
         allowed = policies[name]["ingress"][0]["from"]
-        assert allowed[0]["namespaceSelector"]["matchExpressions"] == [
-            {"key": "io.iceberg-platform.isolated", "operator": "DoesNotExist"}]
-    # Only the user portal also takes notebooks, for their session token.
-    assert len(policies["users"]["ingress"][0]["from"]) == 2 and len(policies["keycloak"]["ingress"][0]["from"]) == 1
+        assert allowed == [{
+            "namespaceSelector": {"matchExpressions": [{"key": "io.iceberg-platform.isolated", "operator": "DoesNotExist"}]}
+        }]
+    users_deploy = next(d for d in docs if d["kind"] == "Deployment" and d["metadata"]["name"] == "users")
+    assert users_deploy["spec"]["template"]["spec"]["automountServiceAccountToken"] is False
+    assert not any(d["kind"] == "Role" and d["metadata"]["name"] == "iceberg-notebooks" for d in docs)
 
 
 def test_external_polaris_keeps_the_bridge_names_and_writes_the_official_values():
@@ -124,7 +124,7 @@ def test_opentelemetry_is_off_until_an_endpoint_is_set():
 def test_each_extension_chart_finds_its_handshake():
     # The hosts the documentation registers; an extension chart reads iceberg-bridge-<id> (its bridgeSecret).
     hosts = {"dbt": "dbt", "ingestion": "ingest", "conversationalbi": "cbi", "evaluations": "eval",
-             "maintenance": "maintain", "replication": "replicate", "ml": "ml"}
+             "maintenance": "maintain", "replication": "replicate", "ml": "ml", "notebooks": "notebooks"}
     charts = sorted((ROOT / "extensions").glob("*/deploy/helm/iceberg-*/values.yaml"))
     assert {path.parents[3].name for path in charts} == set(hosts)
     docs = render(*(f"extensions.{id}.host={host}" for id, host in hosts.items()))

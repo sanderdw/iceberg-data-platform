@@ -1,0 +1,72 @@
+[project]
+name = "iceberg-notebooks"
+version = "0.1.0"
+description = "Marimo notebooks for the Iceberg Data Platform: isolated per-user sessions running with scoped personal Polaris tokens"
+readme = "README.md"
+license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE"]
+requires-python = ">=3.14"
+dependencies = [
+  "fastapi==0.165.2",
+  "uvicorn[standard]>=0.55.0",
+  "httpx>=0.29.0",
+  "joserfc>=1.8.0",
+  "mcp>=2.3.0,<3",
+  "websockets>=15.0.1",
+]
+
+[dependency-groups]
+launcher = [
+  "docker==7.2.0",
+]
+runner = [
+  "altair>=6.3.0",
+  "dlt[pyiceberg]==1.32.0",
+  "duckdb==2.0.1",
+  "marimo[sql]==0.26.0",
+  "matplotlib>=3.11.2",
+  "nbformat>=5.11.1",
+  "pandas>=3.1.2",
+  "polars>=2.2.0",
+  "pyyaml>=6.0.4",
+  "pyiceberg[duckdb,pyarrow]>=0.12.0",
+]
+otel = [
+  "opentelemetry-sdk>=1.46.1",
+  "opentelemetry-exporter-otlp-proto-http>=1.46.1",
+  "opentelemetry-instrumentation-fastapi>=0.66b3",
+  "opentelemetry-instrumentation-httpx>=0.66b3",
+  "opentelemetry-instrumentation-logging>=0.66b3",
+]
+dev = [
+  {include-group = "launcher"},
+  {include-group = "runner"},
+  {include-group = "otel"},
+  "pytest>=9.2.0",
+  "ruff>=0.17.6",
+]
+
+[tool.iceberg-notebooks]
+# Bridge contract versions this release supports (needs `user-tokens` from 1.1.0).
+bridge-contract = ">=1.1,<2"
+
+[tool.uv]
+package = false
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = [".", "runner"]
+addopts = ["--strict-markers"]
+markers = ["slow: runs a full example notebook pipeline"]
+
+[tool.ruff]
+target-version = "py314"
+line-length = 120
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "BLE", "UP", "C4", "RUF"]
+ignore = ["RUF001", "RUF002"]
+
+[tool.ruff.lint.per-file-ignores]
+"runner/notebook/**" = ["E501", "B018", "B023", "RUF012", "BLE001"]
+"tests/**" = ["E501", "E402", "B018", "BLE001", "RUF043"]

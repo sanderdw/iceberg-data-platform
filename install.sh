@@ -9,7 +9,7 @@ main() {
         1)
             if [ "$1" = --help ]; then
                 printf 'Usage: sh install.sh [--dir DIRECTORY]\nDefault: ~/iceberg-data-platform (or ICEBERG_INSTALL_DIR)\nRequires Linux or macOS, Docker with Compose v2, curl and tar.\n'
-                printf '\nExtensions (optional): ICEBERG_EXTENSIONS=conversationalbi,dbt,ingestion,replication,maintenance,evaluations,ml,pgadmin names the ones to add. In\na terminal the installer asks; ICEBERG_EXTENSIONS=none skips the questions.\n'
+                printf '\nExtensions (optional): ICEBERG_EXTENSIONS=conversationalbi,dbt,ingestion,replication,maintenance,evaluations,ml,notebooks,pgadmin names the ones to add. In\na terminal the installer asks; ICEBERG_EXTENSIONS=none skips the questions.\n'
                 printf 'OpenMetadata needs your own OpenMetadata server and a bot token, so it has its own installer:\nsee https://sanderdw.github.io/iceberg-data-platform/openmetadata/\n'
                 printf '\nConversational BI also starts with LLM_MODEL and its key, for example\nLLM_MODEL=anthropic:claude-sonnet-5-5 ANTHROPIC_API_KEY=...\nVariables: %s\n' "$cbi_variables"
                 return
@@ -154,6 +154,22 @@ and writes its predictions? It uses an LLM, and its launcher uses the Docker soc
         read -r answer </dev/tty || answer=
         case $answer in [Yy]*) ml=true ;; esac
     fi
+    # And Notebooks (marimo), isolated per-user Python notebooks signing in as the user via Bridge user-tokens.
+    nb=false
+    nb_registered=false
+    case ",${ICEBERG_EXTENSIONS:-}," in *,notebooks,*) nb=true ;; esac
+    if [ -f "$install_dir/notebooks/.env.bridge" ] && [ -f "$install_dir/.env" ] &&
+        grep -Eq '^PLATFORM_EXTENSIONS=(.*,)?notebooks=' "$install_dir/.env"; then
+        nb=true
+        nb_registered=true
+    fi
+    if [ "$nb" = false ] && [ -z "${ICEBERG_EXTENSIONS+set}" ] && has_tty; then
+        printf 'Add Notebooks (marimo), for isolated Python notebooks with PyIceberg, DuckDB, Polars and dlt?
+Its launcher uses the Docker socket to start each session in an isolated container. [y/N] ' >/dev/tty
+        answer=
+        read -r answer </dev/tty || answer=
+        case $answer in [Yy]*) nb=true ;; esac
+    fi
     # pgAdmin only shows the Polaris metadata database, to learn from.
     pgadmin=false
     case ",${ICEBERG_EXTENSIONS:-}," in *,pgadmin,*) pgadmin=true ;; esac
@@ -201,7 +217,8 @@ and writes its predictions? It uses an LLM, and its launcher uses the Docker soc
         conversationalbi/compose.yaml conversationalbi/scripts/setup.py dbt/compose.yaml dbt/scripts/setup.py \
         dbt/iceberg_dbt.py ingestion/compose.yaml ingestion/scripts/setup.py replication/compose.yaml \
         replication/scripts/setup.py maintenance/compose.yaml maintenance/scripts/setup.py evaluations/compose.yaml \
-        evaluations/scripts/setup.py ml/compose.yaml ml/scripts/setup.py; do
+        evaluations/scripts/setup.py ml/compose.yaml ml/scripts/setup.py notebooks/compose.yaml \
+        notebooks/scripts/setup.py; do
         [ -f "$bundle_dir/$file" ] || fail "Installation bundle is missing $file"
     done
 
@@ -210,7 +227,7 @@ and writes its predictions? It uses an LLM, and its launcher uses the Docker soc
     # Back up generated configuration when rerunning; never replace .env.
     for file in compose.yaml compose.users.yaml compose.lan.yaml compose.users.lan.yaml conversationalbi/compose.yaml \
         dbt/compose.yaml ingestion/compose.yaml replication/compose.yaml maintenance/compose.yaml evaluations/compose.yaml \
-        ml/compose.yaml; do
+        ml/compose.yaml notebooks/compose.yaml; do
         if [ -f "$install_dir/$file" ]; then
             cp "$install_dir/$file" "$install_dir/$file.bak"
         fi
@@ -289,10 +306,18 @@ and writes its predictions? It uses an LLM, and its launcher uses the Docker soc
         printf 'Preparing Machine Learning in %s/ml...\n' "$install_dir"
         ml_setup
     fi
+    if [ "$nb" = true ]; then
+        if [ "$nb_registered" = false ]; then
+            setup_run "$setup_image" /install/scripts/setup.py --extension notebooks \
+                --origin http://localhost:3016 --handshake /install/notebooks/.env.bridge >/dev/null
+        fi
+        printf 'Preparing Notebooks (marimo) in %s/notebooks...\n' "$install_dir"
+        setup_run "$setup_image" /install/notebooks/scripts/setup.py >/dev/null
+    fi
 
-    printf 'Pulling images (the notebook image may take a few minutes)...\n'
+    printf 'Pulling images...\n'
     admin_compose pull
-    users_compose --profile images pull
+    users_compose pull
     [ "$cbi" = false ] || cbi_compose pull
     # The images profile adds the runner image, which the launcher starts for every run.
     [ "$dbt" = false ] || dbt_compose --profile images pull
@@ -301,6 +326,7 @@ and writes its predictions? It uses an LLM, and its launcher uses the Docker soc
     [ "$mnt" = false ] || mnt_compose --profile images pull
     [ "$eval" = false ] || eval_compose pull
     [ "$ml" = false ] || ml_compose --profile images pull
+    [ "$nb" = false ] || nb_compose --profile images pull
     printf 'Starting administration and data services...\n'
     admin_compose up -d --no-build --wait --wait-timeout 300
     printf 'Starting the user portal...\n'
@@ -332,6 +358,10 @@ and writes its predictions? It uses an LLM, and its launcher uses the Docker soc
     if [ "$ml" = true ]; then
         printf 'Starting Machine Learning...\n'
         ml_compose up -d --no-build --wait --wait-timeout 300
+    fi
+    if [ "$nb" = true ]; then
+        printf 'Starting Notebooks (marimo)...\n'
+        nb_compose up -d --no-build --wait --wait-timeout 300
     fi
     shown_dir=$install_dir
     if [ -n "${HOME:-}" ] && [ "$HOME" != / ]; then
@@ -428,6 +458,16 @@ and writes its predictions? It uses an LLM, and its launcher uses the Docker soc
         printf '   Skill    machine-learning: ask your agent, for example "Can we predict which customers will cancel?"\n'
         stop="docker compose -f ml/compose.yaml down && $stop"
         start="$start && docker compose -f ml/compose.yaml up -d --wait"
+        step=$((step + 1))
+    fi
+    if [ "$nb" = true ]; then
+        nb_origin=$(file_value "$install_dir/notebooks/.env.bridge" EXTENSION_ORIGIN)
+        printf '\n%s. Explore data in marimo Notebooks\n   %s\n' "$step" "$nb_origin"
+        printf '   A team administrator enables it once per environment: Settings, in the header\n'
+        printf '   MCP      %s/mcp, client ID iceberg-notebooks-mcp\n' "${nb_origin%/}"
+        printf '   Skill    notebooks: ask your agent to launch a notebook or copy an example\n'
+        stop="docker compose -f notebooks/compose.yaml down && $stop"
+        start="$start && docker compose -f notebooks/compose.yaml up -d --wait"
     fi
     printf '\nInstalled in %s\n' "$shown_dir"
     printf '   Stop     cd %s && %sdocker compose -f compose.users.yaml down && docker compose down\n' "$cd_dir" "$stop"
@@ -543,6 +583,10 @@ eval_compose() {
 
 ml_compose() {
     docker compose --env-file "$install_dir/ml/.env" -f "$install_dir/ml/compose.yaml" "$@"
+}
+
+nb_compose() {
+    docker compose --env-file "$install_dir/notebooks/.env" -f "$install_dir/notebooks/compose.yaml" "$@"
 }
 
 # Keep execution last so a truncated download cannot start a partial install.

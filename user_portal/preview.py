@@ -105,11 +105,11 @@ def read_rows(connection, source, limit):
     """Up to `limit` rows of at most 50 columns, rendered as text by DuckDB.
 
     Casting in SQL keeps every type readable, including Iceberg v3 variant, geometry
-    and nanosecond timestamps, and keeps large integers exact.
+    and nanosecond timestamps, and keeps large integers exact. Each column comes with
+    its DuckDB type, so a reader can align numbers and sort by value.
     """
     described = connection.execute(f"DESCRIBE SELECT * FROM {source}").fetchall()
-    names = [row[0] for row in described]
-    shown = names[:50]
+    shown = [{"name": name, "type": kind} for name, kind, *_ in described[:50]]
     cells = ", ".join(f"left({as_text(name, kind)}, 513)" for name, kind, *_ in described[:50])
     rows, truncated = [], False
     if limit:
@@ -120,7 +120,7 @@ def read_rows(connection, source, limit):
                     value, truncated = value[:512] + "…", True
                 values.append(value)
             rows.append(values)
-    return shown, rows, len(names) > 50, truncated
+    return shown, rows, len(described) > 50, truncated
 
 
 def read_preview(request):
@@ -153,13 +153,13 @@ def read_preview(request):
         # An empty table remains empty even if a concurrent commit arrives after preflight.
         if snapshot_id is not None:
             source += f" AT (VERSION => {int(snapshot_id)})"
-        names, rows, columns_truncated, cells_truncated = read_rows(
+        columns, rows, columns_truncated, cells_truncated = read_rows(
             connection, source, request["limit"] if snapshot_id is not None else 0
         )
     finally:
         connection.close()
     return {
-        "columns": names,
+        "columns": columns,
         "rows": rows,
         "snapshotId": snapshot_id,
         "limit": request["limit"],

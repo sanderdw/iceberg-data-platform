@@ -28,7 +28,7 @@ Run the installer again. It keeps `.env` and the data volumes. Save your noteboo
 
 ### How do I start completely fresh?
 
-Stop every Compose project with `docker compose down --volumes`, then remove the team notebook volumes (`iceberg-workspaces-work-*`), which `down` never removes. This deletes all data and can't be undone. See [stop and preserve data](install.md#stop-and-preserve-data). On Kubernetes, `helm uninstall` keeps the data; delete the namespaces to remove it (see [uninstall](install-kubernetes.md#uninstall)).
+Stop every Compose project with `docker compose down --volumes`, then remove any team notebook volumes (`iceberg-notebooks-work-*`, if the Notebooks extension is installed), which `down` never removes. This deletes all data and can't be undone. See [stop and preserve data](install.md#stop-and-preserve-data). On Kubernetes, `helm uninstall` keeps the data; delete the namespaces to remove it (see [uninstall](install-kubernetes.md#uninstall)).
 
 ### Can people in my class use one installation from their own laptops?
 

@@ -46,7 +46,7 @@ async function loadReceivedShares(host) {
   try {
     const shares = await api('/received-shares');
     if (!host.isConnected) return;
-    host.replaceChildren(element('h3', 'Shared with this team'), element('p', 'These databases are available in Catalog and Notebooks. Shared objects are read-only.', 'hint'));
+    host.replaceChildren(element('h3', 'Shared with this team'), element('p', 'These databases are available in Catalog and SQL. Shared objects are read-only.', 'hint'));
     host.append(shares.length ? dataGrid(['Share / database', 'Owner team', 'Catalog ID', 'Shared objects', 'Expires'], shares.map(s => [s.name + ' / ' + s.databaseName, s.ownerTeamName || s.ownerTeam, s.database, s.objects.map(o => objectPath(o) + (o.granted ? '' : ' (unavailable)')).join(', '), s.expiresAt || 'Never']), 'Received data shares') : element('p', 'No data shares received in this environment.', 'catalog-empty'));
   } catch (error) { host.replaceChildren(element('p', error.message, 'catalog-empty')); }
 }
@@ -169,8 +169,8 @@ async function shareForm(host, db, share) {
   [internal, external, listed].forEach(box => box.addEventListener('change', audienceChanged));
   const expiry = element('input'); expiry.type = 'date'; expiry.value = share?.expiresAt ? share.expiresAt.slice(0, 10) : '';
   expiry.min = new Date().toISOString().slice(0, 10);
-  const chosen = element('div', undefined, 'share-selection'), warning = element('p', VIEW_WARNING, 'notice share-warning'); warning.setAttribute('role', 'note');
-  const modelWarning = element('p', '', 'notice error share-model-warning'); modelWarning.setAttribute('role', 'note'); modelWarning.hidden = true;
+  const chosen = element('div', undefined, 'share-selection'), warning = element('p', VIEW_WARNING, 'alert warning share-warning'); warning.setAttribute('role', 'note');
+  const modelWarning = element('p', '', 'alert error share-model-warning'); modelWarning.setAttribute('role', 'note'); modelWarning.hidden = true;
   const checkbox = o => [...form.querySelectorAll('input[type=checkbox]')].find(b => b.dataset.objectKey === objectKey(o));
   // Selecting a model selects the tables it reads; removing one of them later shows what the recipient would miss.
   // Submitting waits for pending selections, so a quick submit still sends the model's tables.
@@ -309,7 +309,7 @@ if __name__ == "__main__":
 function issued(host, db, result, message) {
   // The secret lives in this panel only. Closing it discards the last copy the portal ever had.
   const {share, credentials, connection} = result, panel = element('section', undefined, 'share-issued'), snippet = duckdbSnippet(share, credentials, connection);
-  panel.append(element('h3', `Credential for ${share.name}`), element('p', 'This secret is shown once. Send it to the recipient over a secure channel; replace it with “New secret” if it is lost or leaked.', 'notice error share-warning'));
+  panel.append(element('h3', `Credential for ${share.name}`), element('p', 'This secret is shown once. Send it to the recipient over a secure channel; replace it with “New secret” if it is lost or leaked.', 'alert error share-warning'));
   panel.append(facts([['Client ID', credentials.clientId], ['Client secret', credentials.clientSecret], ['Catalog URI', connection.uri], ['Catalog / warehouse', connection.warehouse], ['Token endpoint', connection.oauth2ServerUri], ['Scope', connection.scope], ['Storage endpoint', connection.s3Endpoint]]));
   panel.append(element('h3', 'Shared names'), element('p', 'The credential cannot list namespaces, tables or semantic models. The recipient loads these names directly; a semantic model with a GET on its address, using a token from the token endpoint.', 'hint'), dataGrid(['Kind', 'Identifier', 'Address'], connection.identifiers.map(i => [KIND_LABELS[i.kind] || i.kind, i.identifier, i.url || '']), 'Shared identifiers'));
   const done = action('Done, I stored the secret', async () => loadShares(host, db), 'button primary');

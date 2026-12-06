@@ -95,13 +95,13 @@ function renderGuide() {
   const portal = [
     ['Pick your team and environment', ['Team and Environment at the top decide which databases you see. Your role in the team decides what you can change.']],
     ['Browse the catalog', ['Open a database to see its namespaces, tables, views and semantic models: schema, snapshots, a preview of up to 100 rows and a diagram of each model.'], guideLink('Open the catalog', 'catalog')],
-    ['Open a notebook', ['Start marimo on a database with your own permissions. Pick one of your team’s notebooks, start a new one, or open an example (if your platform offers them) to get your team’s own copy. Files are shared by team and environment.'], guideLink('Go to notebooks', 'notebooks')],
+    ['Query with SQL', ['Run DuckDB SQL against your team databases and received shares with your own permissions. Save queries for your team, create Iceberg tables and views, or open connected extensions like Notebooks from the Apps menu.'], guideLink('Open SQL', 'sql')],
     ['Share data', ['Team administrators share tables, views and semantic models with another team or an external party. Data shared with your team appears in your catalog, read-only.'], guideLink('View data shares', 'shares')],
   ];
 
   const download = element('a', 'Download iceberg_connect.py', 'button quiet guide-start'); download.href = '/iceberg_connect.py'; download.download = 'iceberg_connect.py';
   const attach = `uv run iceberg_connect.py shell ${db?.id || '<database>'}`;
-  const unreachable = element('p', 'Your own tools cannot reach this platform from other computers yet: its catalog address is only valid on the machine that runs it. Use the portal or an AI agent, or ask your administrator to share the platform.', 'notice guide-warning');
+  const unreachable = element('p', 'Your own tools cannot reach this platform from other computers yet: its catalog address is only valid on the machine that runs it. Use the portal or an AI agent, or ask your administrator to share the platform.', 'alert warning guide-warning');
   const computer = loginUrl ? [
     ['Install uv and DuckDB', ['uv runs the helper; the DuckDB CLI is where you query. Open a new terminal after installing.'],
       ...(catalogReachable() ? [] : [unreachable]), guideInstall()],
@@ -131,7 +131,7 @@ function renderGuide() {
   ] : keycloak;
 
   const ways = [
-    ['portal', 'Portal', 'Explore in the browser', 'Catalog, notebooks and data shares.'],
+    ['portal', 'Portal', 'Explore in the browser', 'Catalog, SQL and data shares.'],
     ['computer', 'Your computer', 'Use your own tools', 'The DuckDB CLI, as yourself.'],
     ['agent', 'AI agent', 'Ask an AI agent', 'Explore through MCP with your permissions.'],
   ];

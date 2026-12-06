@@ -116,14 +116,20 @@
     window.addEventListener('hashchange', current);
   }
 
+  // The "not enabled" alert from the design system: an info icon, the message, and Enable on the right.
   function notice(membership, environment) {
     const {title} = settings();
-    const box = make('div', 'environments-notice');
+    const box = make('div', 'alert environments-notice');
     box.setAttribute('role', 'status');
-    box.append(make('span', '', `${title} is not enabled for ${membership.teamName} in ${LABELS[environment]}.`));
+    const info = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    info.setAttribute('viewBox', '0 0 24 24');
+    info.setAttribute('aria-hidden', 'true');
+    info.innerHTML = '<circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M12 11v5M12 8v.01" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>';
+    const message = make('div', '', `${title} is not enabled for ${membership.teamName} in ${LABELS[environment]}.`);
+    box.append(info, message);
     const status = make('span', 'environments-error');
     if (isAdmin(membership)) {
-      const enable = button('button', 'Enable', async () => {
+      const enable = button('button alert-action', 'Enable', async () => {
         if (enable.getAttribute('aria-disabled') === 'true') return;
         enable.setAttribute('aria-disabled', 'true');
         status.textContent = '';
@@ -135,9 +141,7 @@
     } else {
       const more = make('a', '', 'Settings');
       more.href = href(membership.team);
-      const ask = make('span', '', 'A team administrator enables it in ');
-      ask.append(more, '.');
-      box.append(ask);
+      message.append(' A team administrator enables it in ', more, '.');
     }
     box.append(status);
     return box;

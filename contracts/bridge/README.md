@@ -76,6 +76,7 @@ An extension reaches the core through four doors:
 | `listings` | 1.0 | `GET /listings` and `GET /listings/{listing}` for listing extensions: listed data shares with the metadata of their objects |
 | `team-extensions` | 1.0 | `GET /teams/{team}/extensions` for an extension the team enabled: the extensions it enabled, per environment |
 | `app-directory` | 1.0 | Discovery: `title` and `purpose` per extension, and `userPortalPages`, for the shared Apps menu ([`v1/apps-menu/`](v1/apps-menu)) |
+| `user-tokens` | 1.1 | `POST /teams/{team}/tokens`: short-lived `read` or `write` catalog tokens acting as the signed-in user, scoped to one enabled team and environment (including received team shares in that environment) |
 
 ## Conventions
 

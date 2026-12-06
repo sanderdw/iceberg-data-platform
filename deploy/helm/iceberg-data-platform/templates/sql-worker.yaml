@@ -1,0 +1,91 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: sql-worker
+  labels:
+    {{- include "idp.component" (list . "sql-worker") | nindent 4 }}
+spec:
+  selector:
+    {{- include "idp.selector" "sql-worker" | nindent 4 }}
+  ports:
+    - {name: http, port: 3021}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: sql-worker
+  labels:
+    {{- include "idp.component" (list . "sql-worker") | nindent 4 }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      {{- include "idp.selector" "sql-worker" | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "idp.component" (list . "sql-worker") | nindent 8 }}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      {{- include "idp.pullSecrets" . | nindent 6 }}
+      containers:
+        - name: sql-worker
+          image: {{ include "idp.image" (list . "users") }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: [/app/.venv/bin/python, -m, user_portal.sql_worker]
+          env:
+            - {name: SQL_WORKER_PORT, value: "3021"}
+            - {name: SQL_WORKER_HOST, value: 0.0.0.0}
+            {{- include "idp.secretEnv" (list . "SQL_WORKER_TOKEN") | nindent 12 }}
+            - {name: HOME, value: /tmp}
+          ports:
+            - {name: http, containerPort: 3021}
+          {{- include "idp.probes" (list "/health" "http" 20) | nindent 10 }}
+          resources:
+            {{- toYaml .Values.sqlWorker.resources | nindent 12 }}
+          {{- include "idp.restricted" . | nindent 10 }}
+          volumeMounts:
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: 1Gi
+{{- if .Values.networkPolicy.enabled }}
+---
+# sql-worker runs untrusted user DuckDB SQL: only `users` may call it, and it may only reach Polaris, RustFS and DNS.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: sql-worker
+  labels:
+    {{- include "idp.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "idp.selector" "sql-worker" | nindent 6 }}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              {{- include "idp.selector" "users" | nindent 14 }}
+      ports:
+        - {port: 3021, protocol: TCP}
+  egress:
+    - to:
+        - podSelector:
+            matchLabels:
+              {{- include "idp.selector" "polaris" | nindent 14 }}
+      ports:
+        - {port: 8181, protocol: TCP}
+    - to:
+        - podSelector:
+            matchLabels:
+              {{- include "idp.selector" "rustfs" | nindent 14 }}
+      ports:
+        - {port: 9000, protocol: TCP}
+    - ports:
+        - {port: 53, protocol: UDP}
+        - {port: 53, protocol: TCP}
+{{- end }}

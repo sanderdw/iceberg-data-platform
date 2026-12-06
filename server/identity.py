@@ -247,6 +247,7 @@ class UserManagement:
                 pass
             try:
                 self.update(provider, principal, {PREFIX + "status": "pending"})
+                provider.revoke_user_scope_roles(id)
                 provider.remove(role_path)
             except ServiceError:
                 pass
@@ -278,6 +279,7 @@ class UserManagement:
             if account and self.kc.administrator(subject):
                 raise ServiceError(409, "Remove this account's platform-administrator role in Keycloak before revoking it.")
         self.update(provider, principal, {PREFIX + "status": "revoking"})
+        provider.revoke_user_scope_roles(id)
         provider.remove(f"/principals/{enc(id)}/principal-roles/{enc(id)}")
         provider.remove(f"/principal-roles/{enc(id)}")
         if key := props.get("portal.bucket-access-key"):

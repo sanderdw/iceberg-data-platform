@@ -229,7 +229,7 @@ async function render() {
   } catch (error) {
     if (!$('#signin').hidden) return;
     // Before the session loads there is no page to hold the notice: say it on the loading screen.
-    if (!me) { show('loading'); fill($('#loading'), h('p', {class: 'notice error', role: 'alert', text: error.message})); return; }
+    if (!me) { show('loading'); fill($('#loading'), h('p', {class: 'alert error', role: 'alert', text: error.message})); return; }
     show(route.project ? 'project' : 'projects'); notice(error.message, true);
   }
 }
@@ -568,7 +568,7 @@ async function renderPanel() {
   panel.replaceChildren(h('p', {class: 'loading', role: 'status', text: 'Loading the node…'}));
   let node;
   try { node = await api(`/projects/${project.id}/nodes/${encodeURIComponent(id)}?${new URLSearchParams({environment: route.environment, ref: route.ref})}`); }
-  catch (error) { panel.replaceChildren(h('p', {class: 'notice error', role: 'alert', text: error.message})); return; }
+  catch (error) { panel.replaceChildren(h('p', {class: 'alert error', role: 'alert', text: error.message})); return; }
   if (token !== detailToken) return;
   const status = overlay?.get(id) || node.status;
   const up = pipeline.edges.filter(e => e.to === id).map(e => e.from), down = pipeline.edges.filter(e => e.from === id).map(e => e.to);

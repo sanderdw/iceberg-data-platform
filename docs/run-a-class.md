@@ -12,7 +12,7 @@ You need:
 
 For a class, install on Kubernetes. Don't share a Compose installation on your laptop through the [`quick-share` skill](agent-skills.md), except for a short demo:
 
-- **Your own machine is exposed.** With Compose, the user portal mounts the Docker socket, which gives host-level access. Quick-share puts that portal on the internet, on the laptop you also use for everything else. The Kubernetes chart has no Docker socket: notebooks run as pods in their own namespace, held to the restricted Pod Security standard and NetworkPolicies.
+- **Your own machine is exposed.** With Compose, the monitoring collector and container-spawning extension launchers (such as Notebooks) mount the Docker socket, which gives host-level access. Quick-share puts the portals on the internet, on the laptop you also use for everything else. The Kubernetes charts have no Docker socket: extension runs and notebooks run as pods in their own namespaces, held to the restricted Pod Security standard and NetworkPolicies.
 - **Anyone with the address reaches the sign-in page.** Cloudflare offers no access control for quick tunnels, and their addresses are random and public.
 - **Quick tunnels are for testing only.** Cloudflare gives no uptime guarantee and a limit of 200 concurrent requests. The address changes whenever the tunnel restarts, so every slip you handed out stops working.
 - **Not everything is shared.** Only Conversational BI is shared: the other extensions are unreachable through the tunnels, and sign-in on `localhost` stops working until you end the session.
@@ -35,7 +35,7 @@ The archive holds the [`kubernetes-install` skill](agent-skills.md) and the othe
 
 The prompt covers the two choices that matter for a class:
 
-- **Notebooks.** Each participant who opens a notebook runs one pod, and the chart allows 8 at once. Give the cluster room for one pod per participant, each requesting 512 MiB and using up to 2 GiB, or let its node pool scale out.
+- **SQL vs. Notebooks.** Every participant gets the built-in **SQL** workbench immediately in the core user portal, with zero per-user pod overhead. If the class also uses Python notebooks, install the [Notebooks (marimo) extension](notebooks.md) and set `notebooks.max` on its chart to the class size (each open notebook runs one pod requesting 512 MiB and using up to 2 GiB).
 - **Extensions.** Install only the ones the class uses. Conversational BI and the Machine Learning chat answer every participant on your LLM key, at your cost.
 
 ## 2. Sign in as the platform administrator
@@ -78,7 +78,7 @@ You see the company's teams under **Team**, each with its two databases, and the
 
 1. Open the slips in a browser, print them on A4 and cut them apart. Hand one to each participant.
 2. Participants sign in, choose a password and follow **Getting started** in the user portal.
-3. Start them on **Notebooks** with example **01**, which creates the data that the later examples read. The [first steps](first-steps.md) tutorial follows the same path from step 5.
+3. Start them on **SQL** to create their first Iceberg table (or on the **Notebooks** extension with example **01** if installed). The [first steps](first-steps.md) tutorial follows the same path from step 5.
 4. Follow along in the user portal as `platform-admin`: switch **Team** to look at each team's databases, read-only.
 
 Team Administrators can create more databases and share data with other teams, so a class can build a data product in one team and use it in another.

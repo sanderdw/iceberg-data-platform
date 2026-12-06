@@ -23,7 +23,7 @@ from server.mcp_auth import MCP_MAX_BODY, KeycloakVerifier, protected_resource
 from server.models import DatabaseInput, TeamInput, UserInput
 from test.conftest import SEMANTIC_MODEL, MemoryPolaris, members
 from test.test_oidc import ISSUER, issuer  # noqa: F401 - fixture
-from test.test_user_portal import SNAPSHOT, TABLE_METADATA, FakeRuntime
+from test.test_user_portal import SNAPSHOT, TABLE_METADATA
 from user_portal.app import create_app
 from user_portal.directory import UserDirectory
 
@@ -88,7 +88,7 @@ def stack(issuer):  # noqa: F811 - pytest fixture
 
     directory.http.close()
     directory.http = httpx.Client(transport=httpx.MockTransport(wire))
-    app = create_app(directory, FakeRuntime(), oidc=oidc)
+    app = create_app(directory, oidc=oidc)
     token = sign(state, account["id"])
     expected["token"] = token
     return SimpleNamespace(
@@ -168,7 +168,7 @@ def test_metadata_absent_without_keycloak():
     directory.metadata.http.close()
     directory.metadata = MemoryPolaris()
     directory.metadata.http = Mock()
-    with TestClient(create_app(directory, FakeRuntime())) as c:
+    with TestClient(create_app(directory)) as c:
         assert c.get("/.well-known/oauth-protected-resource").status_code == 404
         assert c.post("/mcp", json={}).status_code in (404, 405)
 
@@ -437,7 +437,7 @@ def test_query_slots_wait_briefly_before_reporting_busy(stack, monkeypatch):
 
         monkeypatch.setattr("user_portal.mcp_server.run_preview", run)
         # A fresh app per event loop, as the portal has one loop for its whole life.
-        app = create_app(stack.directory, FakeRuntime(), oidc=stack.oidc)
+        app = create_app(stack.directory, oidc=stack.oidc)
         return asyncio.run(calls())
 
     # The second call waits for the first one's slot when it frees up in time.
@@ -669,24 +669,30 @@ def test_streamable_http_round_trip_authenticates_each_request(stack):
          "publish_semantic_model",
          "delete_semantic_model", "create_database", "rename_database", "delete_database",
          "list_share_teams", "list_shares", "list_received_shares", "create_share", "update_share",
-         "rotate_share_credential", "delete_share"]
+         "rotate_share_credential", "delete_share",
+         "run_sql_read", "run_sql_write", "list_saved_queries", "get_saved_query", "save_query",
+         "delete_saved_query"]
     )
     # Hints as (readOnly, destructive, idempotent); openWorld is false for every tool.
     reads = {
         "list_databases", "list_namespaces", "list_tables", "describe_table", "describe_view", "preview_rows",
         "list_semantic_models", "describe_semantic_model", "query_semantic_model", "list_dimension_values",
         "list_share_teams", "list_shares", "list_received_shares",
+        "run_sql_read", "list_saved_queries", "get_saved_query",
     }
     expected = {
         **dict.fromkeys(reads, (True, False, True)),
-        **dict.fromkeys(("create_database", "create_share"), (False, False, False)),
+        **dict.fromkeys(("create_database", "create_share", "save_query"), (False, False, False)),
         "rename_database": (False, False, True),
         # Replaces the selection of objects, so it can withdraw access; a repeat changes nothing further.
         "update_share": (False, True, True),
         # Replaces the stored model; a repeat with the same version is refused.
         "publish_semantic_model": (False, True, False),
-        **dict.fromkeys(("delete_database", "rotate_share_credential", "delete_share", "delete_semantic_model"),
-                        (False, True, False)),
+        **dict.fromkeys(
+            ("delete_database", "rotate_share_credential", "delete_share", "delete_semantic_model",
+             "run_sql_write", "delete_saved_query"),
+            (False, True, False),
+        ),
     }
     hints = {t.name: (t.annotations.read_only_hint, t.annotations.destructive_hint, t.annotations.idempotent_hint)
              for t in tools}

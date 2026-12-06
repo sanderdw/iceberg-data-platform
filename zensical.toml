@@ -27,13 +27,13 @@ nav = [
     ] },
     { "Reference" = [
       "reference/services.md", "configuration.md", "reference/roles.md", "user-portal.md",
-      "notebooks.md", "mcp.md",
+      "mcp.md",
     ] },
     { "Concepts" = [
       "teams-and-environments.md", "semantic-models.md", "mcp-design.md", "security.md",
       "security-review.md",
     ] },
-    { "Extensions" = ["extensions.md", "conversational-bi.md", "dbt.md", "ingestion.md", "replication.md", "maintenance.md", "openmetadata.md",
+    { "Extensions" = ["extensions.md", "notebooks.md", "conversational-bi.md", "dbt.md", "ingestion.md", "replication.md", "maintenance.md", "openmetadata.md",
                       "evaluations.md", "machine-learning.md"] },
   ] },
   { "FAQ" = "faq.md" },

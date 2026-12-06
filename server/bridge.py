@@ -36,14 +36,14 @@ from starlette.exceptions import HTTPException
 from . import extensions as registry
 from . import listings
 from .catalog_metadata import utc_time
-from .models import ENVIRONMENTS, AutomationInput, Environment, ServiceError, TokenRequest
+from .models import ENVIRONMENTS, AutomationInput, Environment, ServiceError, TokenRequest, UserTokenRequest
 from .polaris import AUTOMATION_ROLES, PolarisProvider, enc
 from .storage import RustFSStorage
 from .validation import validation_message
 
-CONTRACT_VERSION = "1.0.0"
+CONTRACT_VERSION = "1.1.0"
 CAPABILITIES = ["user-context", "automation-principals", "automation-tokens", "shared-data", "listings",
-                "team-extensions", "app-directory"]
+                "team-extensions", "app-directory", "user-tokens"]
 BRIDGE_AUDIENCE = "iceberg-bridge"
 CONTRACT = Path(__file__).resolve().parent.parent / "contracts" / "bridge" / "v1" / "openapi.yaml"
 ADMIN_ROLES = ("admin", "bucket-admin")
@@ -252,6 +252,17 @@ class TokenResponse(BaseModel):
     expiresIn: int
     access: Literal["read", "write"]
     automationPrincipal: str
+    catalog: TokenCatalog
+
+
+class UserTokenResponse(BaseModel):
+    accessToken: str
+    tokenType: Literal["bearer"]
+    expiresIn: int
+    access: Literal["read", "write"]
+    user: str
+    team: str
+    environment: Environment
     catalog: TokenCatalog
 
 
@@ -538,9 +549,11 @@ def create_bridge_app(provider=None, verifier=None, env=None):
     catalog_internal = env.get("BRIDGE_CATALOG_URI", "http://polaris-control-plane:8181/api/catalog").rstrip("/")
     mutations = asyncio.Lock()
     principal_locks = {}
-    # Automation secrets live only in this process. A restart resets them on first use;
-    # tokens issued before a reset stay valid until they expire.
+    user_locks = {}
+    # Automation and user catalog secrets live only in this process. A restart resets them
+    # on first use; tokens issued before a reset stay valid until they expire.
     credentials = {}
+    user_credentials = {}
 
     @asynccontextmanager
     async def lifespan(app):
@@ -837,6 +850,54 @@ def create_bridge_app(provider=None, verifier=None, env=None):
         return {
             "accessToken": issued["access_token"], "tokenType": "bearer",
             "expiresIn": int(issued.get("expires_in", 0)), "access": data.access, "automationPrincipal": id,
+            "catalog": {"internalUri": catalog_internal},
+        }
+
+    @app.post("/bridge/v1/teams/{team}/tokens", operation_id="createUserCatalogToken",
+              response_model=UserTokenResponse, responses=errors,
+              summary="A short-lived catalog token for the signed-in user, scoped to one team and environment")
+    async def user_token(team: team_id, data: Annotated[UserTokenRequest, Body()], c: UserCaller):
+        user_id = c.principal["name"]
+        lock = user_locks.setdefault(user_id, asyncio.Lock())
+
+        def issue():
+            role = team_role(c, team)
+            if data.access == "write" and role == "reader":
+                raise BridgeError(403, "Your role in this team is read-only.", "forbidden_role")
+            enabled = any(
+                item["status"] == "active" and item["environment"] == data.environment
+                for item in provider.list_automation(team=team, extension=c.extension)
+            )
+            if not enabled:
+                raise BridgeError(
+                    403, "This extension is not enabled for this team and environment.", "extension_not_enabled"
+                )
+            read_role, write_role, shares_role = provider.reconcile_user_scope(
+                user_id, team, data.environment, role
+            )
+            roles = (write_role if data.access == "write" else read_role, shares_role)
+            for attempt in (1, 2):
+                if user_id not in user_credentials:
+                    user_credentials[user_id] = provider.reset_user_secret(user_id)
+                secret = user_credentials[user_id]
+                try:
+                    return provider.principal_token(secret["clientId"], secret["clientSecret"], roles)
+                except ServiceError as exc:
+                    user_credentials.pop(user_id, None)
+                    if exc.status != 401 or attempt == 2:
+                        raise
+
+        async with lock:
+            issued = await run_in_threadpool(issue)
+        audit("user_token.issued",
+              {"iceberg.extension": c.extension, "iceberg.team": team, "iceberg.environment": data.environment,
+               "iceberg.access": data.access, "iceberg.purpose": data.purpose, **actor(c)},
+              "user token issued: %s extension=%s team=%s environment=%s access=%s purpose=%r",
+              user_id, c.extension, team, data.environment, data.access, data.purpose)
+        return {
+            "accessToken": issued["access_token"], "tokenType": "bearer",
+            "expiresIn": int(issued.get("expires_in", 0)), "access": data.access, "user": user_id,
+            "team": team, "environment": data.environment,
             "catalog": {"internalUri": catalog_internal},
         }
 

@@ -270,7 +270,7 @@ async function render(keep = false, poll = false) {
     if (token === renderToken && !poll) arrive(keep);
   } catch (error) {
     if (error.signin) return;
-    if (!me) { show('loading'); Object.assign($('#loading p'), {className: 'notice error', textContent: error.message}); return; }
+    if (!me) { show('loading'); Object.assign($('#loading p'), {className: 'alert error', textContent: error.message}); return; }
     show('page'); failure(error);
   }
 }
@@ -317,7 +317,7 @@ async function renderHome(token) {
     heading('Maintenance', h('h1', {text: 'Table health'}),
       'Snapshots, small files and delete files in your teams\' Iceberg databases, and the policies that keep them in check. Runs act as each team\'s service account.'),
     live('filters', filters), live('stats', statsRow(databases, total, needs)),
-    live('limit', total > tables.length && h('div', {class: 'notice', text: `Showing the first ${number.format(tables.length)} of ${number.format(total)} tables. Choose a team or an environment, or open a database, to see the rest.`})),
+    live('limit', total > tables.length && h('div', {class: 'alert', text: `Showing the first ${number.format(tables.length)} of ${number.format(total)} tables. Choose a team or an environment, or open a database, to see the rest.`})),
     live('tables', tables.length ? tableList(shown) : emptyState(databases)),
     live('databases', databasesCard(databases)),
     h('div', {class: 'spaced-top'}, agentCard()));
@@ -440,7 +440,7 @@ async function renderDatabase(token) {
     live('status', h('div', {class: 'status-line spaced'}, policy?.exists ? chip('success', 'Policy') : chip('idle', policy ? 'No policy' : 'Policies unknown'),
       policy?.schedule && h('span', {class: 'chip', text: policy.schedule.enabled ? `Every ${policy.schedule.cron} UTC` : 'Schedule paused'}),
       (blocked || noPolicy) && h('span', {id: 'blocked-reason', class: 'small-print', text: blocked || noPolicy}))),
-    live('limit', total > tables.length && h('div', {class: 'notice', text: `Showing the first ${number.format(tables.length)} of ${number.format(total)} tables.`})),
+    live('limit', total > tables.length && h('div', {class: 'alert', text: `Showing the first ${number.format(tables.length)} of ${number.format(total)} tables.`})),
     live('tables', tables.length ? tableList(tables, false) : h('section', {class: 'card'},
       h('h2', {text: 'Tables'}), h('p', {class: 'small', text: 'No health yet. Check health reads every table and changes nothing.'}))),
     h('div', {class: 'columns spaced-top'},
@@ -689,7 +689,7 @@ async function renderPolicy(token) {
       admin && h('button', {type: 'submit', class: 'button primary', form: 'policy-form', text: policy.exists ? 'Save policy' : 'Create policy'})),
     result,
     enabled ? null : IcebergSettings.notice(membership(d.team), d.environment),
-    !policy.exists && h('div', {class: 'notice', text: 'No policy yet. These are the defaults, as in Apache Iceberg and Amazon S3 Tables. Saving creates one Apache Polaris policy per type and attaches it to the database.'}),
+    !policy.exists && h('div', {class: 'alert', text: 'No policy yet. These are the defaults, as in Apache Iceberg and Amazon S3 Tables. Saving creates one Apache Polaris policy per type and attaches it to the database.'}),
     h('div', {class: 'columns'},
       h('section', {class: 'card'}, form, excludeSection),
       h('div', {class: 'stack'},
@@ -726,8 +726,8 @@ async function renderTable(token) {
       writer && t.state !== 'no-policy' && h('button', {type: 'button', class: 'button primary', text: 'Maintain table', disabled: !enabled || t.state === 'excluded', onclick: () => startRun(d, 'maintain', [t.name])})),
     enabled ? null : IcebergSettings.notice(membership(t.team), t.environment),
     h('div', {class: 'status-line spaced'}, stateChip(t.state), h('span', {class: 'small-print'}, 'Seen ', time(t.inspectedAt), ` by a ${SEEN_BY[t.inspectedBy] || t.inspectedBy}`)),
-    t.reasons.length ? h('div', {class: 'notice', text: `Needs attention: ${t.reasons.join(', ')}.`}) : null,
-    t.lastError ? h('div', {class: 'notice error', text: t.lastError}) : null,
+    t.reasons.length ? h('div', {class: 'alert', text: `Needs attention: ${t.reasons.join(', ')}.`}) : null,
+    t.lastError ? h('div', {class: 'alert error', text: t.lastError}) : null,
     h('div', {class: 'columns'},
       h('div', {class: 'stack'}, sizesCard(health), snapshotsCard(health), lastActionsCard(t),
         h('section', {class: 'card'}, h('h2', {text: 'Recent runs'}), runsTable(t.recentRuns))),
@@ -841,7 +841,7 @@ async function renderRun(token) {
       }})),
     live('status', h('div', {class: 'status-line spaced'}, runChip(run.status), run.mode === 'dry-run' && h('span', {class: 'chip', text: 'Nothing changed'}),
       h('span', {class: 'small-print', text: `${duration(run)}${run.tables.length ? ` · ${run.tables.join(', ')}` : ''}`}))),
-    live('error', run.error && h('div', {class: 'notice error', text: run.error})),
+    live('error', run.error && h('div', {class: 'alert error', text: run.error})),
     live('stats', maintain && !active && h('div', {class: 'stats'},
       stat(run.mode === 'dry-run' ? 'Would expire' : 'Snapshots expired', number.format(totals.snapshotsExpired || 0)),
       stat(run.mode === 'dry-run' ? 'Would compact' : 'Files compacted', number.format(totals.filesCompacted || 0), totals.filesWritten ? `into ${number.format(totals.filesWritten)} files` : null),

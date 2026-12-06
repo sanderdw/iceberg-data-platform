@@ -41,7 +41,6 @@ imagePullSecrets: []
 images:
   portal: iceberg-data-platform-portal
   users: iceberg-data-platform-users
-  notebook: iceberg-data-platform-notebook
   postgres: postgres:19-alpine
   polaris: apache/polaris:1.9.1
   polarisAdminTool: apache/polaris-admin-tool:1.9.1
@@ -64,8 +63,7 @@ awsRegion: us-east-1
 mcpRedirectUris: []
 clusterDomain: cluster.local
 
-# Addresses whose X-Forwarded-For the portals trust: the ingress controller. The notebook token
-# endpoint refuses forwarded requests whatever this says.
+# Addresses whose X-Forwarded-For the portals trust: the ingress controller.
 forwardedAllowIps: "*"
 
 polaris:
@@ -136,15 +134,10 @@ users:
     slots: 2
     waitSeconds: 15
 
-notebooks:
-  enabled: true
-  # The example notebooks teams can open (a copy in their folder). false: only their own notebooks.
-  examples: true
-  max: 8
-  memory: 2g
-  memoryRequest: 512m
-  storage: 5Gi
-  startSeconds: 180
+sqlWorker:
+  resources:
+    requests: {cpu: 200m, memory: 512Mi}
+    limits: {memory: 2Gi}
 
 monitor:
   enabled: true
@@ -161,8 +154,6 @@ otel:
 
 networkPolicy:
   enabled: true
-  # Notebooks may reach the internet (package installs) except these ranges.
-  privateRanges: [10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 100.64.0.0/10, 169.254.0.0/16]
 
 # Registered extensions: id -> {host, origin, listing}. Each gets a Keycloak client and the handshake
 # Secret iceberg-bridge-<id> (contracts/bridge/v1/handshake.md); install its chart in this namespace.

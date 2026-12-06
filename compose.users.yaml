@@ -11,6 +11,7 @@ services:
     build:
       context: .
       dockerfile: user_portal/Dockerfile
+    user: "10001:10001"
     environment:
       <<: *otel-env
       OIDC_ISSUER: ${OIDC_ISSUER:?Run scripts.setup first}
@@ -21,7 +22,6 @@ services:
       USER_PORT: 3002
       USER_HOST: 0.0.0.0
       FORWARDED_ALLOW_IPS: ${FORWARDED_ALLOW_IPS:-127.0.0.1}
-      USER_STACK_NAME: iceberg-workspaces
       POLARIS_URL: http://polaris-control-plane:8181
       # Addresses a data share recipient connects to, as handed out with a new share.
       POLARIS_PUBLIC_URL: ${POLARIS_PUBLIC_URL:-http://localhost:8181}
@@ -33,20 +33,25 @@ services:
       AWS_REGION: ${AWS_REGION:-us-east-1}
       POLARIS_CLIENT_ID: ${POLARIS_CLIENT_ID}
       POLARIS_CLIENT_SECRET: ${POLARIS_CLIENT_SECRET}
-      POLARIS_CONTAINER: iceberg-platform-polaris-1
-      RUSTFS_CONTAINER: iceberg-platform-rustfs-1
-      NOTEBOOK_IMAGE: iceberg-user-notebook:0.1.0
-      MAX_NOTEBOOKS: ${MAX_NOTEBOOKS:-8}
-      NOTEBOOK_EXAMPLES: ${NOTEBOOK_EXAMPLES:-true}
-      NOTEBOOK_MEMORY: ${NOTEBOOK_MEMORY:-2g}
       USER_QUERY_SLOTS: ${USER_QUERY_SLOTS:-2}
       USER_QUERY_WAIT_SECONDS: ${USER_QUERY_WAIT_SECONDS:-15}
+      SQL_WORKER_URL: http://sql-worker:3021
+      SQL_WORKER_TOKEN: ${SQL_WORKER_TOKEN:-dev-sql-worker-token}
       PLATFORM_EXTENSIONS: ${PLATFORM_EXTENSIONS:-}
       PLATFORM_LISTING_EXTENSIONS: ${PLATFORM_LISTING_EXTENSIONS:-}
+      HOME: /tmp
+    read_only: true
+    tmpfs:
+      - /tmp:size=256m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    depends_on:
+      sql-worker:
+        condition: service_healthy
     ports:
       - "127.0.0.1:${USER_PORT:-3002}:3002"
-    volumes:
-      - /var/run/docker.sock:/var/run/docker.sock
     networks:
       - catalog
     healthcheck:
@@ -55,15 +60,34 @@ services:
       timeout: 5s
       retries: 5
     restart: unless-stopped
-    stop_grace_period: 45s
+    stop_grace_period: 30s
 
-  # Build-only image used for isolated, on-demand per-user marimo containers.
-  notebook-image:
-    image: iceberg-user-notebook:0.1.0
+  sql-worker:
     build:
       context: .
-      dockerfile: user_portal/notebook/Dockerfile
-    profiles: [images]
+      dockerfile: user_portal/Dockerfile
+    command: ["/app/.venv/bin/python", "-m", "user_portal.sql_worker"]
+    user: "10001:10001"
+    environment:
+      SQL_WORKER_PORT: 3021
+      SQL_WORKER_HOST: 0.0.0.0
+      SQL_WORKER_TOKEN: ${SQL_WORKER_TOKEN:-dev-sql-worker-token}
+      HOME: /tmp
+    read_only: true
+    tmpfs:
+      - /tmp:size=512m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    networks:
+      - catalog
+    healthcheck:
+      test: [CMD, /app/.venv/bin/python, -c, "import urllib.request; urllib.request.urlopen('http://localhost:3021/health')"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
 
 networks:
   catalog:

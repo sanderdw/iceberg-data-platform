@@ -1,7 +1,7 @@
 [project]
 name = "iceberg-platform-portal"
 version = "0.9.12"
-description = "Team-based Apache Iceberg administration and shared team marimo workspaces"
+description = "Team-based Apache Iceberg administration, catalog, SQL workbench and data sharing"
 readme = "README.md"
 license = "Apache-2.0"
 license-files = ["LICENSE", "NOTICE"]
@@ -34,6 +34,7 @@ dev = [
     {include-group = "oidc"},
     {include-group = "mcp"},
     {include-group = "otel"},
+    "docker==7.2.0",
     "pytest>=9.2.0",
     "pytest-xdist>=3.8.0",
     "ruff>=0.17.6",
@@ -42,21 +43,8 @@ data = ["pyiceberg[pyarrow,duckdb]>=0.12.0", "numpy>=2.5.5"]
 # The documentation site; see docs/develop/contributing.md.
 docs = ["zensical==0.1.4"]
 users = [
-    "docker==7.2.0",
     "duckdb==2.0.1",
     "pytz>=2026.6",
-]
-notebook = [
-    "altair>=6.3.0",
-    "dlt[pyiceberg]==1.32.0",
-    "duckdb==2.0.1",
-    "marimo[sql]==0.26.0",
-    "matplotlib>=3.11.2",
-    "nbformat>=5.11.1",
-    "pandas>=3.1.2",
-    "polars>=2.2.0",
-    "pyyaml>=6.0.4",
-    "pyiceberg[duckdb,pyarrow]>=0.12.0",
 ]
 
 [tool.pytest.ini_options]

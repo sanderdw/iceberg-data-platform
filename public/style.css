@@ -1,4 +1,4 @@
-/* The administration portal's own layout. Tokens, fonts, the header, buttons, chips, cards, tiles, notices, fields,
+/* The administration portal's own layout. Tokens, fonts, the header, buttons, chips, cards, tiles, alerts, fields,
    tables and dialogs come from design-system.css (contracts/design-system/v1), loaded before this file. */
 svg { width: 20px; height: 20px; flex-shrink: 0; vertical-align: middle; }
 p { color: var(--text-secondary); }
@@ -40,15 +40,12 @@ code { overflow-wrap: anywhere; }
 /* After a page change focus moves to the heading, for screen readers; it is not a control, so it draws no ring. */
 .page-heading h1:focus { outline: none; }
 .page-heading > .button { flex-shrink: 0; }
-.page-heading + .notice, .read-only-bar, .content > .notice { margin-bottom: 20px; }
+.page-heading + .alert, .content > .alert { margin-bottom: 20px; }
 
-/* Notes: the read-only line on the pages where a team administrator could expect to change something. */
-.read-only-bar { align-items: center; flex-wrap: wrap; gap: 0 12px; padding-block: 2px; }
-.read-only-bar > svg { margin-top: 0; }
-.read-only-bar > span { flex: 1 1 320px; }
-.read-only-bar a { display: inline-flex; align-items: center; min-height: 44px; font-weight: 500; white-space: nowrap; }
+/* The read-only alert above the guide. */
 .read-only-note { margin-bottom: 32px; }
-.inline-status { margin: 0 0 24px; padding: 12px 16px; border-radius: var(--radius-tile); background: var(--surface-raised); color: var(--text-primary); font-size: var(--small); line-height: 1.6; }
+/* The outcome of the last change, an info alert. */
+.inline-status { margin: 0 0 24px; }
 .inline-status:empty { display: none; }
 #monitor-error { margin-bottom: 20px; }
 #monitor-error:empty { display: none; }
@@ -105,7 +102,7 @@ dialog { overscroll-behavior: contain; }
 .modal-subtitle { margin: 8px 0 24px; }
 .form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
 .optional { font-weight: 400; color: var(--text-secondary); }
-dialog .notice { margin-bottom: 20px; }
+dialog .alert { margin-bottom: 20px; }
 .form-error { margin-top: 16px; font-size: var(--small); line-height: 1.6; color: var(--fail); }
 .form-error:empty { display: none; }
 .credential { display: grid; gap: 6px; margin: 0 0 12px; padding: 12px 16px; border-radius: var(--radius-tile); background: var(--surface-raised); }

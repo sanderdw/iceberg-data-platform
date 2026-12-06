@@ -18,11 +18,10 @@ trap cleanup EXIT
 
 docker build -q -t local/iceberg-data-platform-portal:ci .
 docker build -q -t local/iceberg-data-platform-users:ci -f user_portal/Dockerfile .
-docker build -q -t local/iceberg-data-platform-notebook:ci -f user_portal/notebook/Dockerfile .
 
 kind get clusters | grep -qx "$cluster" || kind create cluster --name "$cluster" --wait 120s
 kubectl config use-context "kind-$cluster" > /dev/null
-for image in portal users notebook; do
+for image in portal users; do
   kind load docker-image --name "$cluster" "local/iceberg-data-platform-$image:ci"
 done
 platform="--set image.registry=local --set image.tag=ci --set image.pullPolicy=Never --set extensions.dbt.origin=http://localhost:3004"
@@ -58,6 +57,4 @@ for smoke in smoke catalog_smoke data_smoke share_smoke bridge_smoke mcp_smoke m
   echo "== $smoke"
   uv run --all-groups python -m "scripts.$smoke"
 done
-echo "== notebook network policy"
-uv run --all-groups python dev/kubernetes/notebook_check.py "$namespace"
 echo "All Kubernetes checks passed on kind."

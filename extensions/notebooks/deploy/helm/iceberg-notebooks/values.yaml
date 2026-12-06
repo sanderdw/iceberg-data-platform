@@ -1,0 +1,49 @@
+# The Notebooks extension, installed in the platform's namespace after the platform chart registered it:
+#   helm upgrade iceberg <platform chart> --reuse-values --set extensions.notebooks.host=notebooks
+#   helm install notebooks <this chart> -n <platform namespace>
+image:
+  registry: ghcr.io/sanderdw
+  # Defaults to the chart's appVersion.
+  tag: ""
+  pullPolicy: IfNotPresent
+imagePullSecrets: []
+images:
+  portal: iceberg-notebooks
+  runner: iceberg-notebooks-runner
+
+# The handshake Secret the platform chart writes for this extension.
+bridgeSecret: iceberg-bridge-notebooks
+clusterDomain: cluster.local
+
+ingress:
+  enabled: true
+  # The platform's ingress settings; the host comes from EXTENSION_ORIGIN in the handshake.
+  host: ""
+  className: ""
+  annotations: {}
+tls:
+  clusterIssuer: ""
+  secretName: iceberg-notebooks-tls
+
+notebooks:
+  maxConcurrent: 8
+  examples: true
+  memory: 2g
+  memoryRequest: 512m
+  storage: 5Gi
+  storageClass: ""
+  startSeconds: 180
+
+otel:
+  endpoint: ""
+  headersSecret: ""
+  resourceAttributes: ""
+
+networkPolicy:
+  enabled: true
+  privateRanges:
+    - 10.0.0.0/8
+    - 172.16.0.0/12
+    - 192.168.0.0/16
+    - 100.64.0.0/10
+    - 169.254.0.0/16

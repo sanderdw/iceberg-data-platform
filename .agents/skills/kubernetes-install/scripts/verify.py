@@ -32,11 +32,12 @@ CHECKS = {
     "cbi-gateway": [("/api/health", (200,))],
     "evaluations": [("/api/health", (200,))],
     "ml-gateway": [("/api/health", (200,))],
+    "nb-gateway": [("/api/health", (200,)), ("/internal/notebooks/x/token", BLOCKED)],
 }
 NAMES = {"portal": "administration portal", "users": "user portal", "keycloak": "sign-in", "polaris": "catalog",
          "rustfs": "S3", "dbt-portal": "dbt", "ing-gateway": "Ingestion", "rep-gateway": "Replication",
          "mnt-gateway": "Maintenance", "cbi-gateway": "Conversational BI",
-         "evaluations": "Evaluations", "ml-gateway": "Machine Learning"}
+         "evaluations": "Evaluations", "ml-gateway": "Machine Learning", "nb-gateway": "Notebooks"}
 
 
 def kubectl_json(*args):

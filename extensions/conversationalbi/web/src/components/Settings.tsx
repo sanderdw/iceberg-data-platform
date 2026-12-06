@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { api } from "../api";
+import { Icon } from "./Icon";
 
 // The Settings page every extension shows (contracts/bridge/v1/settings in the platform), opened from Settings in
 // the header. Its first option, Environments, is where Conversational BI is enabled for each of the caller's
@@ -113,13 +114,15 @@ export function EnvironmentsNotice({ membership, environment, onChange }:
     setBusy(false);
   };
   return (
-    <div className="environments-notice" role="status">
-      <span>{`${TITLE} is not enabled for ${membership.teamName} in ${LABELS[environment]}.`}</span>
-      {isAdmin(membership) ? (
-        <button type="button" className="button" aria-disabled={busy || undefined} onClick={enable}
+    <div className="alert environments-notice" role="status">
+      <Icon kind="info" />
+      <div>
+        {`${TITLE} is not enabled for ${membership.teamName} in ${LABELS[environment]}.`}
+        {!isAdmin(membership) && <> A team administrator enables it in <a href={settingsHref(membership.team)}>Settings</a>.</>}
+      </div>
+      {isAdmin(membership) && (
+        <button type="button" className="button alert-action" aria-disabled={busy || undefined} onClick={enable}
           aria-label={`Enable ${TITLE} for ${membership.teamName} in ${LABELS[environment]}`}>Enable</button>
-      ) : (
-        <span>A team administrator enables it in <a href={settingsHref(membership.team)}>Settings</a>.</span>
       )}
       <span className="environments-error">{error}</span>
       {dialog}

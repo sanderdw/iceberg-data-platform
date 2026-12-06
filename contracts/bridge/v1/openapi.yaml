@@ -4,7 +4,7 @@ info:
   description: 'The stable interface for extensions. Authenticate with a Keycloak access token for the `iceberg-bridge` audience:
     a user token issued to the extension''s clients, or the service-account token of the extension''s confidential client.
     See contracts/bridge for the compatibility policy.'
-  version: 1.0.0
+  version: 1.1.0
 paths:
   /bridge/v1:
     get:
@@ -579,6 +579,87 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/TokenResponse'
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: Unauthorized
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: Forbidden
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: Not Found
+        '405':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: Method Not Allowed
+        '409':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: Conflict
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: Unprocessable Content
+        '500':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: Internal Server Error
+        '502':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: Bad Gateway
+        '503':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: Service Unavailable
+      security:
+      - KeycloakBearer: []
+  /bridge/v1/teams/{team}/tokens:
+    post:
+      summary: A short-lived catalog token for the signed-in user, scoped to one team and environment
+      operationId: createUserCatalogToken
+      parameters:
+      - name: team
+        in: path
+        required: true
+        schema:
+          type: string
+          pattern: ^team-[a-f0-9]{32}$
+          title: Team
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UserTokenRequest'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserTokenResponse'
         '401':
           content:
             application/json:
@@ -2149,6 +2230,76 @@ components:
       - databases
       - sharedDatabases
       title: UserContext
+    UserTokenRequest:
+      properties:
+        environment:
+          type: string
+          enum:
+          - development
+          - acceptance
+          - production
+          title: Environment
+        access:
+          type: string
+          enum:
+          - read
+          - write
+          title: Access
+        purpose:
+          type: string
+          maxLength: 120
+          title: Purpose
+          default: ''
+      additionalProperties: false
+      type: object
+      required:
+      - environment
+      - access
+      title: UserTokenRequest
+    UserTokenResponse:
+      properties:
+        accessToken:
+          type: string
+          title: Accesstoken
+        tokenType:
+          type: string
+          const: bearer
+          title: Tokentype
+        expiresIn:
+          type: integer
+          title: Expiresin
+        access:
+          type: string
+          enum:
+          - read
+          - write
+          title: Access
+        user:
+          type: string
+          title: User
+        team:
+          type: string
+          title: Team
+        environment:
+          type: string
+          enum:
+          - development
+          - acceptance
+          - production
+          title: Environment
+        catalog:
+          $ref: '#/components/schemas/TokenCatalog'
+      type: object
+      required:
+      - accessToken
+      - tokenType
+      - expiresIn
+      - access
+      - user
+      - team
+      - environment
+      - catalog
+      title: UserTokenResponse
   securitySchemes:
     KeycloakBearer:
       type: http

@@ -8,7 +8,8 @@ Platform administrators have a separate endpoint on the administration portal, d
 [administration guide](admin-guide.md#connect-an-mcp-client).
 
 Each [extension](extensions.md) can provide its own MCP server with its own tools, described on its
-page: [Conversational BI](conversational-bi.md#mcp-tools) at `http://localhost:3007/mcp` (client
+page: [Notebooks (marimo)](notebooks.md#api-and-mcp-server) at `http://localhost:3016/mcp` (client
+`iceberg-notebooks-mcp`), [Conversational BI](conversational-bi.md#mcp-tools) at `http://localhost:3007/mcp` (client
 `iceberg-conversationalbi-mcp`), [dbt pipelines](dbt.md#mcp-tools) at `http://localhost:3004/mcp` (client
 `iceberg-dbt-mcp`), [Ingestion (dlt)](ingestion.md#mcp-tools) at `http://localhost:3008/mcp` (client
 `iceberg-ingestion-mcp`), [Replication (OLake)](replication.md#mcp-tools) at `http://localhost:3014/mcp` (client
@@ -25,8 +26,10 @@ on its own HTTPS host; see [addresses and sign-in](install-kubernetes.md#address
   Polaris applies your grants. A tool can never see or do more than you can in the portal.
 - **By id.** Databases are addressed by their opaque id (`db-…`), never by name, because names repeat
   across environments. Namespaces are lists of parts, such as `["analytics", "nested"]`.
-- **No free-form SQL.** Agents browse the catalog, preview rows and ask governed questions of a
-  semantic model. They cannot send their own SQL.
+- **Governed questions first, separate SQL tools.** When a semantic model exists for a business
+  question, prefer `query_semantic_model` so metrics stay governed. For ad-hoc analysis or table/view
+  creation, read-only SQL (`run_sql_read`) and write SQL (`run_sql_write`) are separate tools running
+  in the isolated `sql-worker` container with your own Polaris grants.
 - **Errors are answers.** A refused call returns a tool error with a reason the agent can act on, such
   as the metrics that do exist or the `entityVersion` it must read first.
 
@@ -41,7 +44,7 @@ on its own HTTPS host; see [addresses and sign-in](install-kubernetes.md#address
 | `list_tables` | Tables and views in one namespace. |
 | `describe_table` | Schema with column comments, partitioning, sort order, branches and tags, and the latest snapshots. |
 | `describe_view` | Schema and the SQL of the latest view versions. |
-| `preview_rows` | Up to 100 rows rendered as text, at the current or a given snapshot. Uses a [query slot](mcp-design.md#query-slots). |
+| `preview_rows` | Up to 100 rows rendered as text, with each column's type, at the current or a given snapshot. Uses a [query slot](mcp-design.md#query-slots). |
 
 ### Semantic models
 
@@ -53,6 +56,17 @@ on its own HTTPS host; see [addresses and sign-in](install-kubernetes.md#address
 | `list_dimension_values` | Distinct values of one dimension with their row counts. `search` keeps only values that contain it, ignoring case. Use it to find the exact value to filter on. Uses a query slot. |
 | `publish_semantic_model` | Creates a model or replaces one (Writer role). `model` is its name and `definition` the [Apache Ossie 0.3.0.dev0](https://github.com/apache/ossie/blob/main/core-spec/spec.md) document, with the model at its root. Replacing it needs the `entityVersion` you read, as `entity_version`, and overwrites the stored model. It returns the warnings from validation. |
 | `delete_semantic_model` | Deletes the model named `model` (Writer role). `confirm_name` must equal that name. |
+
+### SQL workbench
+
+| Tool | What it does |
+| --- | --- |
+| `run_sql_read` | Run a read-only DuckDB SQL query (`SELECT`, `SHOW`, `DESCRIBE`, `EXPLAIN`, `SUMMARIZE`, `WITH`) against a team and environment's attached databases and received shares, with your own permissions. |
+| `run_sql_write` | Run a DDL/DML DuckDB SQL statement (`CREATE SCHEMA`, `CREATE TABLE`, `INSERT`, `UPDATE`, `DELETE`, `CREATE VIEW`, `DROP`) in a team and environment where you hold write access. |
+| `list_saved_queries` | List saved `.sql` queries in a team and environment (stored in RustFS). |
+| `get_saved_query` | Read the SQL text of a saved query. |
+| `save_query` | Save or overwrite a named `.sql` query for a team and environment (Writer role). |
+| `delete_saved_query` | Delete a saved `.sql` query (Writer role). |
 
 ### Databases
 

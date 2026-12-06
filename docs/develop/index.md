@@ -6,7 +6,7 @@ These pages are for people who build the platform or its extensions from source,
 
 Five principles behind every choice. Check a change against all five.
 
-1. **Clean UX.** One design system, the [Iceberg Data Platform Design System](design-system.md), in both portals, every extension and this documentation. From sign-in to a notebook in a few clicks, and a Getting started page in each portal.
+1. **Clean UX.** One design system, the [Iceberg Data Platform Design System](design-system.md), in both portals, every extension and this documentation. From sign-in to a SQL query in a few clicks, and a Getting started page in each portal.
 2. **API first.** The portal is just a client. Every button is a documented route with an OpenAPI schema, so a script can do everything a person can.
 3. **AI native.** Agents are first-class users. Both portals serve MCP with the user's own identity, data products carry their meaning in a semantic model, and agent skills ship with the installer.
 4. **Open source.** No licences. Every building block is Apache-2.0 or MIT, and so is the platform. No vendor account and no trial clock.

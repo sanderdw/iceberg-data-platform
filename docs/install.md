@@ -32,7 +32,7 @@ The installer scripts and archives are available in the [release assets](https:/
 
 ## Add extensions
 
-The installer can also add [Conversational BI](conversational-bi.md), [dbt pipelines](dbt.md), [Ingestion (dlt)](ingestion.md), [Replication (OLake)](replication.md) (beta), [Maintenance](maintenance.md) (beta), [Machine Learning](machine-learning.md) and, with Conversational BI, [Evaluations](evaluations.md); in a terminal it asks for each one. See [extensions](extensions.md#install).
+The installer can also add [Notebooks (marimo)](notebooks.md), [Conversational BI](conversational-bi.md), [dbt pipelines](dbt.md), [Ingestion (dlt)](ingestion.md), [Replication (OLake)](replication.md) (beta), [Maintenance](maintenance.md) (beta), [Machine Learning](machine-learning.md) and, with Conversational BI, [Evaluations](evaluations.md); in a terminal it asks for each one. See [extensions](extensions.md#install).
 
 ## Install a specific version
 
@@ -85,13 +85,15 @@ docker compose -f replication/compose.yaml up -d --wait        # with Replicatio
 docker compose -f maintenance/compose.yaml up -d --wait        # with Maintenance
 docker compose -f evaluations/compose.yaml up -d --wait        # with Evaluations
 docker compose -f ml/compose.yaml up -d --wait                 # with Machine Learning
+docker compose -f notebooks/compose.yaml up -d --wait          # with Notebooks (marimo)
 ```
 
 ## Stop and preserve data
 
-Stop the workspaces first so the user portal can close its notebooks:
+Stop extensions before the core stacks (stopping Notebooks closes running marimo sessions cleanly):
 
 ```bash
+docker compose -f notebooks/compose.yaml down          # with Notebooks (marimo)
 docker compose -f ml/compose.yaml down                 # with Machine Learning
 docker compose -f evaluations/compose.yaml down        # with Evaluations
 docker compose -f maintenance/compose.yaml down        # with Maintenance
@@ -103,4 +105,4 @@ docker compose -f compose.users.yaml down
 docker compose down
 ```
 
-`down` keeps all data. `docker compose down --volumes` deletes the PostgreSQL, pgAdmin, RustFS and Keycloak data, so never use it during an upgrade. Team notebook files live in separate `iceberg-workspaces-work-*` volumes, and neither command removes them. Keep `.env` together with the volumes, and back both up before destructive maintenance.
+`down` keeps all data. `docker compose down --volumes` deletes the PostgreSQL, pgAdmin, RustFS and Keycloak data, so never use it during an upgrade. Team notebook files (when Notebooks is installed) live in separate `iceberg-notebooks-work-*` volumes, and neither command removes them. Keep `.env` together with the volumes, and back both up before destructive maintenance.

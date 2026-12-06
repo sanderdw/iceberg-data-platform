@@ -1,0 +1,140 @@
+{{- $ns := include "nb.namespace" . -}}
+{{- $platform := printf "%s.svc.%s" .Release.Namespace .Values.clusterDomain -}}
+# Notebooks run user code: their own namespace, held to the restricted Pod Security standard.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: {{ $ns }}
+  annotations:
+    # Team notebook files live on PVCs in this namespace; uninstalling keeps them.
+    helm.sh/resource-policy: keep
+  labels:
+    {{- include "nb.labels" . | nindent 4 }}
+    # Platform services refuse connections from namespaces with this label (contracts/bridge/v1/network.md).
+    io.iceberg-platform.isolated: "true"
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/warn: restricted
+{{- range $name, $target := dict "polaris" "polaris" "rustfs" "rustfs" "workspace-gateway" "nb-gateway" }}
+---
+# Notebooks reach the platform and gateway under the same names as on Docker.
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+  namespace: {{ $ns }}
+  labels:
+    {{- include "nb.labels" $ | nindent 4 }}
+spec:
+  type: ExternalName
+  externalName: {{ $target }}.{{ $platform }}
+{{- end }}
+---
+# The launcher's rights: Pods, PVCs and Secrets in the notebooks namespace, nothing else.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: iceberg-nb-launcher
+  namespace: {{ $ns }}
+  labels:
+    {{- include "nb.labels" . | nindent 4 }}
+rules:
+  - apiGroups: [""]
+    resources: [pods, secrets]
+    verbs: [get, list, create, patch, delete, deletecollection]
+  - apiGroups: [""]
+    resources: [persistentvolumeclaims]
+    verbs: [get, create]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: iceberg-nb-launcher
+  namespace: {{ $ns }}
+  labels:
+    {{- include "nb.labels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: iceberg-nb-launcher
+subjects:
+  - kind: ServiceAccount
+    name: nb-launcher
+    namespace: {{ .Release.Namespace }}
+{{- with .Values.imagePullSecrets }}
+{{- range . }}
+{{- $secret := lookup "v1" "Secret" $.Release.Namespace .name }}
+{{- if $secret }}
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: {{ .name }}
+  namespace: {{ $ns }}
+  labels:
+    {{- include "nb.labels" $ | nindent 4 }}
+type: {{ $secret.type }}
+data:
+  {{- toYaml $secret.data | nindent 2 }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- if .Values.networkPolicy.enabled }}
+---
+# Only the Notebooks gateway reaches a notebook on 2718; a notebook reaches Polaris, RustFS,
+# the gateway's token endpoint and the public internet, nothing else in the cluster.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: notebooks
+  namespace: {{ $ns }}
+  labels:
+    {{- include "nb.labels" . | nindent 4 }}
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ .Release.Namespace }}
+          podSelector:
+            matchLabels:
+              {{- include "nb.selector" . | nindent 14 }}
+      ports:
+        - {port: 2718, protocol: TCP}
+  egress:
+    - to:
+        - namespaceSelector: {}
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - {port: 53, protocol: UDP}
+        - {port: 53, protocol: TCP}
+    {{- range $component, $port := dict "polaris" 8181 "rustfs" 9000 }}
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ $.Release.Namespace }}
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/part-of: iceberg-data-platform
+              app.kubernetes.io/component: {{ $component }}
+      ports:
+        - {port: {{ $port }}, protocol: TCP}
+    {{- end }}
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ .Release.Namespace }}
+          podSelector:
+            matchLabels:
+              {{- include "nb.selector" . | nindent 14 }}
+      ports:
+        - {port: 3016, protocol: TCP}
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except:
+              {{- toYaml .Values.networkPolicy.privateRanges | nindent 14 }}
+{{- end }}

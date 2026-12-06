@@ -28,6 +28,82 @@ function dataGrid(headers, rows, caption) {
   rows.forEach(row => { const tr = element('tr'); row.forEach(value => { const td = element('td'); if (value instanceof Node) td.append(value); else td.textContent = displayValue(value); tr.append(td); }); body.append(tr); });
   table.append(body); wrap.append(table); return wrap;
 }
+// A table preview: each column's type under its name, numbers aligned right, null set apart from the text "NULL",
+// the header and first column in view while scrolling, a sort per column (by value, nulls last) and long values
+// clipped to one line that open in full. Rows arrive as DuckDB text, so integers stay exact beyond 2^53.
+const NUMERIC_TYPE = /^(U?(TINY|SMALL|BIG|HUGE)?INT(EGER)?|FLOAT|DOUBLE|REAL|DECIMAL(\(\d+,\d+\))?)$/;
+const INTEGER_TYPE = /INT(EGER)?$/;
+const LONG_VALUE = 48;
+function sortKey(value, type) {
+  if (!NUMERIC_TYPE.test(type)) return value;
+  if (INTEGER_TYPE.test(type)) { try { return BigInt(value); } catch { return Number.NaN; } }
+  return Number(value.replace(/^(-?)inf(inity)?$/i, '$1Infinity'));
+}
+function compareKeys(a, b) {
+  if (typeof a === 'string') return a.localeCompare(b);
+  const nanA = typeof a === 'number' && Number.isNaN(a), nanB = typeof b === 'number' && Number.isNaN(b);
+  if (nanA || nanB) return nanA - nanB;
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+function valueDialog(column, value) {
+  const dialog = element('dialog', undefined, 'value-dialog'), title = element('h2', column.name);
+  title.id = 'value-dialog-title'; dialog.setAttribute('aria-labelledby', title.id);
+  const full = element('pre', value, 'view-sql');
+  const close = element('button', 'Close', 'button ghost'); close.type = 'button'; close.addEventListener('click', () => dialog.close());
+  const copy = action('Copy value', async () => { await navigator.clipboard.writeText(value); notice('Value copied.'); dialog.close(); }, 'button primary');
+  dialog.append(title, element('p', column.type, 'column-type'), full);
+  if (value.length > 512 && value.endsWith('…')) dialog.append(element('p', 'The first 512 characters. Open the table in marimo for the whole value.', 'hint'));
+  const actions = element('div', undefined, 'dialog-actions'); actions.append(close, copy); dialog.append(actions);
+  dialog.addEventListener('close', () => dialog.remove());
+  document.body.append(dialog); dialog.showModal();
+}
+function previewGrid(columns, rows, caption) {
+  if (!rows.length) return element('p', 'No rows in this snapshot.', 'catalog-empty');
+  const wrap = element('div', undefined, 'data-grid preview-grid');
+  wrap.tabIndex = 0; wrap.setAttribute('role', 'region'); wrap.setAttribute('aria-label', caption);
+  const table = element('table'); table.append(element('caption', `${caption}. Select a column heading to sort.`, 'visually-hidden'));
+  const numeric = columns.map(c => NUMERIC_TYPE.test(c.type));
+  const order = rows.map((row, index) => ({row, index, keys: row.map((value, i) => value === null ? null : sortKey(value, columns[i].type))}));
+  const body = element('tbody');
+  const draw = () => body.replaceChildren(...order.map(({row, index}) => {
+    const tr = element('tr');
+    row.forEach((value, i) => {
+      const td = element('td', undefined, numeric[i] ? 'number' : undefined);
+      if (value === null) td.append(element('span', 'NULL', 'null-value'));
+      else if (value.length > LONG_VALUE || value.includes('\n')) {
+        const more = element('button', value, 'cell-value'); more.type = 'button';
+        more.setAttribute('aria-label', `${columns[i].name}, row ${index + 1}: show the full value`);
+        more.addEventListener('click', () => valueDialog(columns[i], value));
+        td.append(more);
+      } else td.textContent = value;
+      tr.append(td);
+    });
+    return tr;
+  }));
+  let sorted = -1, direction = 0;
+  const heading = element('tr');
+  const headings = columns.map((column, i) => {
+    const th = element('th', undefined, numeric[i] ? 'number' : undefined); th.scope = 'col'; th.setAttribute('aria-sort', 'none');
+    const sort = element('button', undefined, 'sort-button'); sort.type = 'button';
+    sort.append(element('span', column.name, 'column-name'), element('span', column.type, 'column-type'));
+    sort.title = `${column.name} · ${column.type}`;
+    sort.addEventListener('click', () => {
+      // Ascending, descending, then the order the rows were read in.
+      direction = sorted === i ? (direction === 1 ? -1 : 0) : 1; sorted = direction ? i : -1;
+      order.sort((a, b) => {
+        if (!direction) return a.index - b.index;
+        const x = a.keys[i], y = b.keys[i];
+        if (x === null || y === null) return (x === null) - (y === null) || a.index - b.index;
+        return direction * compareKeys(x, y) || a.index - b.index;
+      });
+      headings.forEach((h, j) => h.setAttribute('aria-sort', j === sorted ? (direction === 1 ? 'ascending' : 'descending') : 'none'));
+      draw();
+    });
+    th.append(sort); heading.append(th); return th;
+  });
+  const head = element('thead'); head.append(heading);
+  draw(); table.append(head, body); wrap.append(table); return wrap;
+}
 function facts(entries) {
   const list = element('dl', undefined, 'catalog-facts');
   entries.forEach(([key, value]) => { const item = element('div'); if (['Location', 'Catalog URI'].includes(key)) item.className = 'catalog-fact-wide'; const dd = element('dd'); dd.append(value instanceof Node ? value : displayValue(value)); item.append(element('dt', key), dd); list.append(item); });
@@ -160,6 +236,7 @@ function renderObjectDetails(detail, db, ns, name, version) {
   if (detail.kind === 'semantic-model') return renderSemanticModel(detail, db, ns, name);
   const host = $('#objects'), toolbar = element('div', undefined, 'catalog-actions');
   toolbar.append(element('span', detail.kind === 'table' ? 'Apache Iceberg table' : 'Apache Iceberg view', 'eyebrow'));
+  toolbar.append(action('Query in SQL →', () => openInSql(db, ns, name), 'button quiet small'));
   toolbar.append(action('Copy identifier', async () => { await navigator.clipboard.writeText([db, ...ns, name].map(p => '"' + p.replaceAll('"', '""') + '"').join('.')); notice('Identifier copied.'); }));
   const {tabs, panel, tab} = makeTabs(detail.kind);
   const overview = tab('Overview', p => {
@@ -192,7 +269,7 @@ function renderObjectDetails(detail, db, ns, name, version) {
         try {
           const result = await api('/preview', 'POST', {database: db, namespace: ns, table: name, snapshot_id: snapshot, limit: 100});
           if (version !== browseVersion || !output.isConnected) return;
-          output.replaceChildren(element('p', `${result.rows.length} rows shown · Snapshot ${result.snapshotId || 'none'}`, 'hint'), dataGrid(result.columns, result.rows.map(row => row.map(value => value === null ? 'NULL' : value)), 'Table preview'));
+          output.replaceChildren(element('p', `${result.rows.length} rows shown · Snapshot ${result.snapshotId || 'none'}`, 'hint'), previewGrid(result.columns, result.rows, 'Table preview'));
           if (result.columnsTruncated || result.cellsTruncated) output.append(element('p', 'Display limited to 50 columns and 512 characters per cell.', 'hint'));
         } catch (error) { if (version === browseVersion && output.isConnected) output.replaceChildren(element('p', error.message, 'catalog-empty')); }
         finally { picker.disabled = false; }

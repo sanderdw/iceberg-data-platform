@@ -102,7 +102,7 @@ curl -b cookies.txt ${headers} \\
     ['api', 'API', 'Script it', 'Repeatable setups and automation.'],
   ];
   const readOnlyNote = viewer.access === 'viewer'
-    ? `<div class="notice read-only-note" role="note">${icon('info')}<span>You are signed in as a team administrator with read-only access here. You can inspect everything in this portal; manage your team’s databases and data shares in Workspaces.</span></div>`
+    ? `<div class="alert read-only-note" role="note">${icon('info')}<div><strong class="alert-title">Read-only access</strong>You are signed in as a team administrator. You can inspect everything in this portal; manage your team’s databases and data shares in Workspaces.</div></div>`
     : '';
   $('#page-content').innerHTML = `<section class="panel guide">${readOnlyNote}<span class="eyebrow">Three ways in</span><h2>Teams, databases and users, set up your way</h2><p class="guide-lead">Every route uses the same operations and the same rules. Click through it once, let an agent do the legwork, or script it so the next setup takes seconds.</p><nav class="guide-index" aria-label="Ways to get started">${ways.map(([id, label, title, text]) => `<button class="card" type="button" data-track="${id}"><span>${label}</span><strong>${title}</strong><small>${text}</small></button>`).join('')}</nav>`
     + guideTrack('portal', 'Portal', 'Point and click', 'The pages of this portal, one step at a time.', portal)

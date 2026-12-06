@@ -25,6 +25,7 @@ REP_SETUP = ROOT / "extensions/replication/scripts/setup.py"
 MNT_SETUP = ROOT / "extensions/maintenance/scripts/setup.py"
 EVAL_SETUP = ROOT / "extensions/evaluations/scripts/setup.py"
 ML_SETUP = ROOT / "extensions/ml/scripts/setup.py"
+NB_SETUP = ROOT / "extensions/notebooks/scripts/setup.py"
 # `docker run` of the platform image: run the script on the installation directory with only the
 # variables the installer names with -e, as Docker would. Without -i the container's stdin is no
 # terminal; an empty pipe, because Windows reports NUL (DEVNULL) as one.
@@ -92,6 +93,9 @@ def installer_env(tmp_path, release_tag):
             "ml/compose.yaml": b"name: iceberg-ml\n",
             "ml/scripts/setup.py": ML_SETUP.read_bytes(),
             ".agents/skills/machine-learning/SKILL.md": b"---\nname: machine-learning\n---\n",
+            "notebooks/compose.yaml": b"name: iceberg-notebooks\n",
+            "notebooks/scripts/setup.py": NB_SETUP.read_bytes(),
+            ".agents/skills/notebooks/SKILL.md": b"---\nname: notebooks\n---\n",
         }.items():
             info = tarfile.TarInfo("iceberg-data-platform-0.2.1-install/" + name)
             info.size = len(data)
@@ -122,7 +126,7 @@ def calls(env):
 
 
 def assert_started(env, cbi=False, dbt=False, ingestion=False, maintenance=False, evaluations=False, replication=False,
-                   ml=False):
+                   ml=False, notebooks=False):
     commands = calls(env)
     tag = env["TEST_RELEASE_TAG"]
     setup_image = "ghcr.io/sanderdw/iceberg-data-platform-portal:" + env["TEST_IMAGE_TAG"]
@@ -137,7 +141,7 @@ def assert_started(env, cbi=False, dbt=False, ingestion=False, maintenance=False
     starts = [(i, args) for i, args in enumerate(commands) if "up" in args]
     extensions = [name for name, wanted in (("conversationalbi", cbi), ("dbt", dbt), ("ingestion", ingestion),
                                             ("replication", replication), ("maintenance", maintenance),
-                                            ("evaluations", evaluations), ("ml", ml)) if wanted]
+                                            ("evaluations", evaluations), ("ml", ml), ("notebooks", notebooks)) if wanted]
     assert len(starts) == 2 + len(extensions)
     assert pulls and max(pulls) < starts[0][0]
     assert Path(starts[0][1][starts[0][1].index("-f") + 1]).name == "compose.yaml"
@@ -145,7 +149,8 @@ def assert_started(env, cbi=False, dbt=False, ingestion=False, maintenance=False
     assert starts[1][1][-1] == "users"
     for (_, args), name in zip(starts[2:], extensions):
         assert Path(args[args.index("-f") + 1]).parts[-2:] == (name, "compose.yaml")
-    assert any("images" in args and args[-1] == "pull" for args in commands)
+    if any((dbt, ingestion, replication, maintenance, ml, notebooks)):
+        assert any("images" in args and args[-1] == "pull" for args in commands)
     assert all("--wait" in args and "--no-build" in args for _, args in starts)
     assert not any("down" in args for args in commands)
     target = Path(env["ICEBERG_INSTALL_DIR"])
@@ -828,3 +833,39 @@ def test_shell_installs_machine_learning_only_when_asked(shell_installer):
     assert result.returncode == 0, result.stdout + result.stderr
     assert "Machine Learning" not in result.stdout
     assert not (Path(env["ICEBERG_INSTALL_DIR"]) / "ml/.env").exists()
+
+
+def check_notebooks_install(run, env):
+    env["ICEBERG_EXTENSIONS"] = "notebooks"
+    result = run()
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert_started(env, notebooks=True)
+    target = Path(env["ICEBERG_INSTALL_DIR"])
+    commands = calls(env)
+    registration = next(i for i, args in enumerate(commands) if "--extension" in args and "notebooks" in args)
+    assert registration < next(i for i, args in enumerate(commands) if "up" in args)
+    assert re.search(r"(?m)^PLATFORM_EXTENSIONS=(.*,)?notebooks=http://localhost:3016", (target / ".env").read_text())
+    config = (target / "notebooks/.env").read_text()
+    assert "LAUNCHER_TOKEN=" in config and "NOTEBOOKS_PORT=3016" in config
+    pull = next(i for i, args in enumerate(commands) if args[-1] == "pull" and "images" in args
+                and any(a.endswith("compose.yaml") and "/notebooks/" in a for a in args))
+    assert pull < next(i for i, args in enumerate(commands) if "up" in args)
+    output = result.stdout.split("is running.")[1]
+    assert "Explore data in marimo Notebooks\n   http://localhost:3016\n" in output
+    assert "MCP      http://localhost:3016/mcp, client ID iceberg-notebooks-mcp" in output
+    kept = {name: (target / "notebooks" / name).read_bytes() for name in (".env", ".env.bridge")}
+    del env["ICEBERG_EXTENSIONS"]
+    for log in ("TEST_DOCKER_LOG", "TEST_DOWNLOAD_LOG"):
+        Path(env[log]).unlink()
+    rerun = run()
+    assert rerun.returncode == 0, rerun.stdout + rerun.stderr
+    assert_started(env, notebooks=True)
+    assert {name: (target / "notebooks" / name).read_bytes() for name in kept} == kept
+
+
+def test_shell_installs_notebooks_and_keeps_it(shell_installer):
+    check_notebooks_install(*shell_installer)
+
+
+def test_powershell_installs_notebooks_and_keeps_it(powershell_installer):
+    check_notebooks_install(*powershell_installer)

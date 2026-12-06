@@ -1,0 +1,10 @@
+.git
+.env
+.env.bridge
+.venv
+__pycache__
+.pytest_cache
+.ruff_cache
+tests
+deploy
+dist

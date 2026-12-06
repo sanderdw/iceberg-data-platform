@@ -45,6 +45,9 @@
     function Invoke-MlCompose {
         Invoke-Docker compose --env-file "$InstallDir/ml/.env" -f "$InstallDir/ml/compose.yaml" @args
     }
+    function Invoke-NotebooksCompose {
+        Invoke-Docker compose --env-file "$InstallDir/notebooks/.env" -f "$InstallDir/notebooks/compose.yaml" @args
+    }
     function Get-FileValue($Path, $Key) {
         (Get-Content $Path | Where-Object { $_.StartsWith("$Key=") } | Select-Object -Last 1) -replace '^[^=]*=', ''
     }
@@ -125,6 +128,15 @@
         $Answer = Read-Host "Add Machine Learning, where an agent interviews you, trains and explains a model on your tables`nand writes its predictions? It uses an LLM, and its launcher uses the Docker socket. [y/N]"
         $Ml = $Answer -match '^[Yy]'
     }
+    # And Notebooks (marimo), isolated per-user Python notebooks signing in as the user via Bridge user-tokens.
+    $Notebooks = @($env:ICEBERG_EXTENSIONS -split ',' | ForEach-Object { $_.Trim() }) -contains 'notebooks'
+    $NotebooksRegistered = (Test-Path "$InstallDir/notebooks/.env.bridge") -and (Test-Path "$InstallDir/.env") -and
+        [bool](Select-String -Path "$InstallDir/.env" -Pattern '^PLATFORM_EXTENSIONS=(.*,)?notebooks=' -Quiet)
+    if ($NotebooksRegistered) { $Notebooks = $true }
+    if (-not $Notebooks -and -not $env:ICEBERG_EXTENSIONS -and $Interactive) {
+        $Answer = Read-Host "Add Notebooks (marimo), for isolated Python notebooks with PyIceberg, DuckDB, Polars and dlt?`nIts launcher uses the Docker socket to start each session in an isolated container. [y/N]"
+        $Notebooks = $Answer -match '^[Yy]'
+    }
     # pgAdmin only shows the Polaris metadata database, to learn from.
     $PgAdmin = @($env:ICEBERG_EXTENSIONS -split ',' | ForEach-Object { $_.Trim() }) -contains 'pgadmin'
     if ((Test-Path "$InstallDir/.env") -and (Select-String -Path "$InstallDir/.env" -Pattern '^COMPOSE_PROFILES=(.*,)?pgadmin(,|$)' -Quiet)) { $PgAdmin = $true }
@@ -165,7 +177,8 @@
                 'dbt/iceberg_dbt.py', 'ingestion/compose.yaml', 'ingestion/scripts/setup.py',
                 'replication/compose.yaml', 'replication/scripts/setup.py',
                 'maintenance/compose.yaml', 'maintenance/scripts/setup.py',
-                'evaluations/compose.yaml', 'evaluations/scripts/setup.py', 'ml/compose.yaml', 'ml/scripts/setup.py')) {
+                'evaluations/compose.yaml', 'evaluations/scripts/setup.py', 'ml/compose.yaml', 'ml/scripts/setup.py',
+                'notebooks/compose.yaml', 'notebooks/scripts/setup.py')) {
             if (!(Test-Path "$BundleDir/$File" -PathType Leaf)) { throw "Installation bundle is missing $File" }
         }
 
@@ -173,7 +186,7 @@
         $InstallDir = (Resolve-Path $InstallDir).Path
         foreach ($File in @('compose.yaml', 'compose.users.yaml', 'compose.lan.yaml', 'compose.users.lan.yaml', 'conversationalbi/compose.yaml',
                 'dbt/compose.yaml', 'ingestion/compose.yaml', 'replication/compose.yaml', 'maintenance/compose.yaml',
-                'evaluations/compose.yaml', 'ml/compose.yaml')) {
+                'evaluations/compose.yaml', 'ml/compose.yaml', 'notebooks/compose.yaml')) {
             if (Test-Path "$InstallDir/$File") { Copy-Item "$InstallDir/$File" "$InstallDir/$File.bak" -Force }
         }
         Get-ChildItem -Force $BundleDir | Copy-Item -Destination $InstallDir -Recurse -Force
@@ -261,10 +274,20 @@
             if ($Interactive) { $MlArgs += @('-i', '-t') }
             Invoke-Docker @MlArgs $SetupImage /install/ml/scripts/setup.py
         }
+        if ($Notebooks) {
+            if (-not $NotebooksRegistered) {
+                Invoke-Docker run --rm --mount "type=bind,src=$InstallDir,dst=/install" --entrypoint python $SetupImage `
+                    /install/scripts/setup.py --extension notebooks --origin http://localhost:3016 `
+                    --handshake /install/notebooks/.env.bridge | Out-Null
+            }
+            Write-Host "Preparing Notebooks (marimo) in $InstallDir/notebooks..."
+            Invoke-Docker run --rm --mount "type=bind,src=$InstallDir,dst=/install" --entrypoint python $SetupImage `
+                /install/notebooks/scripts/setup.py | Out-Null
+        }
 
-        Write-Host 'Pulling images (the notebook image may take a few minutes)...'
+        Write-Host 'Pulling images...'
         Invoke-AdminCompose pull
-        Invoke-UsersCompose --profile images pull
+        Invoke-UsersCompose pull
         if ($Cbi) { Invoke-CbiCompose pull }
         # The images profile adds the runner image, which the launcher starts for every run.
         if ($Dbt) { Invoke-DbtCompose --profile images pull }
@@ -273,6 +296,7 @@
         if ($Maintenance) { Invoke-MaintenanceCompose --profile images pull }
         if ($Evaluations) { Invoke-EvaluationsCompose pull }
         if ($Ml) { Invoke-MlCompose --profile images pull }
+        if ($Notebooks) { Invoke-NotebooksCompose --profile images pull }
         Write-Host 'Starting administration and data services...'
         Invoke-AdminCompose up -d --no-build --wait --wait-timeout 300
         Write-Host 'Starting the user portal...'
@@ -304,6 +328,10 @@
         if ($Ml) {
             Write-Host 'Starting Machine Learning...'
             Invoke-MlCompose up -d --no-build --wait --wait-timeout 300
+        }
+        if ($Notebooks) {
+            Write-Host 'Starting Notebooks (marimo)...'
+            Invoke-NotebooksCompose up -d --no-build --wait --wait-timeout 300
         }
         $ShownDir = $InstallDir
         foreach ($Separator in @('/', '\')) {
@@ -409,6 +437,17 @@
             Write-Host '   Skill    machine-learning: ask your agent, for example "Can we predict which customers will cancel?"'
             $Stop = "docker compose -f ml/compose.yaml down; $Stop"
             $Start = "$Start; docker compose -f ml/compose.yaml up -d --wait"
+            $Step++
+        }
+        if ($Notebooks) {
+            $NotebooksOrigin = (Get-FileValue "$InstallDir/notebooks/.env.bridge" EXTENSION_ORIGIN).TrimEnd('/')
+            Write-Host "`n$Step. Explore data in marimo Notebooks"
+            Write-Host "   $NotebooksOrigin"
+            Write-Host '   A team administrator enables it once per environment: Settings, in the header'
+            Write-Host "   MCP      $NotebooksOrigin/mcp, client ID iceberg-notebooks-mcp"
+            Write-Host '   Skill    notebooks: ask your agent to launch a notebook or copy an example'
+            $Stop = "docker compose -f notebooks/compose.yaml down; $Stop"
+            $Start = "$Start; docker compose -f notebooks/compose.yaml up -d --wait"
         }
         Write-Host "`nInstalled in $ShownDir"
         Write-Host "   Stop     Set-Location $LocationDir; $($Stop)docker compose -f compose.users.yaml down; docker compose down"

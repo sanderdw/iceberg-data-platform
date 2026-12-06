@@ -19,7 +19,7 @@ The portals read a database's owning team and environment from its Polaris catal
 
 ### Code a team member wrote runs with the viewer's session
 
-- **Notebooks** are served on the user portal's own address. Output a notebook renders runs with the portal session of whoever opens it, so running a teammate's notebook lets their code do whatever you can do in the portal, such as creating a data share. Serve notebooks from a separate origin. *Priority: high.*
+- **Notebooks** now run as a separate extension on its own origin (`:3016` / `notebooks.<domain>`), so notebook output can no longer reach the user portal's session (for example, creating databases or data shares). Output still shares the Notebooks extension's own session origin for the team/environment, so teammates must still trust each other's notebooks. *Core portal impact resolved; extension-origin isolation remains a known trade-off.*
 - **The dbt docs site** runs scripts on the dbt viewer's address. Since 0.9.9 it serves only successful docs runs of a revision that was the head of `main`, so the risk is limited to code an Administrator merged. A separate origin, or a sandboxed page, removes it. *Priority: medium.*
 
 ### Data and text from other teams are trusted too far
@@ -43,9 +43,9 @@ The admin portal, the user portal and the Bridge write to Polaris independently,
 
 These matter most in classes.
 
-- One lock serialises every user-portal request, including notebook starts of up to 45 seconds and bucket deletions. The admin portal has the same pattern.
-- Every request re-reads whole Polaris collections, notebooks fetch a token for every catalog request, and the Bridge re-grants every database on every token request.
-- The notebook proxy buffers whole responses in memory, and the user portal has no memory limit. The extension gateways read request bodies before checking the caller, without a size limit.
+- One lock serialises admin-portal and user-portal mutating requests (such as bucket deletions). Notebook starts now run in the separate Notebooks extension.
+- Every request re-reads whole Polaris collections, notebooks fetch a scoped `user-token` from the Bridge on catalog requests, and the Bridge re-grants every database on every automation token request.
+- The Notebooks extension proxy buffers whole responses in memory. The extension gateways read request bodies before checking the caller, without a size limit.
 - dbt's run queue is unbounded, so one member can hold the team's run slots.
 - Nothing limits disk use: notebook and run volumes, collected run artifacts and dlt staging can fill the host.
 - Docker's default address pools allow about 25 notebook sessions and runs at once, below the class sizes the documentation mentions.
@@ -90,7 +90,7 @@ The Cloudflare audit did not reach these areas; a next review should start here.
 - How Ingestion turns values from a parent API response into requests for child resources.
 - Whether team roles can change a catalog's storage configuration, and how narrowly Polaris scopes the storage credentials it hands out.
 - How the dbt runner publishes semantic models and pipeline properties after a build.
-- Everything Kubernetes, which 0.9.9 added after both reviews: the Helm charts and their NetworkPolicies and RBAC, the notebook pods (`user_portal/runtime_kubernetes.py`, `server/kube.py`), the monitor's pod listing, the dbt and Ingestion Job backends (`launcher/kubernetes.py`, `launcher/kube.py`) and the run-ticket endpoints the runners call (`runner/remote.py`).
+- Everything Kubernetes, which 0.9.9 added after both reviews: the Helm charts and their NetworkPolicies and RBAC, the monitor's pod listing (`server/kube.py`), the Notebooks pod launcher (`extensions/notebooks/launcher/kubernetes.py`), the dbt and Ingestion Job backends (`launcher/kubernetes.py`, `launcher/kube.py`) and the run-ticket endpoints the runners call (`runner/remote.py`), plus the Core SQL workbench (`user_portal/sql/`, `user_portal/sql_worker/`) and Bridge 1.1.0 `user-tokens`.
 
 ## Not verified
 

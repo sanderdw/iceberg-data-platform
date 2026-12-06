@@ -95,8 +95,10 @@ def test_rows_are_bounded_and_every_type_is_rendered_as_text():
                TIMESTAMP_NS '2026-09-21 14:13:20.000066225' AS measured_at
         FROM range(150)
     """)
-    names, rows, columns_truncated, cells_truncated = read_rows(connection, "events ORDER BY id", 100)
-    assert names == ["id", "large_id", "event", "payload", "location", "measured_at"]
+    columns, rows, columns_truncated, cells_truncated = read_rows(connection, "events ORDER BY id", 100)
+    assert [c["name"] for c in columns] == ["id", "large_id", "event", "payload", "location", "measured_at"]
+    # Each column keeps its type, so the portal aligns numbers and sorts by value.
+    assert [c["type"] for c in columns][:3] == ["BIGINT", "BIGINT", "VARCHAR"] and columns[5]["type"] == "TIMESTAMP_NS"
     assert len(rows) == 100 and cells_truncated and not columns_truncated
     assert rows[0][:2] == ["0", "9007199254740993"]  # Exact, beyond JavaScript's safe integers.
     assert len(rows[0][2]) == 513 and rows[0][2].endswith("…")
@@ -104,20 +106,32 @@ def test_rows_are_bounded_and_every_type_is_rendered_as_text():
     assert rows[0][4:] == ["POINT (5 52)", "2026-09-21 14:13:20.000066225"]
     assert read_rows(connection, "events WHERE id = 149", 100)[1][0][2] is None
     # An empty table has columns but no rows, whatever is committed meanwhile.
-    assert read_rows(connection, "events", 0)[:2] == (names, [])
+    assert read_rows(connection, "events", 0)[:2] == (columns, [])
 
 
 def test_wide_tables_show_the_first_fifty_columns():
     duckdb = pytest.importorskip("duckdb")
     connection = duckdb.connect()
     connection.execute(f"CREATE TABLE wide AS SELECT {', '.join(f'{i} AS c{i}' for i in range(60))}")
-    names, rows, columns_truncated, _ = read_rows(connection, "wide", 100)
-    assert names == [f"c{i}" for i in range(50)] and len(rows[0]) == 50 and columns_truncated
+    columns, rows, columns_truncated, _ = read_rows(connection, "wide", 100)
+    assert [c["name"] for c in columns] == [f"c{i}" for i in range(50)] and len(rows[0]) == 50 and columns_truncated
 
 
 def test_quoted_column_names_cannot_inject_sql():
     duckdb = pytest.importorskip("duckdb")
     connection = duckdb.connect()
     connection.execute('CREATE TABLE odd AS SELECT 1 AS "a"" AS VARCHAR), (SELECT 42) AS (""b"')
-    names, rows, _, _ = read_rows(connection, "odd", 100)
-    assert names == ['a" AS VARCHAR), (SELECT 42) AS ("b'] and rows == [["1"]]
+    columns, rows, _, _ = read_rows(connection, "odd", 100)
+    assert columns == [{"name": 'a" AS VARCHAR), (SELECT 42) AS ("b', "type": "INTEGER"}] and rows == [["1"]]
+
+
+def test_leading_and_trailing_zeros_are_kept():
+    duckdb = pytest.importorskip("duckdb")
+    connection = duckdb.connect()
+    connection.execute("""
+        CREATE TABLE codes AS SELECT * FROM (VALUES ('007', 0.50::DECIMAL(10,2)), ('0010', -0.05::DECIMAL(10,2))) v(code, amount)
+    """)
+    columns, rows, _, _ = read_rows(connection, "codes", 100)
+    # A code stays text and a decimal keeps its scale: nothing is parsed as a number on the way.
+    assert [c["type"] for c in columns] == ["VARCHAR", "DECIMAL(10,2)"]
+    assert rows == [["007", "0.50"], ["0010", "-0.05"]]

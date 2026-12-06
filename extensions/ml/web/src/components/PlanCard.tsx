@@ -88,7 +88,7 @@ export function PlanCard({ plan: id, version, current }: {
       </ul>
       <details><summary>The plan as a document</summary><pre>{JSON.stringify(d, null, 2)}</pre></details>
       {older
-        ? <p className="notice plan-older">This is an older version. The plan next to the conversation is the one you approve.</p>
+        ? <p className="alert plan-older">This is an older version. The plan next to the conversation is the one you approve.</p>
         : writer
           ? <p className="hint">Approve it with the button next to the conversation, or tell the agent what to change.</p>
           : <p className="hint">A writer of the team approves the plan, next to the conversation.</p>}

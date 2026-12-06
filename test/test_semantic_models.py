@@ -353,12 +353,10 @@ def test_a_repeated_page_token_stops_instead_of_looping():
     assert p.calls == 2
 
 
-def test_the_portal_stores_the_same_envelope_as_the_notebook_client():
-    from user_portal.notebook.semantic import SemanticModels
+def test_the_portal_stores_the_ossie_envelope():
     from user_portal.semantic.rules import document
 
     model = {"name": "m", "datasets": [{"name": "D", "source": "ns.t", "fields": []}]}
-    assert document(model) == SemanticModels(None, "").document(model)
     assert json.loads(document(model)["semantic_model"]) == {"version": "0.3.0.dev0", **model}
 
 

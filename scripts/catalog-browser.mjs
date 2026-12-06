@@ -46,7 +46,7 @@ try {
     else if (path === '/api/preview') {
       const input = route.request().postDataJSON(); previewCalls.push(input);
       if (deny) return route.fulfill({status: 403, json: {error: 'This content is unavailable with your permissions.'}});
-      body = {columns: ['meter_id', 'kwh'], rows: [['9007199254740993', '1.25'], ['2', null]], snapshotId: input.snapshot_id, limit: 100};
+      body = {columns: [{name: 'meter_id', type: 'BIGINT'}, {name: 'kwh', type: 'DECIMAL(10,2)'}, {name: 'note', type: 'VARCHAR'}, {name: 'postcode', type: 'VARCHAR'}], rows: [['9007199254740993', '1.25', 'NULL', '10'], ['2', null, 'Reading taken after the meter was replaced; the first value after a swap is an estimate.', '9'], ['9007199254740992', '-3.50', null, '007']], snapshotId: input.snapshot_id, limit: 100};
     }
     if (body) return route.fulfill({json: body});
     const asset = path === '/' ? 'user_portal/public/index.html' : path.startsWith('/fonts/') || /^\/(favicon\.svg|design-system\.css|(apps|account)-menu\.(js|css))$/.test(path) ? `public${path}` : `user_portal/public${path}`;
@@ -111,7 +111,39 @@ try {
   await page.getByRole('button', {name: 'Preview snapshot', exact: true}).last().click();
   await expect(page.getByRole('combobox', {name: 'Preview snapshot', exact: true})).toHaveValue(old);
   await page.getByRole('button', {name: 'Load preview', exact: true}).click();
-  await expect(page.getByRole('tabpanel')).toContainText('2 rows shown');
+  await expect(page.getByRole('tabpanel')).toContainText('3 rows shown');
+  const grid = page.getByRole('region', {name: 'Table preview', exact: true});
+  // Types under the names, numbers aligned right, null apart from the text NULL.
+  await expect(grid.locator('th').first()).toContainText('BIGINT');
+  await expect(grid.locator('th.number')).toHaveCount(2);
+  await expect(grid.locator('.null-value')).toHaveCount(2);
+  await expect(grid.locator('tbody tr').first().locator('td').nth(2)).toHaveText('NULL');
+  await expect(grid.locator('tbody tr').first().locator('.null-value')).toHaveCount(0);
+  // A sort by value: exact beyond 2^53, nulls last, then back to the order the rows were read in.
+  const firstColumn = () => grid.locator('tbody tr td:first-child').allTextContents();
+  const meter = grid.getByRole('button', {name: /^meter_id/});
+  await meter.click();
+  await expect(grid.locator('th').first()).toHaveAttribute('aria-sort', 'ascending');
+  if ((await firstColumn()).join() !== '2,9007199254740992,9007199254740993') throw new Error(`Ascending sort: ${await firstColumn()}`);
+  await meter.click();
+  if ((await firstColumn()).join() !== '9007199254740993,9007199254740992,2') throw new Error(`Descending sort: ${await firstColumn()}`);
+  await meter.click();
+  await expect(grid.locator('th').first()).toHaveAttribute('aria-sort', 'none');
+  if ((await firstColumn()).join() !== '9007199254740993,2,9007199254740992') throw new Error(`Original order: ${await firstColumn()}`);
+  await grid.getByRole('button', {name: /^kwh/}).click();
+  const kwh = await grid.locator('tbody tr td:nth-child(2)').allTextContents();
+  if (kwh.join() !== '-3.50,1.25,NULL') throw new Error(`Numeric sort with nulls last: ${kwh}`);
+  // Codes are text: leading zeros stay, and they sort as text, not as numbers.
+  await grid.getByRole('button', {name: /^postcode/}).click();
+  const codes = await grid.locator('tbody tr td:nth-child(4)').allTextContents();
+  if (codes.join() !== '007,10,9') throw new Error(`Text sort keeps leading zeros: ${codes}`);
+  // A long value is one line, and opens in full.
+  await grid.getByRole('button', {name: 'note, row 2: show the full value', exact: true}).click();
+  await expect(page.getByRole('dialog', {name: 'note', exact: true})).toContainText('the first value after a swap is an estimate.');
+  await page.screenshot({path: 'test-results/catalog/preview-value-dark.png'});
+  await page.getByRole('dialog').getByRole('button', {name: 'Close', exact: true}).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await page.screenshot({path: 'test-results/catalog/preview-dark.png', fullPage: true});
   if (previewCalls[0].snapshot_id !== old || previewCalls[0].limit !== 100) throw new Error('Preview snapshot or limit changed');
   await expect(page.getByRole('cell', {name: current, exact: true})).toBeVisible();
   deny = true;
@@ -210,5 +242,5 @@ try {
   await expect(page.locator('#namespace-title')).toHaveText('readings');
   await expect(page.getByRole('tab', {name: 'Snapshots', exact: true})).toBeVisible();
   if (errors.length) throw new Error(errors.join('\n'));
-  console.log('PASS: byte sizes in binary units with the exact count as tooltip, no sideways scrolling at 1280×800 and 390×844, catalog navigation/filtering, connect panel only with OIDC, schema escaping, keyboard tabs, precise snapshot selection, bounded on-demand previews, permission errors, refresh, views, dark/light/mobile layouts, semantic models listed, filtered, opened by URL, rendered as text and drawn as a diagram, linked to Conversational BI');
+  console.log('PASS: byte sizes in binary units with the exact count as tooltip, no sideways scrolling at 1280×800 and 390×844, catalog navigation/filtering, connect panel only with OIDC, schema escaping, keyboard tabs, precise snapshot selection, bounded on-demand previews with types, sorting, nulls and full values, permission errors, refresh, views, dark/light/mobile layouts, semantic models listed, filtered, opened by URL, rendered as text and drawn as a diagram, linked to Conversational BI');
 } finally { await browser.close(); }

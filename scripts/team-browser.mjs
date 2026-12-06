@@ -6,7 +6,7 @@ const teams = [
   {id: 'analytics', name: 'Energy analytics', description: 'Understand energy use together.', role: 'reader'},
   {id: 'research', name: 'Research', description: '', role: 'writer'},
 ];
-let team = 'analytics', environment = 'development', failMembers = false, delayedMembers = null, keycloak = false, catalogUri = 'http://team.test/api/catalog', notebookExamples = true;
+let team = 'analytics', environment = 'development', failMembers = false, delayedMembers = null, keycloak = false, catalogUri = 'http://team.test/api/catalog';
 // Nothing may scroll sideways.
 const noOverflow = async (page, label) => { const wide = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth); if (wide > 0) throw new Error(`Horizontal overflow of ${wide}px in ${label}`); };
 const members = {
@@ -15,7 +15,7 @@ const members = {
 };
 const database = {id: 'energy-dev', name: 'Energy', team: 'analytics', environment: 'development'};
 const databases = [database];
-const workspace = () => ({user: {id: 'alice', name: 'alice'}, teams, activeTeam: team, activeRole: teams.find(t => t.id === team).role, activeEnvironment: environment, environments: ['development', 'acceptance', 'production'], databases: databases.filter(db => db.team === team && db.environment === environment), deletingDatabases: [], notebooks: [], catalogUri, notebookExamples});
+const workspace = () => ({user: {id: 'alice', name: 'alice'}, teams, activeTeam: team, activeRole: teams.find(t => t.id === team).role, activeEnvironment: environment, environments: ['development', 'acceptance', 'production'], databases: databases.filter(db => db.team === team && db.environment === environment), deletingDatabases: [], catalogUri, sqlLimits: {maxRows: 10000, defaultTimeout: 30, maxTimeout: 300}});
 const browser = await chromium.launch({headless: true, executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE || undefined});
 try {
   const page = await browser.newPage({viewport: {width: 1440, height: 1050}}), errors = [];
@@ -49,6 +49,9 @@ try {
     if (path === '/api/details') return route.fulfill({json: {kind: 'database', database}});
     if (path === '/api/received-shares') return route.fulfill({json: []});
     if (path === '/api/shares') return route.fulfill({json: {shares: [], limits: {shares: 20, objects: 50}}});
+    if (path === '/api/sql/catalog/tree') return route.fulfill({json: {databases: []}});
+    if (path === '/api/sql/queries') return route.fulfill({json: {queries: []}});
+    if (path === '/api/sql/saved-queries') return route.fulfill({json: {savedQueries: []}});
     const asset = path === '/' ? 'user_portal/public/index.html' : path.startsWith('/fonts/') || /^\/(favicon\.svg|design-system\.css|(apps|account)-menu\.(js|css))$/.test(path) ? `public${path}` : `user_portal/public${path}`;
     const contentType = path.endsWith('.js') ? 'text/javascript' : path.endsWith('.css') ? 'text/css' : path.endsWith('.ttf') ? 'font/ttf' : path.endsWith('.svg') ? 'image/svg+xml' : 'text/html';
     return route.fulfill({body: await readFile(asset), contentType});
@@ -60,7 +63,7 @@ try {
   await expect(page.locator('#team-members')).toContainText('alice (you)');
   await expect(page.locator('#team-members')).toContainText(members.analytics[1].name);
   await expect(page.locator('#team-members img')).toHaveCount(0);
-  await expect(page.locator('#team-summary')).toContainText('Your active notebooks0');
+  await expect(page.locator('#team-summary')).toContainText('Team databases1');
   await expect(page.locator('#team-summary')).toContainText('Your roleRead');
   await expect(page.locator('#team-databases')).toContainText('Energy');
   await page.getByRole('button', {name: 'Manage databases', exact: true}).click();
@@ -82,7 +85,7 @@ try {
   await page.reload();
   await expect(page.locator('#team-members')).toContainText('alice (you)');
   await expect(page.locator('#workspace-nav [data-page=team]')).toHaveAttribute('aria-current', 'page');
-  for (const [label, name] of [['Go to notebooks →', 'notebooks'], ['View data shares →', 'shares'], ['Browse catalog →', 'catalog']]) {
+  for (const [label, name] of [['Open SQL →', 'sql'], ['View data shares →', 'shares'], ['Browse catalog →', 'catalog']]) {
     await page.getByRole('button', {name: label, exact: true}).click();
     await expect(page.locator(`#${name}-page`)).toBeVisible();
     await page.locator('#workspace-nav [data-page=team]').click();
@@ -211,7 +214,7 @@ try {
   // description and the Team and Environment selects; on no page does anything scroll sideways.
   for (const [width, height] of [[1280, 800], [390, 844]]) {
     await page.setViewportSize({width, height});
-    for (const name of ['team', 'databases', 'catalog', 'notebooks', 'shares', 'guide']) {
+    for (const name of ['team', 'databases', 'catalog', 'sql', 'shares', 'guide']) {
       if (name === 'guide') { await page.locator('.account-toggle').click(); await page.getByRole('button', {name: 'Getting started', exact: true}).click(); }
       else await page.locator(`header [data-page=${name}]`).click();
       await expect(page.locator(`#${name}-page`)).toBeVisible();
@@ -233,16 +236,6 @@ try {
   await page.setViewportSize({width: 1440, height: 1050});
   expect(await page.locator('.workspace-heading label').evaluateAll(labels => labels.map(label => label.firstChild.textContent))).toEqual(['Team', 'Environment']);
   await expect(page.locator('.workspace-heading .eyebrow')).toHaveCount(0);
-  // The empty Notebooks page points at the examples only when the platform offers them (NOTEBOOK_EXAMPLES).
-  await page.locator('#workspace-nav [data-page=notebooks]').click();
-  await expect(page.locator('#notebook-empty')).toContainText('Use the notebook picker to explore the examples.', {useInnerText: true});
-  notebookExamples = false;
-  await page.evaluate(() => refreshWorkspace());
-  await expect(page.locator('#notebook-examples-hint')).toBeHidden();
-  await expect(page.locator('#notebook-empty p')).toHaveText('Resume an active notebook or open a database in marimo.', {useInnerText: true});
-  notebookExamples = true;
-  await page.evaluate(() => refreshWorkspace());
-  await expect(page.locator('#notebook-examples-hint')).toBeVisible();
   expect(errors).toEqual([]);
-  console.log('PASS: team summary, scoped members, safe text, context switching, stale responses, refresh/recovery, workspace links, route restoration, getting started guide, database lifecycle, dark/light/mobile layouts, compact header and context bar, no sideways scrolling at 1280×800 and 390×844, the examples sentence follows the switch');
+  console.log('PASS: team summary, scoped members, safe text, context switching, stale responses, refresh/recovery, workspace links, route restoration, getting started guide, database lifecycle, dark/light/mobile layouts, compact header and context bar, no sideways scrolling at 1280×800 and 390×844');
 } finally { await browser.close(); }

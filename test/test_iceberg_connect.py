@@ -193,13 +193,12 @@ def test_cli_prints_duckdb_sql_and_explains_a_missing_sign_in(monkeypatch, capsy
 def test_portal_serves_the_helper_with_its_own_issuer_and_catalog(issuer):  # noqa: F811 - pytest fixture
     from fastapi.testclient import TestClient
 
-    from test.test_user_portal import FakeRuntime
     from user_portal.app import create_app
     from user_portal.directory import UserDirectory
 
     oidc, _ = issuer
     directory = UserDirectory({"POLARIS_PUBLIC_URL": "http://catalog.example:8181"})
-    with TestClient(create_app(directory, FakeRuntime(), oidc=oidc)) as client:
+    with TestClient(create_app(directory, oidc=oidc)) as client:
         response = client.get("/iceberg_connect.py")
     assert response.status_code == 200
     assert response.headers["content-disposition"] == 'attachment; filename="iceberg_connect.py"'
@@ -207,7 +206,7 @@ def test_portal_serves_the_helper_with_its_own_issuer_and_catalog(issuer):  # no
     assert "\nCATALOG_URI = 'http://catalog.example:8181/api/catalog'\n" in response.text
     assert "\nPORTAL = 'http://localhost:13000'\n" in response.text
     compile(response.text, "iceberg_connect.py", "exec")
-    with TestClient(create_app(directory, FakeRuntime())) as client:
+    with TestClient(create_app(directory)) as client:
         assert client.get("/iceberg_connect.py").status_code == 404
 
 

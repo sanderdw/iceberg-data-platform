@@ -1,9 +1,9 @@
 /* Machine Learning's page frame on the Iceberg Data Platform Design System (design-system.css, loaded first; see
    docs/develop/design-system.md): the sign-in page, the chat screen, CopilotKit's chat on the tokens and the cards
-   the agent shows in it. Only what is specific to this app; the tokens, header, buttons, chips, notices, fields,
+   the agent shows in it. Only what is specific to this app; the tokens, header, buttons, chips, alerts, fields,
    tables, dialogs, progress and chart cards come from the design system. */
 .icon { width: 20px; height: 20px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
-.notice > span { min-width: 0; overflow-wrap: anywhere; }
+.alert > span { min-width: 0; overflow-wrap: anywhere; }
 p.hint { font-size: var(--small); line-height: 1.6; }
 details > summary { display: flex; align-items: center; gap: 8px; min-height: 44px; width: fit-content; cursor: pointer; color: var(--action-text); font: 500 var(--small)/1.4 var(--body); list-style: none; }
 details > summary::-webkit-details-marker { display: none; }
@@ -47,7 +47,7 @@ main.initial > * { width: min(360px, 100%); }
 .catalog > .new-conversation { align-self: stretch; }
 section.chat { min-width: 0; min-height: 440px; display: flex; flex-direction: column; gap: 12px; }
 section.chat > * { flex: 1; min-height: 0; }
-section.chat > .notice { flex: none; }
+section.chat > .alert { flex: none; }
 /* CopilotKit's chat is 100% high; it takes what the heading leaves, however long the conversation. */
 section.chat .copilotKitChat { flex: 1; height: auto; min-height: 0; }
 
@@ -73,7 +73,7 @@ html [data-copilotkit] {
   background: var(--black);
 }
 html [data-copilotkit] * { box-shadow: none !important; }
-[data-copilotkit] :is(.gen-card, .finding, .chart-card, .cite-group, .tool-line, .notice) { --border: var(--ds-border); --accent: var(--ds-accent); }
+[data-copilotkit] :is(.gen-card, .finding, .chart-card, .cite-group, .tool-line, .alert) { --border: var(--ds-border); --accent: var(--ds-accent); }
 /* The design system's base styles are not in a cascade layer, so they win over CopilotKit's layered ones: its own
    buttons keep their fill and border, and its answers keep the spacing between paragraphs. */
 [data-copilotkit] button[class*='cpk:'] { background: revert-layer; border: revert-layer; }
@@ -97,7 +97,7 @@ html [data-copilotkit] * { box-shadow: none !important; }
 .gen-card.problem { padding: 0; border: 0; background: none; }
 .gen-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 12px; }
 .gen-title { font: 500 1.125rem/1.35 var(--body); color: var(--text-display); }
-.gen-card p:not(.hint, .notice, .loading, .eyebrow, .verdict, .run-line, .run-words) { color: var(--text-primary); }
+.gen-card p:not(.hint, .alert, .loading, .eyebrow, .verdict, .run-line, .run-words) { color: var(--text-primary); }
 .tool-line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin: 4px 0; font-size: var(--small); color: var(--text-secondary); }
 .tool-line .tool-state { color: var(--text-disabled); }
 .tool-line .tool-state::before { content: '·'; margin-right: 8px; }

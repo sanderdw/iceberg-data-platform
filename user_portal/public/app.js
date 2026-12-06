@@ -2,7 +2,7 @@ let loginUrl = null;
 const $ = (s) => document.querySelector(s);
 const envNames = {development: 'Development', acceptance: 'Acceptance', production: 'Production'};
 const roleNames = {reader: 'Read', writer: 'Read & write', admin: 'Administrator', 'bucket-admin': 'Database + bucket administration'};
-let state, database = null, namespace = [], activeNotebook = null, browseVersion = 0;
+let state, database = null, namespace = [], browseVersion = 0;
 let workspacePage = 'catalog', sharesContext = null, mountedHeader = {};
 let restoringRoute = false, refreshingWorkspace = false, pendingActions = 0;
 let teamMembersVersion = 0;
@@ -12,7 +12,6 @@ function saveRoute(replace = false) {
   const params = new URLSearchParams({team: state.activeTeam, environment: state.activeEnvironment});
   if (database) { params.set('database', database); namespace.forEach(part => params.append('namespace', part)); }
   if (selectedObject) { params.set('kind', selectedObject.kind); params.set('name', selectedObject.name); }
-  if (activeNotebook) { params.set('notebook', activeNotebook.id); params.set('file', activeNotebook.selectedUrl); }
   const hash = `#${workspacePage}?${params}`;
   if (location.hash !== hash) history[replace ? 'replaceState' : 'pushState'](null, '', hash);
 }
@@ -22,23 +21,16 @@ async function restoreRoute() {
   restoringRoute = true;
   try {
     if (params.has('team') && state.teams.some(t => t.id === params.get('team')) && state.activeTeam !== params.get('team')) {
-      state = await api('/team', 'PATCH', {team: params.get('team')}); resetEditor(); clearBrowser(); renderState();
+      state = await api('/team', 'PATCH', {team: params.get('team')}); clearBrowser(); renderState();
     }
     if (state.environments.includes(params.get('environment')) && state.activeEnvironment !== params.get('environment')) {
-      state = await api('/environment', 'PATCH', {environment: params.get('environment')}); resetEditor(); clearBrowser(); renderState();
+      state = await api('/environment', 'PATCH', {environment: params.get('environment')}); clearBrowser(); renderState();
     }
     const db = params.get('database');
     if (db && state.databases.some(d => d.id === db)) {
       await browse(db, params.getAll('namespace'));
       if (['table', 'view', 'semantic-model'].includes(params.get('kind')) && params.get('name')) await inspectObject(db, namespace, params.get('kind'), params.get('name'));
     } else clearBrowser();
-    const notebook = state.notebooks.find(n => n.id === params.get('notebook'));
-    if (notebook) {
-      // Any notebook in the team's folder, by its path; anything else opens the starter notebook.
-      const file = params.get('file') || '';
-      const valid = file === notebook.filesUrl || (file.startsWith(notebook.filesUrl + '?file=') && /^[A-Za-z0-9_./-]+$/.test(file.slice(notebook.filesUrl.length + 6)) && !file.includes('..'));
-      showNotebook(notebook, valid ? file : notebook.url);
-    }
     showPage(Object.hasOwn(workspacePages, page) ? page : 'catalog');
   } finally { restoringRoute = false; saveRoute(true); }
 }
@@ -47,10 +39,47 @@ const workspacePages = {
   team: ['Team overview', 'Your team, its members, and the workspace available in this environment.'],
   databases: ['Databases', 'Manage your team databases and explore data shared by other teams.'],
   catalog: ['Catalog', 'Explore your team databases and read-only data shared by other teams.'],
-  notebooks: ['Notebooks', 'Analyze team data and read-only shared data with Python and SQL in marimo.'],
+  sql: ['SQL', 'Run read and write DuckDB SQL against your team databases and received shares.'],
   shares: ['Data shares', 'Share data with other teams and external parties, and review data shared with your team.'],
-  guide: ['Getting started', 'Notebook, your own tools or an AI agent. Three ways to work with your team data.'],
+  guide: ['Getting started', 'Portal, your own tools or an AI agent. Three ways to work with your team data.'],
 };
+let sqlMounted = false;
+function sqlProps() {
+  if (!state) return null;
+  const team = state.teams.find(t => t.id === state.activeTeam);
+  return {
+    team: state.activeTeam,
+    teamName: team?.name || state.activeTeam,
+    environment: state.activeEnvironment,
+    role: team?.role || state.activeRole,
+    limits: state.sqlLimits,
+    visible: workspacePage === 'sql',
+  };
+}
+function syncSqlWorkbench() {
+  if (!state || !window.IcebergSql) return;
+  const host = $('#sql-root');
+  if (!host) return;
+  const props = sqlProps();
+  if (!sqlMounted) {
+    if (workspacePage !== 'sql') return;
+    window.IcebergSql.mount(host, props);
+    sqlMounted = true;
+  } else {
+    window.IcebergSql.update(props);
+  }
+}
+window.addEventListener('iceberg-sql-ready', () => syncSqlWorkbench());
+function openInSql(dbId, ns, name) {
+  const db = state?.databases.find(d => d.id === dbId);
+  const dbName = db?.name || dbId;
+  const quote = id => (/^[a-z_][a-z0-9_]*$/i.test(id) ? id : `"${String(id).replaceAll('"', '""')}"`);
+  const ref = [quote(dbName), ...(ns.length ? [quote(ns.join('.'))] : []), quote(name)].join('.');
+  const sql = `SELECT *\nFROM ${ref}\nLIMIT 100;\n`;
+  showPage('sql');
+  syncSqlWorkbench();
+  window.IcebergSql?.openQuery(sql, dbName, name);
+}
 function showPage(page, updateRoute = true) {
   if (page !== workspacePage) clearNotice();
   workspacePage = page;
@@ -65,6 +94,7 @@ function showPage(page, updateRoute = true) {
   if (page === 'databases' && state) renderDatabases();
   if (page === 'shares') renderTeamShares();
   if (page === 'guide' && state) renderGuide();
+  if (state) syncSqlWorkbench();
   if (state) renderHeader();
   placeNotice();
   if (updateRoute) saveRoute();
@@ -72,12 +102,12 @@ function showPage(page, updateRoute = true) {
 document.querySelectorAll('header [data-page]').forEach(button => button.addEventListener('click', () => showPage(button.dataset.page)));
 document.querySelectorAll('[data-workspace-page]').forEach(button => button.addEventListener('click', () => showPage(button.dataset.workspacePage)));
 function element(tag, text, className) { const e = document.createElement(tag); if (text !== undefined) e.textContent = text; if (className) e.className = className; return e; }
-function placeNotice() { const target = !$('#login-screen').hidden ? $('#login-status') : workspacePage === 'notebooks' && !$('#editor').hidden ? $('#editor-status') : $('#workspace-status'); target.append($('#notice')); }
+function placeNotice() { const target = !$('#login-screen').hidden ? $('#login-status') : $('#workspace-status'); target.append($('#notice')); }
 function clearNotice() { $('#notice').hidden = true; $('#notice').textContent = ''; }
 // A form's error sits beside its buttons, where the person is looking, not in the notice at the top of the page.
 function formError() { const e = element('p', '', 'form-error'); e.setAttribute('role', 'alert'); return e; }
 function showFormError(target, error) { if (!target.isConnected) { notice(error.message, true); return; } target.textContent = error.message; target.scrollIntoView({block: 'nearest'}); }
-function notice(message, error = false) { placeNotice(); $('#notice').textContent = message; $('#notice').className = error ? 'notice error' : 'notice'; $('#notice').hidden = false; }
+function notice(message, error = false) { placeNotice(); $('#notice').textContent = message; $('#notice').className = error ? 'alert error' : 'alert'; $('#notice').hidden = false; }
 function symbol(kind) {
   const paths = {database: '<ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 4 16 4 16 0V5M4 12c0 4 16 4 16 0"/>', namespace: '<path d="m12 3 10 5-10 5L2 8Zm-10 9 10 5 10-5M2 17l10 5 10-5"/>', table: '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M9 9v12"/>', view: '<path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/>', 'semantic-model': '<circle cx="6" cy="6" r="2.5"/><circle cx="18" cy="6" r="2.5"/><circle cx="12" cy="18" r="2.5"/><path d="M8.5 6h7M7 8.2l4 7.6M17 8.2l-4 7.6"/>'};
   const e = element('span', undefined, 'object-icon');
@@ -107,28 +137,7 @@ function renderDatabaseContext(host, db) {
   host.replaceChildren();
   if (db?.shared) host.append(element('span', 'Shared · Read-only', 'chip shared-badge'), element('span', `Owned by ${databaseOwner(db)} · Only shared tables, views and semantic models are available.`));
 }
-function renderNotebookContext(notebook) {
-  const db = state.databases.find(d => d.id === notebook.database);
-  $('#editor-title').textContent = $('#editor-title').title = `${db?.name || notebook.database} · ${envNames[notebook.environment]}`;
-  renderDatabaseContext($('#editor-database-context'), db);
-}
-// A thin loading bar with words and the time it has taken covers the notebook frame until marimo has loaded.
-let loaderTimer = null;
-function notebookLoader(label) {
-  let loader = $('#notebook-loader');
-  if (!loader) {
-    loader = element('div', undefined, 'notebook-loader'); loader.id = 'notebook-loader'; loader.setAttribute('role', 'status');
-    const meta = element('div', undefined, 'loading'), time = element('span', '00:00', 'notebook-loader-time'); time.setAttribute('aria-hidden', 'true');
-    const words = element('div'); words.append(element('span', '', 'notebook-loader-label'), time); meta.append(words); loader.append(meta);
-    const start = Date.now(); clearInterval(loaderTimer);
-    loaderTimer = setInterval(() => { const s = Math.floor((Date.now() - start) / 1000); time.textContent = `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`; }, 1000);
-  }
-  loader.querySelector('.notebook-loader-label').textContent = `${label}…`;
-  return loader;
-}
-function hideNotebookLoader() { clearInterval(loaderTimer); loaderTimer = null; $('#notebook-loader')?.remove(); }
-function resetEditor() { hideNotebookLoader(); closeNewNotebook(); $('#frame-host').replaceChildren(); $('#editor').hidden = true; $('#browser').hidden = false; activeNotebook = null; $('#notebook-empty').hidden = false; }
-function loginScreen() { if (loginUrl) { $('#login').innerHTML = '<a class="button primary" href="/auth/login">Sign in with Keycloak</a>'; $('#login a').href = `/auth/login?return_to=${encodeURIComponent('/' + location.hash)}`; $('#login-screen .hint').textContent = 'Sign in with your Keycloak account. Your team roles decide what you can read, write and share.'; } $('#workspace-nav').hidden = true; $('#read-only').hidden = true; IcebergApps.mount($('#apps'), {}); mountedHeader = {}; IcebergAccount.mount($('#account')); sharesContext = null; databaseFormContext = null; $('#database-form').replaceChildren(); $('#team-shares').replaceChildren(); showPage('catalog', false); state = null; database = null; namespace = []; selectedObject = null; browseVersion++; resetEditor(); $('#workspace-screen').hidden = true; $('#login-screen').hidden = false; clearNotice(); placeNotice(); }
+function loginScreen() { if (sqlMounted) { window.IcebergSql?.unmount(); sqlMounted = false; } if (loginUrl) { $('#login').innerHTML = '<a class="button primary" href="/auth/login">Sign in with Keycloak</a>'; $('#login a').href = `/auth/login?return_to=${encodeURIComponent('/' + location.hash)}`; $('#login-screen .hint').textContent = 'Sign in with your Keycloak account. Your team roles decide what you can read, write and share.'; } $('#workspace-nav').hidden = true; $('#read-only').hidden = true; IcebergApps.mount($('#apps'), {}); mountedHeader = {}; IcebergAccount.mount($('#account')); sharesContext = null; databaseFormContext = null; $('#database-form').replaceChildren(); $('#team-shares').replaceChildren(); showPage('catalog', false); state = null; database = null; namespace = []; selectedObject = null; browseVersion++; $('#workspace-screen').hidden = true; $('#login-screen').hidden = false; clearNotice(); placeNotice(); }
 // A stopped server answers through the proxy with plain text, or not at all.
 const serverDown = 'The workspace server is not responding. Try again in a moment.';
 async function api(path, method = 'GET', body) { let response, result; try { response = await fetch(`/api${path}`, {method, headers: method === 'GET' ? {} : {'Content-Type': 'application/json', 'X-Portal-Request': '1'}, body: method === 'GET' ? undefined : JSON.stringify(body ?? {})}); } catch { throw new Error(serverDown); } try { result = await response.json(); } catch { throw new Error(response.status >= 500 ? serverDown : `The request failed with HTTP ${response.status}.`); } if (!response.ok) { if (response.status === 401) loginScreen(); throw new Error(result.error || 'The action failed.'); } return result; }
@@ -191,12 +200,6 @@ function renderState() {
     }
   }
   if (!state.databases.length) $('#databases').append(element('p', 'This team has no databases in this environment yet.', 'hint'));
-  $('#notebooks').replaceChildren(...databaseGroups(state.notebooks, n => state.databases.find(d => d.id === n.database), items => items.map(n => { const db = state.databases.find(d => d.id === n.database); const b = action('', () => showNotebook(n), 'db'), label = databaseLabel(db || {name: n.database}); label.append(element('small', envNames[n.environment])); b.append(label, element('span', '↗')); return b; })));
-  if (activeNotebook) renderNotebookContext(activeNotebook);
-  $('#notebook-examples-hint').hidden = !state.notebookExamples;
-  if (!state.notebooks.length) $('#notebooks').append(element('p', 'Open a database in marimo to get started.', 'hint'));
-  $('#notebook-databases').replaceChildren(...databaseGroups(state.databases, db => db, items => items.map(db => { const b = action('', () => openNotebook(db.id), 'db'); b.append(databaseLabel(db), element('span', '↗')); return b; })));
-  if (!state.databases.length) $('#notebook-databases').append(element('p', 'This team has no databases in this environment yet.', 'hint'));
   const context = JSON.stringify([state.activeTeam, state.activeEnvironment, state.activeRole, state.databases.map(db => db.id)]);
   if (sharesContext !== context) { sharesContext = context; $('#team-shares').replaceChildren(); if (workspacePage === 'shares') renderTeamShares(); }
   renderDatabases();
@@ -206,6 +209,7 @@ function renderState() {
     renderTeamOverview();
     if ($('#team-members').dataset.context !== teamMembersContext()) loadTeamMembers();
   }
+  syncSqlWorkbench();
 }
 function teamMembersContext() { return JSON.stringify([state.user.id, state.activeTeam, state.activeEnvironment]); }
 function renderTeamOverview() {
@@ -218,7 +222,6 @@ function renderTeamOverview() {
     ['Environment', envNames[state.activeEnvironment]],
     ['Team databases', state.databases.filter(db => !db.shared).length],
     ['Shared databases', state.databases.filter(db => db.shared).length],
-    ['Your active notebooks', state.notebooks.length],
   ]));
   $('#team-databases-description').textContent = `Available in ${envNames[state.activeEnvironment]}.`;
   // Each database is a tile: its name and where it comes from, opened in the catalog with one tap.
@@ -274,7 +277,7 @@ function databaseForm(kind, db = null) {
   buttons.append(submit, cancel);
   form.append(element('h3', title));
   if (kind === 'delete') {
-    form.append(element('p', 'This permanently deletes every namespace, table, view, stored file, the dedicated bucket, and all data shares. This also applies in Production. Saved team notebook files remain.', 'notice error database-warning'));
+    form.append(element('p', 'This permanently deletes every namespace, table, view, stored file, the dedicated bucket, and all data shares. This also applies in Production.', 'alert error database-warning'));
     form.append(element('p', `Type ${db.name} to confirm.`, 'hint'));
     form.append(field('Database name', name));
   } else {
@@ -355,8 +358,7 @@ function clearBrowser() { clearNotice(); database = null; namespace = []; select
 async function loadState(background = false) {
   const previous = state, next = await api('/workspace');
   if (background && (pendingActions || state !== previous)) return;
-  if (state && (state.activeTeam !== next.activeTeam || state.activeEnvironment !== next.activeEnvironment || (database && !next.databases.some(d => d.id === database)))) { resetEditor(); clearBrowser(); }
-  if (activeNotebook && !next.notebooks.some(n => n.id === activeNotebook.id)) resetEditor();
+  if (state && (state.activeTeam !== next.activeTeam || state.activeEnvironment !== next.activeEnvironment || (database && !next.databases.some(d => d.id === database)))) clearBrowser();
   if (JSON.stringify(state) !== JSON.stringify(next)) { state = next; renderState(); }
 }
 async function browse(db, ns, background = false) {
@@ -394,14 +396,10 @@ function renderListing(db, ns, detail, result) {
     renderCatalogListing(detail, result, rows);
     $('#objects').dataset.listing = JSON.stringify([detail, result]);
 }
-function showNotebook(notebook, targetUrl = notebook.url) { if (activeNotebook?.id !== notebook.id || activeNotebook?.selectedUrl !== targetUrl) { const frame = element('iframe'); frame.title = `marimo · ${notebook.database}`; frame.src = targetUrl; frame.allow = 'clipboard-read; clipboard-write'; frame.addEventListener('load', () => { if (frame.isConnected) hideNotebookLoader(); }, {once: true}); $('#frame-host').replaceChildren(frame, notebookLoader('Loading notebook')); } activeNotebook = {...notebook, selectedUrl: targetUrl}; renderNotebookPicker(notebook, targetUrl); renderNotebookContext(notebook); $('#editor-external').href = targetUrl; $('#browser').hidden = false; $('#editor').hidden = false; $('#notebook-empty').hidden = true; showPage('notebooks'); }
-async function openNotebook(db) { const existing = state.notebooks.find(n => n.database === db); if (existing) { showNotebook(existing); notice('Your existing notebook for this database has resumed. Select the table you want to work with there.'); return; } notice('Opening your team’s shared workspace…'); const previous = activeNotebook; activeNotebook = null; $('#frame-host').replaceChildren(notebookLoader('Starting your session')); $('#notebook-file').replaceChildren(); renderNotebookContext({database: db, environment: state.activeEnvironment}); $('#editor').hidden = false; $('#notebook-empty').hidden = true; showPage('notebooks'); let notebook; try { notebook = await api('/notebooks', 'POST', {database: db, namespace: [], table: null}); } catch (error) { if (previous) showNotebook(previous, previous.selectedUrl); else resetEditor(); throw error; } await loadState(); showNotebook(notebook); notice('Marimo is ready. Saved files are shared with your team in this environment.'); }
 $('#login').addEventListener('submit', e => { e.preventDefault(); const form = e.currentTarget; busy(form.querySelector('button'), async () => { const data = Object.fromEntries(new FormData(form)); await api('/session', 'POST', data); form.reset(); clearBrowser(); await loadState(); await restoreRoute(); }); });
-$('#team').addEventListener('change', e => busy(e.currentTarget, async () => { try { const next = await api('/team', 'PATCH', {team: e.target.value}); resetEditor(); clearBrowser(); state = next; renderState(); saveRoute(); } catch (error) { $('#team').value = state.activeTeam; throw error; } }));
-$('#environment').addEventListener('change', e => busy(e.currentTarget, async () => { try { const next = await api('/environment', 'PATCH', {environment: e.target.value}); resetEditor(); clearBrowser(); state = next; renderState(); saveRoute(); } catch (error) { $('#environment').value = state.activeEnvironment; throw error; } }));
+$('#team').addEventListener('change', e => busy(e.currentTarget, async () => { try { const next = await api('/team', 'PATCH', {team: e.target.value}); clearBrowser(); state = next; renderState(); saveRoute(); } catch (error) { $('#team').value = state.activeTeam; throw error; } }));
+$('#environment').addEventListener('change', e => busy(e.currentTarget, async () => { try { const next = await api('/environment', 'PATCH', {environment: e.target.value}); clearBrowser(); state = next; renderState(); saveRoute(); } catch (error) { $('#environment').value = state.activeEnvironment; throw error; } }));
 $('#refresh').addEventListener('click', e => busy(e.currentTarget, async () => { await loadState(); if (selectedObject) await inspectObject(database, namespace, selectedObject.kind, selectedObject.name); else if (database) await browse(database, namespace); }));
-$('#back').addEventListener('click', () => showPage('catalog'));
-$('#close-notebook').addEventListener('click', e => busy(e.currentTarget, async () => { await api(`/notebooks/${activeNotebook.id}`, 'DELETE'); resetEditor(); await loadState(); notice('Notebook stopped. Your saved work is preserved.'); }));
 (async () => { try { const session = await api('/session'); loginUrl = session.loginUrl; if (session.authenticated) { await loadState(); await restoreRoute(); } else loginScreen(); } catch (error) { loginScreen(); notice(error.message, true); } })();
 async function refreshWorkspace() {
   if (!state || document.hidden || refreshingWorkspace || restoringRoute || pendingActions) return;
@@ -419,53 +417,3 @@ async function refreshWorkspace() {
 setInterval(refreshWorkspace, 30000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshWorkspace(); });
 window.addEventListener('focus', refreshWorkspace);
-
-// The notebook picker: the team's notebooks (newest first), the examples the team has not opened yet, and marimo's file browser.
-let pickerVersion = 0;
-async function renderNotebookPicker(notebook, targetUrl) {
-  const picker = $('#notebook-file'), version = ++pickerVersion;
-  const option = (text, value) => { const o = element('option', text); o.value = value; return o; };
-  // At once: the open file, so the picker never shows something else; the list follows.
-  picker.replaceChildren(option(fileLabel(notebook, targetUrl), targetUrl)); picker.value = targetUrl;
-  let listing;
-  try { listing = await api(`/notebooks/${notebook.id}/files`); } catch { return; }
-  if (version !== pickerVersion || activeNotebook?.id !== notebook.id) return;
-  const team = element('optgroup'); team.label = 'Team notebooks';
-  team.append(...listing.notebooks.map(n => option(n.path, n.url)));
-  const groups = [team];
-  // An example the team opened before is its own file in examples/, which Team notebooks already lists.
-  const copied = new Set(listing.notebooks.map(n => n.path)), unopened = listing.examples.filter(e => !copied.has(`examples/${e.id}`));
-  if (unopened.length) {
-    const examples = element('optgroup'); examples.label = 'Examples · opens a copy for your team';
-    examples.append(...unopened.map(e => option(e.title, `example:${e.id}`)));
-    groups.push(examples);
-  }
-  const other = element('optgroup'); other.label = 'Folder'; other.append(option('All files', listing.allFilesUrl));
-  groups.push(other);
-  picker.replaceChildren(...groups);
-  if (![...picker.options].some(o => o.value === targetUrl)) team.prepend(option(fileLabel(notebook, targetUrl), targetUrl));
-  picker.value = activeNotebook.selectedUrl;
-}
-function fileLabel(notebook, url) { return url === notebook.filesUrl ? 'All files' : url.split('?file=')[1] || 'Notebook'; }
-$('#notebook-file').addEventListener('change', e => busy(e.target, async () => {
-  const value = e.target.value;
-  if (!value.startsWith('example:')) { showNotebook(activeNotebook, value); return; }
-  notice('Copying the example into your team\'s folder…');
-  const copy = await api(`/notebooks/${activeNotebook.id}/examples/${encodeURIComponent(value.slice(8))}`, 'POST');
-  showNotebook(activeNotebook, copy.url);
-  notice(`Opened ${copy.path}, your team's own copy.`);
-}));
-// New opens the name form under the bar; New again, Cancel or Escape closes it.
-function closeNewNotebook() { $('#new-notebook-form').hidden = true; $('#new-notebook-form').reset(); $('#new-notebook').setAttribute('aria-expanded', 'false'); }
-$('#new-notebook').addEventListener('click', () => {
-  if (!$('#new-notebook-form').hidden) { closeNewNotebook(); return; }
-  $('#new-notebook-form').hidden = false; $('#new-notebook').setAttribute('aria-expanded', 'true'); $('#new-notebook-name').focus();
-});
-$('#new-notebook-cancel').addEventListener('click', closeNewNotebook);
-$('#new-notebook-form').addEventListener('keydown', e => { if (e.key === 'Escape') { e.stopPropagation(); closeNewNotebook(); $('#new-notebook').focus(); } });
-$('#new-notebook-form').addEventListener('submit', e => { e.preventDefault(); busy(e.submitter || $('#new-notebook-form button'), async () => {
-  const created = await api(`/notebooks/${activeNotebook.id}/files`, 'POST', {name: $('#new-notebook-name').value});
-  closeNewNotebook();
-  showNotebook(activeNotebook, created.url);
-  notice(`Created ${created.path} in your team's shared folder.`);
-}); });

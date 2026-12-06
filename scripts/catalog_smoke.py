@@ -12,8 +12,8 @@ from scripts.smoke import stack_resources, token
 from server.models import DatabaseInput, ServiceError, TeamInput, UserInput
 from user_portal import duckdb_extensions
 from user_portal.directory import UserDirectory
-from user_portal.notebook.semantic import SemanticModelError, SemanticModels
 from user_portal.preview import run_preview
+from user_portal.semantic.rules import document as semantic_document
 
 
 def main():
@@ -124,12 +124,12 @@ def check_semantic_models(provider, directory, session, db, ns, credentials):
         "metrics": [{"name": "events", "expression": {"sql": "COUNT(*)"}}],
     }
     base = f"{provider.public_url}/api/catalog/polaris/v1/{db}/namespaces/{'%1F'.join(ns)}/semantic-models"
-    writer = SemanticModels(
-        httpx.Client(headers={"Authorization": f"Bearer {token(provider, credentials)}"}, timeout=15), base
-    )
+    writer_headers = {"Authorization": f"Bearer {token(provider, credentials)}"}
     if directory.semantic_models(session, db, ns):
         raise AssertionError("Unexpected semantic model before publication")
-    assert writer.publish("events", model) == ("created", "1")
+    envelope = {"name": "events", "document": semantic_document(model)}
+    created = httpx.post(base, json=envelope, headers=writer_headers, timeout=15)
+    assert created.status_code in (200, 201), created.text
     assert directory.semantic_models(session, db, ns) == [{"name": "events", "namespace": ns}]
     assert directory.contents(session, db, ns)["semanticModels"][0]["name"] == "events"
     detail = directory.details(session, db, ns, "semantic-model", "events")
@@ -139,17 +139,16 @@ def check_semantic_models(provider, directory, session, db, ns, credentials):
     explored = provider.explorer_contents(db, ns)
     assert explored["semanticModels"] == [{"name": "events", "namespace": ns}]
     assert "COUNT(*)" not in str(explored), "The administration explorer must list model names only"
-    reader = SemanticModels(
-        httpx.Client(headers={"Authorization": f"Bearer {session.token}"}, timeout=15), base
-    )
-    assert reader.load("events")[0] == model
-    for change in (lambda: reader.update("events", model, "1"), lambda: reader.drop("events")):
-        try:
-            change()
-        except SemanticModelError:
-            pass
-        else:
-            raise AssertionError("Expected Polaris to refuse a reader changing a semantic model")
+    reader_headers = {"Authorization": f"Bearer {session.token}"}
+    loaded = httpx.get(f"{base}/events", headers=reader_headers, timeout=15)
+    assert loaded.status_code == 200
+    assert httpx.put(
+        f"{base}/events",
+        json={"document": semantic_document(model), "expected-entity-version": "1"},
+        headers=reader_headers,
+        timeout=15,
+    ).status_code == 403
+    assert httpx.delete(f"{base}/events", headers=reader_headers, timeout=15).status_code == 403
     print(
         "PASS: writer stores a semantic model, reader lists and opens it, Polaris refuses reader changes "
         "and the administration explorer lists its name only",

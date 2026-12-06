@@ -1,6 +1,6 @@
 /* What only Ingestion needs, on top of the Iceberg Data Platform Design System (design-system.css, loaded first):
    the sign-in screen, pipeline lists and forms, templates, secrets, schedules and run logs.
-   Tokens, header, buttons, chips, cards, fields, tables, dialogs and notices come from the design system. */
+   Tokens, header, buttons, chips, cards, fields, tables, dialogs and alerts come from the design system. */
 body { min-height: 100vh; }
 p { color: var(--text-secondary); }
 pre { margin: 0; }
@@ -50,7 +50,7 @@ ul.plain { margin: 0; padding-left: 18px; font-size: var(--small); line-height: 
 
 /* Live regions stay on the page while empty, so what is set in them later is read out; empty, they take no room. */
 #notice, #alert { margin-bottom: 16px; }
-.notice:empty { margin: 0 !important; padding: 0; background: none; }
+.alert:empty { margin: 0 !important; padding: 0; background: none; }
 .result:empty { position: absolute; padding: 0; border: 0; }
 
 /* Statuses: a dot for every run and secret state; words coloured only for a run that succeeded, runs or failed,

@@ -250,7 +250,7 @@ async function render(keep = false, poll = false) {
     if (token === renderToken && !poll) arrive(keep);
   } catch (error) {
     if (error.signin) return;
-    if (!me) { show('loading'); Object.assign($('#loading p'), {className: 'notice error', textContent: error.message}); return; }
+    if (!me) { show('loading'); Object.assign($('#loading p'), {className: 'alert error', textContent: error.message}); return; }
     show('page'); failure(error);
   }
 }
@@ -521,7 +521,7 @@ async function renderReplication(token) {
       p.schedule && h('span', {class: 'chip', text: p.schedule.enabled ? `${p.schedule.cron} UTC` : 'Schedule paused'}),
       (blocked || noTables) && h('span', {id: 'blocked-reason', class: 'small-print', text: blocked || noTables}))),
     // Advice about the source, not an error: a grey note.
-    live('warnings', p.warnings.length && h('div', {class: 'notice'}, h('ul', {class: 'plain'}, p.warnings.map(w => h('li', {text: w}))))),
+    live('warnings', p.warnings.length && h('div', {class: 'alert'}, h('ul', {class: 'plain'}, p.warnings.map(w => h('li', {text: w}))))),
     h('div', {class: 'columns'},
       h('div', {class: 'stack'},
         live('last', hasTables && lastRunCard(p, last)),
@@ -764,7 +764,7 @@ async function renderRun(token) {
           live('log-note', h('span', {class: 'small-print', text: active ? 'Updates every 2 seconds' : 'Secrets are masked'}))), log),
         live('tables', run.kind === 'sync' && h('section', {class: 'card'}, h('h2', {text: 'Tables'}),
           tables.length ? tableCounts(p, tables) : h('p', {class: 'small muted', text: active ? 'Tables appear when the run finishes.' : 'No tables were written.'}),
-          summary.published?.errors?.length ? h('div', {class: 'notice error'}, 'Table properties could not be set:',
+          summary.published?.errors?.length ? h('div', {class: 'alert error'}, 'Table properties could not be set:',
             h('ul', {class: 'plain'}, summary.published.errors.map(e => h('li', {text: typeof e === 'string' ? e : JSON.stringify(e)})))) : null))),
       h('div', {class: 'stack'},
         live('facts', h('section', {class: 'card'}, h('div', {class: 'status-line'}, chip(run.status, STATUS_LABELS[run.status] ? `${statusLabel(run.status)}, ${STATUS_LABELS[run.status]}` : statusLabel(run.status)),

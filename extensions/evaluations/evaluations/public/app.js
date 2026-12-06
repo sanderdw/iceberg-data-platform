@@ -643,7 +643,7 @@ async function route() {
     else await home();
   } catch (e) {
     show('home');
-    $('set-list').replaceChildren(el('div', { class: 'notice error', role: 'alert' }, e.message));
+    $('set-list').replaceChildren(el('div', { class: 'alert error', role: 'alert' }, e.message));
   }
 }
 
@@ -687,7 +687,7 @@ async function start() {
   } catch (error) {
     if (!$('signin').hidden) return;
     show('loading');
-    Object.assign(document.querySelector('#loading p'), { className: 'notice error', textContent: error.message });
+    Object.assign(document.querySelector('#loading p'), { className: 'alert error', textContent: error.message });
   }
 }
 

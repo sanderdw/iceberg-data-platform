@@ -49,6 +49,10 @@ MAX_SHARES = 20
 # An automation principal (service account) of an extension has one principal role per
 # access level: its token names exactly one, so a read token cannot write.
 AUTOMATION_ROLES = {"write": ("", "writer"), "read": ("-read", "reader")}
+# Shared `(team, environment)` principal roles that scope personal user tokens issued by the Bridge.
+# Created lazily on first personal-token request for a team environment.
+SCOPE_ROLES = {"read": ("-read", "reader"), "write": ("-write", "writer")}
+SCOPE_SHARES_SUFFIX = "-shares"
 
 
 def enc(value):
@@ -262,6 +266,9 @@ class PolarisProvider:
     def is_automation(self, resource):
         return self.managed(resource) and resource["properties"].get("portal.kind") == "automation"
 
+    def is_scope_role(self, resource):
+        return self.managed(resource) and resource["properties"].get("portal.kind") == "scope"
+
     def require_user(self, path):
         principal = self.require(path)
         if not self.is_user(principal):
@@ -369,6 +376,7 @@ class PolarisProvider:
             # revocation interrupted here is resumed by `list_automation` as an orphan.
             for item in self.list_automation(team=id):
                 self.delete_automation(item["id"])
+            self.delete_team_scope_roles(id)
             self.remove(f"/principal-roles/{enc(id)}")
 
     def database(self, catalog):
@@ -528,11 +536,11 @@ class PolarisProvider:
         return sorted(owned)
 
     def access_holders(self):
-        """Every principal role that holds team access: users and active automation principals."""
+        """Every principal role that holds team access: users, active automation principals, and scope roles."""
         return self.list_users() + [
             holder for item in self.list_automation() if item["status"] == "active"
             for holder in self.automation_holders(item)
-        ]
+        ] + self.scope_holders()
 
     def sync_access(self, user, before, after, undo, *, s3=True):
         base = f"/principal-roles/{enc(user['id'])}/catalog-roles"
@@ -669,6 +677,7 @@ class PolarisProvider:
             # The Bridge grants automation principals in its own process. A grant that landed after the
             # revocation above is removed here; one that lands after this sees the new team and withdraws.
             self.revoke_automation_grants(old, catalog["properties"]["portal.environment"], id)
+            self.revoke_scope_grants(old, catalog["properties"]["portal.environment"], id)
             # The name now counts in the destination team; the first undo restores the old team.
             self.commit_team(destination)
             return self.database(result)
@@ -775,6 +784,13 @@ class PolarisProvider:
                 # re-promotion and lets failed changes roll back.
                 self.sync_access(user, before, after, undo)
             self.sync_team_shares(user, set(user["teams"]), set(roles), undo)
+            old_roles = {m["team"]: m["role"] for m in user["memberships"]}
+            removed_teams = set(old_roles) - set(roles)
+            downgraded_teams = {t for t, r in roles.items() if r == "reader" and old_roles.get(t, "reader") != "reader"}
+            if removed_teams:
+                self.revoke_user_scope_roles(id, teams=removed_teams)
+            if downgraded_teams:
+                self.revoke_user_scope_roles(id, teams=downgraded_teams, scopes=("write",))
             updated = self.update_properties(path, properties)
             return {
                 "user": self.user(updated),
@@ -788,6 +804,7 @@ class PolarisProvider:
         if key:
             self.storage.delete_user(key)
         # Deleting a principal role removes all associated catalog grants.
+        self.revoke_user_scope_roles(id)
         self.remove(f"{path}/principal-roles/{enc(id)}")
         self.remove(f"/principal-roles/{enc(id)}")
         self.remove(path)
@@ -1181,6 +1198,9 @@ class PolarisProvider:
                 for item in self.list_automation(team=data.recipient_team):
                     if item["environment"] == catalog["properties"]["portal.environment"]:
                         self.grant_automation_share(item, id, data.database, undo)
+                self.grant_scope_share(
+                    data.recipient_team, catalog["properties"]["portal.environment"], id, data.database, undo
+                )
             if not data.external:
                 return {"share": self.share(result["principal"])}
             return self.issued(result["principal"], result["credentials"])
@@ -1244,6 +1264,7 @@ class PolarisProvider:
                     f"/principal-roles/{enc(self.automation_read_role(item))}/catalog-roles/"
                     f"{enc(principal['properties']['portal.database'])}/{enc(id)}"
                 )
+            self.revoke_scope_share(team, id, principal["properties"]["portal.database"])
         self.remove(self.share_role(principal))
         self.remove(f"/principal-roles/{enc(id)}")
         self.remove(path)
@@ -1553,8 +1574,191 @@ class PolarisProvider:
         # `reset` keeps the client ID and ends the previous secret at once.
         return self.management(f"/principals/{enc(id)}/reset", "POST", {})["credentials"]
 
+    @staticmethod
+    def scope_role_name(team, environment, access):
+        return f"scope-{team}-{environment}{SCOPE_ROLES[access][0]}"
+
+    @staticmethod
+    def scope_shares_role_name(team, environment):
+        return f"scope-{team}-{environment}{SCOPE_SHARES_SUFFIX}"
+
+    def list_scope_roles(self, team=None, environment=None):
+        roles = []
+        for role in self.management("/principal-roles")["roles"]:
+            if not self.is_scope_role(role):
+                continue
+            p = role["properties"]
+            if team is not None and p.get("portal.team") != team:
+                continue
+            if environment is not None and p.get("portal.environment") != environment:
+                continue
+            roles.append(role)
+        return roles
+
+    def scope_holders(self):
+        """Existing `(team, environment)` scope roles shaped like users for `access` and `sync_access`."""
+        holders = []
+        for role in self.list_scope_roles():
+            p = role["properties"]
+            kind = p.get("portal.scope")
+            if kind not in SCOPE_ROLES:
+                continue
+            holders.append({
+                "id": role["name"],
+                "memberships": [{"team": p["portal.team"], "role": SCOPE_ROLES[kind][1]}],
+                "teams": [p["portal.team"]],
+                "environment": p["portal.environment"],
+                "bucketAccess": False,
+            })
+        return holders
+
+    def _ensure_scope_role(self, name, team, environment, kind):
+        try:
+            self.management(
+                "/principal-roles",
+                "POST",
+                {
+                    "principalRole": {
+                        "name": name,
+                        "properties": {
+                            "portal.managed-by": MANAGED,
+                            "portal.kind": "scope",
+                            "portal.team": team,
+                            "portal.environment": environment,
+                            "portal.scope": kind,
+                        },
+                    }
+                },
+            )
+        except ServiceError as exc:
+            if exc.status != 409:
+                raise
+
+    def grant_scope_share(self, team, environment, share_id, database, undo):
+        shares_role = self.scope_shares_role_name(team, environment)
+        if not any(r["name"] == shares_role for r in self.list_scope_roles(team=team, environment=environment)):
+            return
+        base = f"/principal-roles/{enc(shares_role)}/catalog-roles/{enc(database)}"
+        try:
+            self.management(base, "PUT", {"catalogRole": {"name": share_id}})
+        except ServiceError as exc:
+            if exc.status != 409:
+                raise
+            return
+        undo.append(lambda: self.remove(f"{base}/{enc(share_id)}"))
+
+    def revoke_scope_share(self, team, share_id, database):
+        for role in self.list_scope_roles(team=team):
+            if role["properties"].get("portal.scope") == "shares":
+                self.remove(
+                    f"/principal-roles/{enc(role['name'])}/catalog-roles/{enc(database)}/{enc(share_id)}"
+                )
+
+    def revoke_scope_grants(self, team, environment, database):
+        for role in self.list_scope_roles(team=team, environment=environment):
+            kind = role["properties"].get("portal.scope")
+            if kind in SCOPE_ROLES:
+                self.remove(
+                    f"/principal-roles/{enc(role['name'])}/catalog-roles/{enc(database)}/{SCOPE_ROLES[kind][1]}"
+                )
+
+    def withdraw_scope_if_moved(self, team, environment, database):
+        try:
+            p = self.require(f"/catalogs/{enc(database)}")["properties"]
+        except ServiceError as exc:
+            if exc.status != 404:
+                raise
+            return
+        if (p.get("portal.team"), p.get("portal.environment")) != (team, environment) \
+                or p.get("portal.moving") or p.get("portal.deleting") == "true":
+            self.revoke_scope_grants(team, environment, database)
+
+    def revoke_user_scope_roles(self, user_id, *, teams=None, scopes=None):
+        """Remove matching scope principal roles from `user_id` so existing scoped tokens stop immediately."""
+        for role in self.list_scope_roles():
+            p = role["properties"]
+            if teams is not None and p.get("portal.team") not in teams:
+                continue
+            if scopes is not None and p.get("portal.scope") not in scopes:
+                continue
+            self.remove(f"/principals/{enc(user_id)}/principal-roles/{enc(role['name'])}")
+
+    def delete_team_scope_roles(self, team):
+        for role in self.list_scope_roles(team=team):
+            self.remove(f"/principal-roles/{enc(role['name'])}")
+
+    def reconcile_user_scope(self, user_id, team, environment, user_role):
+        """Ensure `(team, environment)` scope roles exist, match current databases/shares, and are bound to `user_id`."""
+        read_role = self.scope_role_name(team, environment, "read")
+        write_role = self.scope_role_name(team, environment, "write")
+        shares_role = self.scope_shares_role_name(team, environment)
+        self._ensure_scope_role(read_role, team, environment, "read")
+        self._ensure_scope_role(write_role, team, environment, "write")
+        self._ensure_scope_role(shares_role, team, environment, "shares")
+
+        databases = self.list_databases()
+        for database in databases:
+            if database["team"] != team or database["environment"] != environment or database["status"] != "ready":
+                continue
+            for role_name, catalog_role_name in ((read_role, "reader"), (write_role, "writer")):
+                try:
+                    self.management(
+                        f"/principal-roles/{enc(role_name)}/catalog-roles/{enc(database['id'])}",
+                        "PUT",
+                        {"catalogRole": {"name": catalog_role_name}},
+                    )
+                except ServiceError as exc:
+                    if exc.status != 409:
+                        raise
+            self.withdraw_scope_if_moved(team, environment, database["id"])
+
+        for share in self.automation_shares({"team": team, "environment": environment}, databases=databases):
+            try:
+                self.management(
+                    f"/principal-roles/{enc(shares_role)}/catalog-roles/{enc(share['database'])}",
+                    "PUT",
+                    {"catalogRole": {"name": share["id"]}},
+                )
+            except ServiceError as exc:
+                if exc.status != 409:
+                    raise
+
+        for role_name in (read_role, shares_role):
+            try:
+                self.management(
+                    f"/principals/{enc(user_id)}/principal-roles",
+                    "PUT",
+                    {"principalRole": {"name": role_name}},
+                )
+            except ServiceError as exc:
+                if exc.status != 409:
+                    raise
+        if user_role == "reader":
+            self.remove(f"/principals/{enc(user_id)}/principal-roles/{enc(write_role)}")
+        else:
+            try:
+                self.management(
+                    f"/principals/{enc(user_id)}/principal-roles",
+                    "PUT",
+                    {"principalRole": {"name": write_role}},
+                )
+            except ServiceError as exc:
+                if exc.status != 409:
+                    raise
+        return read_role, write_role, shares_role
+
+    def reset_user_secret(self, id):
+        """Reset the unused Polaris client secret of a Keycloak-linked user principal for Bridge-minted tokens."""
+        principal = self.require_user(f"/principals/{enc(id)}")
+        p = principal["properties"]
+        if not p.get("portal.oidc-subject") or p.get("portal.identity-status", "linked") != "linked":
+            raise ServiceError(403, "Personal catalog tokens require a linked Keycloak identity.")
+        return self.management(f"/principals/{enc(id)}/reset", "POST", {})["credentials"]
+
     def principal_token(self, client_id, secret, role):
-        """A Polaris token that carries exactly one principal role of an automation principal."""
+        """A Polaris token carrying one or more explicit principal roles."""
+        roles = (role,) if isinstance(role, str) else tuple(role)
+        scope = " ".join(f"PRINCIPAL_ROLE:{r}" for r in roles)
         try:
             response = self.http.post(
                 f"{self.url}/api/catalog/v1/oauth/tokens",
@@ -1562,14 +1766,14 @@ class PolarisProvider:
                     "grant_type": "client_credentials",
                     "client_id": client_id,
                     "client_secret": secret,
-                    "scope": f"PRINCIPAL_ROLE:{role}",
+                    "scope": scope,
                 },
                 headers={"Polaris-Realm": "POLARIS"},
             )
         except httpx.HTTPError as exc:
             raise ServiceError(503, "The data provider is unavailable.") from exc
         if response.status_code in (400, 401, 403):
-            raise ServiceError(401, "The automation credential was refused.")
+            raise ServiceError(401, "The catalog credential was refused.")
         if response.is_error:
             raise ServiceError(502, "The data provider could not issue a token.")
         return response.json()

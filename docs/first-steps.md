@@ -1,6 +1,6 @@
 # First steps
 
-In this tutorial you take a fresh installation from its first sign-in to an answer about your own data. As the platform administrator you create a team and its first member. Then you work as that member: you create a database for the team, write an Iceberg table in a notebook, find it in the catalog and ask an AI agent about it. It takes about fifteen minutes.
+In this tutorial you take a fresh installation from its first sign-in to an answer about your own data. As the platform administrator you create a team and its first member. Then you work as that member: you create a database for the team, write an Iceberg table in the SQL workbench, find it in the catalog and ask an AI agent about it. It takes about fifteen minutes.
 
 You need a running [Compose installation](install.md). On Kubernetes, use `https://admin.<domain>` and `https://users.<domain>` wherever this page says `http://localhost:3000` and `http://localhost:3002`, and read the one-time password from the platform Secret; see [addresses and sign-in](install-kubernetes.md#addresses-and-sign-in).
 
@@ -33,14 +33,25 @@ Open the user portal at http://localhost:3002 and sign in as `alex` with the tem
 
 The database is created for the active team and environment: `analytics`, in Development. It is an Iceberg catalog with its own storage bucket, and every member of `analytics` gets access with their role in the team.
 
-## 5. Create a table in a notebook
+## 5. Create a table in the SQL workbench
 
-1. Open **Notebooks**. Under **Open a database**, choose `sandbox`. The portal starts your own marimo container, which takes a moment the first time.
-2. In the notebook picker on the bar above the notebook, under **Examples**, pick **01 · Neighborhood data with PyIceberg**. The portal copies it into your team's `examples/` folder and opens the copy.
+1. Open **SQL**. The workbench opens with your team's databases and received shares attached through DuckDB.
+2. Run this query to create a namespace and write an Iceberg table into `sandbox`:
 
-marimo runs the notebook from top to bottom; run a cell again with ▶. The notebook generates synthetic electricity data, writes it to the table `neighborhood_electricity` in the namespace `synthetic`, and reads it back. The last section shows the stored rows.
+```sql
+CREATE SCHEMA IF NOT EXISTS sandbox.synthetic;
 
-The notebook signed in as Alex. It could write because Alex's role in the team that owns `sandbox` includes writing.
+CREATE OR REPLACE TABLE sandbox.synthetic.neighborhood_electricity AS
+SELECT
+    'substation-' || i AS substation,
+    TIMESTAMP '2026-01-01 00:00:00' + INTERVAL (i) HOUR AS reading_at,
+    round(120.0 + (i % 7) * 14.5, 1) AS load_kw
+FROM range(1, 25) t(i);
+
+SELECT * FROM sandbox.synthetic.neighborhood_electricity ORDER BY reading_at LIMIT 10;
+```
+
+The query ran in an isolated `sql-worker` container signed in as Alex. It could write because Alex's role in the team that owns `sandbox` includes writing. You can save the query to your team's shared library in RustFS with **Save**.
 
 ## 6. Find the table in the catalog
 
@@ -64,7 +75,7 @@ On the first tool call, Claude Code opens Keycloak in your browser. Sign in as `
 ## What you did
 
 - As the platform administrator you created a team and made one member its Administrator.
-- As that member you created the team's database, wrote an Iceberg table, browsed it in the catalog and queried it through an agent. The notebook, the catalog and the agent all used the same Keycloak identity and the same grants.
+- As that member you created the team's database, wrote an Iceberg table in the SQL workbench, browsed it in the catalog and queried it through an agent. The SQL workbench, the catalog and the agent all used the same Keycloak identity and the same grants.
 
 [Teams, environments and roles](teams-and-environments.md) explains why access works this way.
 
@@ -74,9 +85,9 @@ Every address, with its sign-in, is listed in the [services reference](reference
 
 ## Next
 
-- Try the other [example notebooks](notebooks.md). Notebook **06** publishes a data product with its semantic model.
+- Add the [Notebooks (marimo) extension](notebooks.md) to explore PyIceberg, Polars, Iceberg v3, dlt and eleven worked examples (notebook **06** publishes a data product with its semantic model).
 - [Connect your own tools](connect.md), such as Python, the DuckDB CLI or DBeaver.
 - [Build a semantic model](build-a-semantic-model.md), so agents answer from agreed metrics.
 - [Run a class](run-a-class.md) on a Kubernetes installation.
-- Add [extensions](extensions.md): Conversational BI, dbt pipelines, Ingestion (dlt), Replication (OLake, beta), Maintenance (beta), Evaluations, Machine Learning and OpenMetadata.
+- Add more [extensions](extensions.md): Conversational BI, dbt pipelines, Ingestion (dlt), Replication (OLake, beta), Maintenance (beta), Evaluations, Machine Learning and OpenMetadata.
 - Stuck on something? Check the [FAQ](faq.md).

@@ -1,6 +1,6 @@
 # Iceberg Data Platform Design System
 
-Both portals, every extension and this documentation use the Iceberg Data Platform Design System. It takes the calm of the [Nothing design system](https://github.com/dominikmartn/nothing-design-skill) (black, white and type carry the screen) and the consumer clarity of the [Home Assistant design system](https://design.home-assistant.io/) (friendly pill buttons, tiles you understand at a glance, sentence case and a chart palette that reads in both themes). This page is the whole system: read it before you build a screen, and hold every screen to it.
+Both portals, every extension and this documentation use the Iceberg Data Platform Design System. It takes the calm of the [Nothing design system](https://github.com/dominikmartn/nothing-design-skill) (black, white and type carry the screen) and the consumer clarity of the [Home Assistant design system](https://design.home-assistant.io/) (friendly pill buttons, tiles you understand at a glance, [alerts](https://contributors.home-assistant.io/design/components/alert/), sentence case and a chart palette that reads in both themes). This page is the whole system: read it before you build a screen, and hold every screen to it.
 
 The stylesheet is [`contracts/design-system/v1/design-system.css`](https://github.com/sanderdw/iceberg-data-platform/tree/main/contracts/design-system/v1/design-system.css). Every app copies it unchanged and loads it before its own stylesheet, which keeps only what is specific to that app.
 
@@ -14,8 +14,8 @@ The stylesheet is [`contracts/design-system/v1/design-system.css`](https://githu
 ## Principles
 
 1. **Type and space do the work.** Group with space first, then a hairline, and only then a card. No shadows, except under a menu or a dialog.
-2. **Blue is for action, held back; red is an interrupt.** A blue button or link is something you can do, in one muted fjord blue that is the same in both themes, never a glow. Red is only for an error or a consequence that can't be undone.
-3. **Colour belongs to the value, not to the box.** A status colours its dot and its words, never a card's border or background.
+2. **Blue is for action, held back; red is an interrupt.** A blue button or link is something you can do, in one muted fjord blue that is the same in both themes, never a glow. Red is only for an error or a consequence that can't be undone. The sky blue of an info alert is a different, brighter blue, and only ever tints an alert.
+3. **Colour belongs to the value, not to the box.** A status colours its dot and its words, never a card's border or background. The one exception is an alert, whose whole point is to stand out from the page.
 4. **Sentence case, plain words.** "Turn on dbt in Production?", not "ENABLE DBT [PRODUCTION]". A count in parentheses, "(3)". No text in brackets.
 5. **One tonal button per view**, for the action that moves the work forward.
 6. **Both themes get the same care.** Dark is the default; light is a switch in the account menu.
@@ -60,9 +60,10 @@ One fjord blue, `#2f6f8c`, in both themes. Like Nothing, the screen stays mostly
 | `--warning` | <span class="swatch" style="background:#d4a843"></span> `#d4a843` | <span class="swatch" style="background:#7d6000"></span> `#7d6000` | Running, queued, needs attention |
 | `--fail` | <span class="swatch" style="background:#ff5c63"></span> `#ff5c63` | <span class="swatch" style="background:#b8141b"></span> `#b8141b` | Failed, an error, a destructive button's label |
 | `--accent` | <span class="swatch" style="background:#d71921"></span> `#d71921` | <span class="swatch" style="background:#d71921"></span> `#d71921` | The red mark: a destructive button's outline or fill |
-| `--success-quiet`, `--warning-quiet`, `--fail-quiet` | `#12251a`, `#2a230f`, `#2d1012` | `#e7f1ea`, `#f5eed9`, `#fbe4e5` | The circle behind a tile's icon, an error notice |
+| `--info` | <span class="swatch" style="background:#29a9eb"></span> `#29a9eb` | <span class="swatch" style="background:#0277bd"></span> `#0277bd` | An info alert's icon and tint, nothing else |
+| `--success-quiet`, `--warning-quiet`, `--fail-quiet` | `#12251a`, `#2a230f`, `#2d1012` | `#e7f1ea`, `#f5eed9`, `#fbe4e5` | The circle behind a tile's icon, a destructive button's fill |
 
-Each status text colour reaches 4.5:1 on every surface of its theme. The accent red does not on black, so text uses `--fail`. There is no info colour: information is grey.
+Each status text colour reaches 4.5:1 on every surface of its theme. The accent red does not on black, so text uses `--fail`. `--info` is only for alerts: its icon reaches 3:1 on its own tint in both themes, and an alert's words stay in `--text-primary`.
 
 ### Shape and type
 
@@ -111,11 +112,32 @@ The account menu, the Apps menu and the Settings page come from [`contracts/brid
 - **A status dot** (`.status-dot`, 8px) carries the colour of a state next to words that name it.
 - **A tag** (`.tag`) is a grey label in Space Mono for an identifier, such as a table type.
 
-### Notices
+### Alerts
 
-- **A note** (`.notice`) is a grey surface with an icon. Read-only notices, limitations and hints are notes.
-- **An error** (`.notice.error`) is a red tint with a red icon. Also for a consequence that can't be undone, such as a secret shown once.
-- No coloured left bars, and no red border around a box.
+An alert (`.alert`) draws attention to a message on the page, after [Home Assistant's alert](https://contributors.home-assistant.io/design/components/alert/). It never blocks: a decision before you can go on is a dialog, a short state next to something is a chip.
+
+| Class | Colour | For |
+|---|---|---|
+| `.alert` | `--info`, sky blue | Context or a tip: read-only access, a limitation, what a page shows |
+| `.alert.warning` | `--warning` | Something that needs attention or could go wrong |
+| `.alert.error` | `--fail` | What went wrong and what to do about it; also a consequence that can't be undone, such as a secret shown once |
+| `.alert.success` | `--success` | Something worked as intended |
+
+- **The type's colour tints the box at 12%** and colours the 24px icon (`info`, `alert`, a check). The words keep `--text-primary`, so they read the same in every type.
+- **A title is optional** (`.alert-title`, 500, `--text-display`) and sits above the message. Use it with a message, never alone: "Read-only access", then what it means.
+- **An action is optional** (`.alert-action`, a link or a button) and sits on the right. When there is no room it moves below the message, still on the right.
+- **Say what, and what to do.** "The data provider is unavailable. Start the stack and refresh the page.", not "Error".
+- No border, no coloured left bar, and never more than one alert of the same type in a row.
+
+```html
+<div class="alert" role="note">
+  <svg>…info…</svg>
+  <div><strong class="alert-title">Read-only access</strong>Manage your team's databases and data shares in Workspaces.</div>
+  <a class="alert-action" href="…">Open Workspaces ↗</a>
+</div>
+```
+
+An error alert has `role="alert"` so a screen reader reads it when it appears; the others are `role="note"` or `role="status"`.
 
 ### Forms
 

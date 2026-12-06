@@ -1,14 +1,12 @@
-/* Conversational BI's own styles. The tokens, type, header, buttons, chips, notices, tables, loading and chart card
+/* Conversational BI's own styles. The tokens, type, header, buttons, chips, alerts, tables, loading and chart card
    come from the Iceberg Data Platform Design System (design-system.css, a copy of contracts/design-system/v1, loaded
    first; docs/develop/design-system.md). This file keeps what is specific to this app: the sign-in page, the chat
    layout with its column of models, CopilotKit's chat on the tokens, and the generative cards. */
-/* The line icons (components/Icon.tsx); a button or notice may size them. */
+/* The line icons (components/Icon.tsx); a button or alert may size them. */
 .icon { flex-shrink: 0; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
 :where(.icon) { width: 20px; height: 20px; }
 .mono { font-family: var(--mono); }
-.notice-body { display: grid; gap: 2px; min-width: 0; }
-.notice-body strong { color: var(--text-display); }
-.notice-body p { overflow-wrap: anywhere; }
+.alert p { overflow-wrap: anywhere; }
 
 /* Header: the design system's, with the page's one pill. */
 .header nav { margin-left: 8px; }
@@ -115,7 +113,7 @@ html [data-copilotkit] {
   background: var(--black);
 }
 html [data-copilotkit] * { box-shadow: none !important; }
-[data-copilotkit] :is(.result-card, .query-card, .notice) { --border: var(--page-border); --accent: var(--page-accent); }
+[data-copilotkit] :is(.result-card, .query-card, .alert) { --border: var(--page-border); --accent: var(--page-accent); }
 /* The design system's base styles are not in a cascade layer, so they win over CopilotKit's layered ones: its own
    buttons keep their fill and border, and its answers keep the spacing between paragraphs. */
 [data-copilotkit] button[class*='cpk:'] { background: revert-layer; border: revert-layer; }
@@ -142,7 +140,7 @@ html [data-copilotkit] * { box-shadow: none !important; }
 
 /* Generative components: a chart, table or KPI in a .chart-card; the query that produced it in a quieter card. */
 .result-card, .query-card { max-width: 880px; margin: 8px 0; }
-section.chat .notice, .result-card + .notice { max-width: 880px; }
+section.chat .alert, .result-card + .alert { max-width: 880px; }
 .query-card { display: grid; gap: 12px; padding: 16px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-card); min-width: 0; }
 .result-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
 .result-heading { display: grid; gap: 2px; min-width: 0; }

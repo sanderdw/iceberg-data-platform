@@ -159,9 +159,9 @@ Tell the user both files hold live passwords and should be deleted once the acco
 ## 7. Next steps to suggest
 
 - The trainer signs in to the user portal with the platform administrator account to follow every team, read-only.
-- Hand out the slips. Each participant signs in to the user portal and sees their own team's databases. Writers can create tables and run notebooks; the team admin can also create databases and data shares. Getting started in the portal (`/#guide`) walks them through the browser, their own tools (DuckDB via `iceberg_connect.py`) and AI agents.
+- Hand out the slips. Each participant signs in to the user portal and sees their own team's databases. Writers can create tables in the **SQL** workbench (and run Python notebooks if the Notebooks extension is installed); the team admin can also create databases and data shares. Getting started in the portal (`/#guide`) walks them through the browser, their own tools (DuckDB via `iceberg_connect.py`) and AI agents.
 - For participants outside this machine's network, run the quick-share skill first or afterwards. Until then the addresses on the slips only work on this machine.
-- The new databases are empty. Tables come from the example notebooks in the user portal: on Notebooks, open a database and pick an example in the notebook picker, or from participants' own tools via `iceberg_connect.py`. The admin MCP server cannot create tables.
+- The new databases are empty. Tables can be created directly in the **SQL** workbench, loaded via the example notebooks if the **Notebooks (marimo)** extension is installed, or written from participants' own tools via `iceberg_connect.py`. The admin MCP server cannot create tables.
 - Data shares between teams are created by a team admin, in the user portal or through the user portal's MCP server.
 
 ## Cleanup (only when the user asks)

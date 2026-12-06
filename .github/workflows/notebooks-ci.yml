@@ -1,0 +1,67 @@
+name: Notebooks extension CI
+on:
+  push:
+    branches: [main]
+    paths: &paths
+      - 'extensions/notebooks/**'
+      - '!extensions/notebooks/*.md'
+      - '!extensions/notebooks/LICENSE'
+      - '!extensions/notebooks/NOTICE'
+      - 'contracts/bridge/**'
+      - 'scripts/check-portal-scripts.mjs'
+      - 'server/bridge.py'
+      - 'server/polaris.py'
+      - '.github/workflows/notebooks-ci.yml'
+  pull_request:
+    paths: *paths
+  workflow_dispatch:
+  workflow_call:
+permissions:
+  contents: read
+concurrency:
+  group: notebooks-ci-${{ github.ref }}
+  cancel-in-progress: true
+defaults:
+  run:
+    working-directory: extensions/notebooks
+jobs:
+  source:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e # v10.4.1
+        with:
+          version: '0.13.12'
+          enable-cache: true
+          cache-dependency-glob: extensions/notebooks/uv.lock
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '26'
+      - run: uv sync --locked
+      - run: uv run pytest
+      - run: uv run ruff check .
+      - run: uv run marimo check runner/notebook/template.py runner/notebook/examples/*.py
+      - run: uv run python -m scripts.release
+      - run: node ../../scripts/check-portal-scripts.mjs notebooks_portal/public/index.html
+      - name: Audit Python dependencies
+        run: |
+          uv export --locked --all-groups --no-hashes --no-emit-project --format requirements-txt -o "$RUNNER_TEMP/requirements.txt" > /dev/null
+          uvx pip-audit==2.10.1 -r "$RUNNER_TEMP/requirements.txt" --no-deps --disable-pip
+
+  runner-image:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: docker build -f runner/Dockerfile -t notebooks-runner-check .
+      - name: Check startup, native thread pools and exports offline
+        run: |
+          docker run --rm -i --network none --read-only --memory 1g --cpus 2 --pids-limit 256 --cap-drop ALL \
+            --security-opt no-new-privileges --tmpfs /tmp:rw,size=256m,mode=1777 \
+            --tmpfs /work:rw,size=64m,uid=10001,gid=10001 -e HOME=/tmp/home \
+            --entrypoint /app/.venv/bin/python notebooks-runner-check - < scripts/runner_smoke.py

@@ -5,7 +5,7 @@ description: Install, upgrade or remove the Iceberg Data Platform on a Kubernete
 
 # Install the Iceberg Data Platform on Kubernetes
 
-The platform's charts are published at `oci://ghcr.io/sanderdw/charts`: `iceberg-data-platform` and one chart per extension (`iceberg-dbt`, `iceberg-ingestion`, `iceberg-replication`, `iceberg-maintenance`, `iceberg-conversationalbi`, `iceberg-evaluations`, `iceberg-ml`). The user documentation is [Install on Kubernetes](https://sanderdw.github.io/iceberg-data-platform/install-kubernetes/); this skill follows it. Commands refer to this skill's files at `.agents/skills/kubernetes-install`.
+The platform's charts are published at `oci://ghcr.io/sanderdw/charts`: `iceberg-data-platform` and one chart per extension (`iceberg-notebooks`, `iceberg-dbt`, `iceberg-ingestion`, `iceberg-replication`, `iceberg-maintenance`, `iceberg-conversationalbi`, `iceberg-evaluations`, `iceberg-ml`). The user documentation is [Install on Kubernetes](https://sanderdw.github.io/iceberg-data-platform/install-kubernetes/); this skill follows it. Commands refer to this skill's files at `.agents/skills/kubernetes-install`.
 
 You need `kubectl` and `helm` (3.15 or later) on PATH, and `python3` for the scripts. Install nothing on the user's computer without asking.
 
@@ -42,11 +42,11 @@ What is missing:
 
 Ask these together, with a recommended answer for each:
 
-1. **Domain.** Every portal gets `<host>.<domain>`: `admin`, `users`, `auth`, `catalog`, `s3`, plus one per extension: `dbt`, `ingest`, `replicate`, `maintain`, `cbi`, `eval` and `ml`. The user needs a wildcard DNS record `*.<domain>` pointing at the ingress controller's load balancer (`kubectl -n <ingress namespace> get svc` shows its address). Without a domain, for a test, use `<address with dashes>.sslip.io`, such as `51-158-173-247.sslip.io`. The domain is fixed once installed: Keycloak keeps the first addresses.
+1. **Domain.** Every portal gets `<host>.<domain>`: `admin`, `users`, `auth`, `catalog`, `s3`, plus one per extension: `notebooks`, `dbt`, `ingest`, `replicate`, `maintain`, `cbi`, `eval` and `ml`. The user needs a wildcard DNS record `*.<domain>` pointing at the ingress controller's load balancer (`kubectl -n <ingress namespace> get svc` shows its address). Without a domain, for a test, use `<address with dashes>.sslip.io`, such as `51-158-173-247.sslip.io`. The domain is fixed once installed: Keycloak keeps the first addresses.
 2. **Certificates.** The ClusterIssuer from step 2; staging first for a new domain.
 3. **PostgreSQL.** Bundled (one pod, fine for tests and demos) or a managed PostgreSQL 15+ such as the cloud provider's (recommended for real use: backups and high availability). Object storage stays RustFS either way: the platform needs RustFS's per-user accounts and short-lived, scoped credentials, which provider object storage does not offer. For managed Postgres see step 4.
 4. **Polaris.** The chart's own (one pod, the default) or the official Apache Polaris chart, for replicas, autoscaling and metrics. The official chart's Polaris still belongs to this platform only; see step 5b.
-5. **Extensions.** None, or any of dbt, Ingestion (dlt), Replication (OLake, beta), Maintenance (beta), Conversational BI, Evaluations and Machine Learning. Conversational BI needs an LLM, and Machine Learning's chat too: a Pydantic AI model string such as `anthropic:claude-sonnet-5-5` and its provider's key. Evaluations checks Conversational BI's answers, so it comes only with Conversational BI; it keeps conversations of teams that switch live evaluation on.
+5. **Extensions.** None, or any of Notebooks (marimo), dbt, Ingestion (dlt), Replication (OLake, beta), Maintenance (beta), Conversational BI, Evaluations and Machine Learning. Conversational BI needs an LLM, and Machine Learning's chat too: a Pydantic AI model string such as `anthropic:claude-sonnet-5-5` and its provider's key. Evaluations checks Conversational BI's answers, so it comes only with Conversational BI; it keeps conversations of teams that switch live evaluation on.
 6. **Demo data.** Off by default. With `demo=true` the platform creates demo accounts and a demo team, for a class or a test.
 7. **Version.** The newest chart: `helm show chart oci://ghcr.io/sanderdw/charts/iceberg-data-platform | grep '^version:'`, unless the user wants a specific one.
 
@@ -75,7 +75,7 @@ Add, when chosen:
 - managed PostgreSQL: `--set postgres.external.enabled=true --set postgres.external.host=<address> --set postgres.external.existingSecret=iceberg-postgres` (and `--set postgres.external.sslmode=verify-full` if the server's certificate is publicly trusted)
 - demo data: `--set demo=true`
 - the official Polaris chart: `--set polaris.external.enabled=true`, and leave out `demo=true` until step 5b is done
-- the extensions' hosts, so one install registers them: `--set extensions.dbt.host=dbt --set extensions.ingestion.host=ingest --set extensions.replication.host=replicate --set extensions.maintenance.host=maintain --set extensions.conversationalbi.host=cbi --set extensions.evaluations.host=eval --set extensions.ml.host=ml`
+- the extensions' hosts, so one install registers them: `--set extensions.notebooks.host=notebooks --set extensions.dbt.host=dbt --set extensions.ingestion.host=ingest --set extensions.replication.host=replicate --set extensions.maintenance.host=maintain --set extensions.conversationalbi.host=cbi --set extensions.evaluations.host=eval --set extensions.ml.host=ml`
 
 The first install takes 5 to 10 minutes: Keycloak builds itself on the first start and the certificates are issued. If `--wait` times out, run `kubectl -n <namespace> get pods` and `kubectl -n <namespace> get certificate`, and see the documentation's "Check the installation".
 
@@ -98,6 +98,7 @@ Each extension must be registered in the platform release (its `extensions.<id>.
 
 ```bash
 common="-n <namespace> --set ingress.className=<class> --set tls.clusterIssuer=<issuer> --wait --timeout 10m"
+helm upgrade --install notebooks oci://ghcr.io/sanderdw/charts/iceberg-notebooks $common
 helm upgrade --install dbt oci://ghcr.io/sanderdw/charts/iceberg-dbt $common
 helm upgrade --install ingestion oci://ghcr.io/sanderdw/charts/iceberg-ingestion $common
 helm upgrade --install maintenance oci://ghcr.io/sanderdw/charts/iceberg-maintenance $common

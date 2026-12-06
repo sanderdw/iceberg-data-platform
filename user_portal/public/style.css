@@ -1,4 +1,4 @@
-/* The user portal's own layout. Tokens, fonts, the header, buttons, chips, cards, tiles, notices, fields, tables and
+/* The user portal's own layout. Tokens, fonts, the header, buttons, chips, cards, tiles, alerts, fields, tables and
    dialogs come from design-system.css (contracts/design-system/v1), served from the administration portal's copy and
    loaded before this file. */
 h2 { font-size: 1.25rem; }
@@ -47,7 +47,7 @@ svg { width: 20px; height: 20px; flex-shrink: 0; fill: none; stroke: currentColo
 #page-description { max-width: 560px; font-size: var(--small); line-height: 1.4; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 .workspace-context { display: flex; align-items: center; gap: 16px; margin-left: auto; }
 .context-field { display: flex; align-items: center; gap: 8px; font-size: var(--small); font-weight: 500; color: var(--text-secondary); white-space: nowrap; }
-/* Compact outlined selects, for the context bar and the notebook bar. */
+/* Compact outlined selects, for the context bar. */
 .context-field select, .workbench-bar select { width: auto; max-width: 240px; min-height: 44px; padding: 0 36px 0 14px; border: 1px solid var(--border-visible); border-radius: 999px; background-color: var(--surface); background-position: right 14px center; color: var(--text-primary); font-size: var(--small); text-overflow: ellipsis; outline: none; }
 .context-field select:focus, .workbench-bar select:focus { border-color: var(--action); }
 
@@ -65,7 +65,6 @@ svg { width: 20px; height: 20px; flex-shrink: 0; fill: none; stroke: currentColo
 .catalog button.db.selected, .catalog button.db[aria-pressed='true'] { background: var(--surface-raised); color: var(--text-display); }
 .db small { display: block; margin-top: 2px; font-size: var(--tiny); color: var(--text-secondary); }
 .saved { margin-top: 40px; }
-#notebooks-page .saved:first-child { margin-top: 0; }
 .saved h2 { margin-bottom: 8px; }
 .saved .hint, #databases > .hint { margin-top: 12px; }
 .database-group { display: grid; gap: 2px; min-width: 0; }
@@ -115,6 +114,26 @@ svg { width: 20px; height: 20px; flex-shrink: 0; fill: none; stroke: currentColo
 .data-grid tbody tr:last-child td { border-bottom: 0; }
 .data-grid td small { display: block; color: var(--text-secondary); }
 .data-grid td .text-button { min-height: 32px; white-space: nowrap; }
+/* The table preview: one line per row, the header and the first column stay in view, a heading sorts. */
+.preview-grid table { white-space: nowrap; }
+.preview-grid td, .preview-grid th { min-width: 0; max-width: none; vertical-align: middle; overflow-wrap: normal; }
+.preview-grid th { padding: 0; }
+.preview-grid :is(th, td):first-child { position: sticky; left: 0; z-index: 1; background: var(--black); box-shadow: inset -1px 0 var(--border); }
+.preview-grid th:first-child { z-index: 2; background: var(--surface); }
+.preview-grid tbody tr:hover td:first-child { background: var(--surface); }
+.sort-button { display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 2px; width: 100%; min-height: 52px; padding: 8px 16px; border: 0; background: none; color: var(--text-primary); font: 500 var(--small)/1.3 var(--body); text-align: left; cursor: pointer; }
+th.number .sort-button { align-items: flex-end; text-align: right; }
+.sort-button:hover { background: var(--surface-raised); }
+.sort-button .column-name::after { content: ''; display: inline-block; width: 1.2em; color: var(--text-secondary); }
+th[aria-sort='ascending'] .column-name::after { content: ' ↑'; }
+th[aria-sort='descending'] .column-name::after { content: ' ↓'; }
+.column-type { max-width: 24ch; overflow: hidden; text-overflow: ellipsis; font: 400 var(--tiny)/1.4 var(--mono); color: var(--text-secondary); }
+.null-value { font: 400 var(--tiny)/1 var(--mono); color: var(--text-secondary); }
+.cell-value { display: block; max-width: 36ch; min-height: 0; padding: 0; overflow: hidden; text-overflow: ellipsis; border: 0; background: none; color: var(--text-primary); font: inherit; text-align: left; text-decoration: underline dotted var(--text-secondary); text-underline-offset: 3px; cursor: pointer; }
+.cell-value:hover { color: var(--text-display); }
+.value-dialog { width: min(720px, calc(100vw - 32px)); }
+.value-dialog .column-type { margin: 4px 0 16px; max-width: none; }
+.value-dialog pre { max-height: 50vh; overflow: auto; }
 .connect-panel > a { display: inline-block; margin: 8px 0; }
 .connect-panel h3 { margin: 24px 0 8px; }
 .connect-panel .hint { margin: 8px 0; }
@@ -132,28 +151,6 @@ svg { width: 20px; height: 20px; flex-shrink: 0; fill: none; stroke: currentColo
 .producer-inputs { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; font: var(--small)/1.5 var(--mono); }
 .producer-inputs .link-button { min-height: 44px; padding: 0; color: var(--action-text); text-align: left; text-decoration: underline; text-underline-offset: 3px; }
 .producer-card .catalog-facts { width: 100%; margin: 0; }
-
-/* Notebooks: one bar docked on the notebook frame. Left: where you are and which file. Right: the session. */
-.workbench-bar { position: relative; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 16px; min-height: 56px; padding: 6px 12px; border: 1px solid var(--border); border-bottom: 0; border-radius: var(--radius-tile) var(--radius-tile) 0 0; background: var(--surface); }
-.workbench-bar > div { display: flex; align-items: center; gap: 8px; min-width: 0; }
-.workbench-bar > div:first-child { flex: 1 1 320px; gap: 12px; }
-.workbench-bar select { flex: 0 1 320px; min-width: 96px; max-width: none; }
-.workbench-bar .status-dot { background: var(--success); }
-#editor-title { min-width: 0; max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--small); color: var(--text-display); }
-/* The name of a new notebook: a panel that hangs under the bar, over the frame, so the bar keeps its shape. */
-.new-notebook { position: absolute; top: calc(100% + 4px); left: 0; z-index: 20; display: flex; flex-wrap: wrap; align-items: end; gap: 12px; width: min(460px, 100%); padding: 16px; border: 1px solid var(--border); border-radius: var(--radius-card); background: var(--surface); box-shadow: 0 12px 32px rgb(0 0 0 / .35); }
-.new-notebook .field { flex: 1 1 200px; margin: 0; }
-.new-notebook .hint { flex-basis: 100%; margin: 0; }
-/* Shared context and messages sit above the bar and take no room while they are empty. */
-#editor .database-context { margin-bottom: 8px; }
-#editor-status #notice { margin-bottom: 12px; }
-/* The frame fills the screen under the header (64px), the context bar (60px + 16px) and the notebook bar (56px). */
-#frame-host { position: relative; min-height: max(550px, calc(100vh - 212px)); border: 1px solid var(--border); }
-.notebook-loader { position: absolute; inset: 0; display: grid; place-content: center; background: var(--surface); }
-.notebook-loader .loading { width: min(320px, 80vw); }
-.notebook-loader .loading > div { display: flex; justify-content: space-between; gap: 16px; }
-.notebook-loader-time { color: var(--text-primary); font-variant-numeric: tabular-nums; }
-iframe { display: block; width: 100%; height: max(550px, calc(100vh - 214px)); border: 0; background: var(--surface); }
 
 /* Team overview: the facts as small cards, members and databases side by side, then the extensions. */
 .team-description { max-width: 720px; margin-bottom: 24px; overflow-wrap: anywhere; }

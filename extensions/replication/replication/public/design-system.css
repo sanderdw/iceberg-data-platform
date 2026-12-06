@@ -21,8 +21,9 @@
      button's label; --focus is the focus ring. */
   --action: #2f6f8c; --on-action: #fff; --action-text: #8fc0d6; --focus: #5d9ab6;
   --action-quiet: #17303c; --action-quiet-hover: #1c3a48; --action-quiet-text: #b5dcee; --action-quiet-border: #23485a;
-  /* Status: text that passes 4.5:1, and a quiet fill behind a tile's icon. --accent is the red mark of an interrupt. */
-  --success: #4a9e5c; --warning: #d4a843; --fail: #ff5c63; --accent: #d71921; --idle: #555;
+  /* Status: text that passes 4.5:1, and a quiet fill behind a tile's icon. --accent is the red mark of an interrupt.
+     --info is a sky blue for an info alert only: apart from the fjord blue of an action. */
+  --success: #4a9e5c; --warning: #d4a843; --fail: #ff5c63; --accent: #d71921; --idle: #555; --info: #29a9eb;
   --success-quiet: #12251a; --warning-quiet: #2a230f; --fail-quiet: #2d1012;
   /* Charts: six categorical series in a fixed order, then Other; one sequential blue; a diverging pair. */
   --series-1: #2a96e0; --series-2: #f07422; --series-3: #e45cb0; --series-4: #3fb156; --series-5: #9b80f5; --series-6: #14b3a0;
@@ -44,7 +45,7 @@
   --text-disabled: #999; --text-secondary: #666; --text-primary: #1a1a1a; --text-display: #000;
   --action: #2f6f8c; --on-action: #fff; --action-text: #2a6580; --focus: #2f6f8c;
   --action-quiet: #dcebf2; --action-quiet-hover: #d0e4ee; --action-quiet-text: #0d4a62; --action-quiet-border: #c2dbe6;
-  --success: #2a7340; --warning: #7d6000; --fail: #b8141b; --idle: #bbb;
+  --success: #2a7340; --warning: #7d6000; --fail: #b8141b; --idle: #bbb; --info: #0277bd;
   --success-quiet: #e7f1ea; --warning-quiet: #f5eed9; --fail-quiet: #fbe4e5;
   --series-1: #1a86d0; --series-2: #e8650a; --series-3: #d6409f; --series-4: #2f9e44; --series-5: #7c5ce6; --series-6: #00a693;
   --series-other: #8a8a8a;
@@ -159,14 +160,21 @@ a.tile:hover, button.tile:hover { border-color: var(--border-visible); color: in
 .tile-state { font: 400 var(--tiny)/1.4 var(--body); color: var(--text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(240px, 100%), 1fr)); gap: 8px; }
 
-/* ---- Notices. Grey for information, red tint with an icon for an error or a consequence that can't be undone.
-   No coloured left bars. ---- */
-.notice { display: flex; align-items: flex-start; gap: 12px; padding: 12px 16px; border-radius: var(--radius-tile); background: var(--surface-raised); color: var(--text-primary); font-size: var(--small); line-height: 1.6; }
-.notice > svg { width: 20px; height: 20px; flex: none; margin-top: 1px; color: var(--text-secondary); }
-.notice.error, .notice-error { background: var(--fail-quiet); }
-.notice.error > svg, .notice-error > svg { color: var(--fail); }
-.notice.success { background: var(--success-quiet); }
-.notice.success > svg { color: var(--success); }
+/* ---- Alerts, after Home Assistant's: the type's colour tints the box at 12% and colours its 24px icon; the words
+   keep the text colour. Info (the default) is context or a tip, .warning needs attention, .error says what went wrong
+   and what to do, .success confirms. An optional .alert-title above the message; an optional .alert-action on the
+   right, which moves below the message when there is no room. No border and no coloured left bar. ---- */
+.alert { --alert-color: var(--info); display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 12px 16px; border-radius: var(--radius-tile); background: color-mix(in srgb, var(--alert-color) 12%, transparent); color: var(--text-primary); font-size: var(--small); line-height: 1.5; overflow-wrap: anywhere; }
+.alert.warning { --alert-color: var(--warning); }
+.alert.error { --alert-color: var(--fail); }
+.alert.success { --alert-color: var(--success); }
+.alert > svg { width: 24px; height: 24px; flex: none; color: var(--alert-color); }
+.alert > :not(svg, .alert-action) { flex: 1 1 240px; min-width: 0; }
+.alert:has(.alert-title) { align-items: flex-start; }
+.alert-title { display: block; font-weight: 500; color: var(--text-display); }
+.alert-action { flex: none; margin-left: auto; }
+a.alert-action { display: inline-flex; align-items: center; min-height: 44px; font-weight: 500; white-space: nowrap; }
+.alert:has(.alert-title) > .alert-action { align-self: center; }
 
 /* ---- Forms. Labels above in sentence case; filled fields for forms, an outlined pill for search and filters. ---- */
 .field { display: grid; gap: 6px; margin: 0 0 20px; font: 500 var(--tiny)/1.4 var(--body); color: var(--text-secondary); text-transform: none; letter-spacing: 0; }

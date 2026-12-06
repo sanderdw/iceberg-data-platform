@@ -20,7 +20,6 @@ from server.app import create_app
 from server.models import DatabaseInput, ServiceError, TeamInput, UserInput
 from server.oidc import OIDC, PENDING_PER_CLIENT
 from test.conftest import HEADERS, PASSWORD, MemoryPolaris, members
-from test.test_user_portal import FakeRuntime
 from user_portal.app import create_app as create_users
 from user_portal.directory import UserDirectory
 
@@ -293,38 +292,20 @@ def test_user_link_identity_permissions_and_token_expiry(issuer):
 
     directory.http.close()
     directory.http = httpx.Client(transport=httpx.MockTransport(wire))
-    runtime = FakeRuntime()
-    # The fake runtime's container answers at http://notebook:2718; its token requests come from there.
-    with TestClient(create_users(directory, runtime, oidc=oidc), client=("notebook", 50000)) as client:
+    with TestClient(create_users(directory, oidc=oidc)) as client:
         assert client.get(start(client, state), follow_redirects=False).status_code == 303
         workspace = client.get("/api/workspace").json()
         assert workspace["user"]["id"] == account["id"]
         assert workspace["activeRole"] == "reader"
         assert [t["id"] for t in workspace["teams"]] == [team]
         assert len(calls) == 1
-        # Renewal preserves the team, browser cookie and running notebook identity.
+        # Renewal preserves the team and browser cookie.
         cookie = client.cookies.get("iceberg_user_session")
-        notebook = client.post("/api/notebooks", headers=HEADERS, json={"database": workspace["databases"][0]["id"]}).json()
-        token_path = f"/internal/notebooks/{notebook['id']}/token"
-        assert client.get(token_path).status_code == 401
-        assert client.get(token_path, headers={"Authorization": "Bearer wrong"}).status_code == 401
-        # The right token from any other address is refused: it would be a renewal capability.
-        runtime.workspaces[notebook["id"]].upstream = "http://10.9.9.9:2718"
-        assert client.get(token_path, headers={"Authorization": "Bearer hidden-runtime-token"}).status_code == 401
-        runtime.workspaces[notebook["id"]].upstream = "http://notebook:2718"
-        # A forwarded request names its address itself; behind a trusted proxy it could claim the notebook's.
-        for header in ("X-Forwarded-For", "Forwarded"):
-            assert client.get(token_path, headers={"Authorization": "Bearer hidden-runtime-token",
-                                                   header: "notebook"}).status_code == 401
         state["sessions"][0].access_until = 0
-        response = client.get(token_path, headers={"Authorization": "Bearer hidden-runtime-token"})
-        assert response.status_code == 200
-        assert list(response.json()) == ["access_token"]
-        assert response.headers["cache-control"] == "no-store"
+        refreshed = client.get("/api/workspace").json()
         assert state["calls"] == 2
         assert client.cookies.get("iceberg_user_session") == cookie
-        refreshed = client.get("/api/workspace").json()
-        assert refreshed["activeTeam"] == team and refreshed["notebooks"][0]["id"] == notebook["id"]
+        assert refreshed["activeTeam"] == team
         session = directory.login_oidc(
             {"sub": "subject-123", "iss": ISSUER, **state["access_changes"]}, "eyJ-token", 30, "test-session"
         )
@@ -333,7 +314,6 @@ def test_user_link_identity_permissions_and_token_expiry(issuer):
         with pytest.raises(ServiceError, match="expired"):
             directory.request(session, "/api/catalog/v1/config")
         principal["properties"]["portal.oidc-subject"] = "different-subject"
-        assert client.get(token_path, headers={"Authorization": "Bearer hidden-runtime-token"}).status_code == 403
         assert client.get("/api/workspace").status_code == 403
         assert client.get(start(client, state), follow_redirects=False).status_code == 403
 

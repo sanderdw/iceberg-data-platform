@@ -20,6 +20,7 @@ The addresses of a [Compose installation](../install.md). Credentials are in `.e
 | Maintenance (beta) | http://localhost:3013 | Optional [extension](../maintenance.md); Keycloak account, MCP through the `iceberg-maintenance-mcp` client |
 | Evaluations | http://localhost:3012 | Optional [extension](../evaluations.md); Keycloak account, MCP through the `iceberg-evaluations-mcp` client |
 | Machine Learning | http://localhost:3015 | Optional [extension](../machine-learning.md); Keycloak account, MCP through the `iceberg-ml-mcp` client |
+| Notebooks (marimo) | http://localhost:3016 | Optional [extension](../notebooks.md); Keycloak account, MCP through the `iceberg-notebooks-mcp` client |
 | OpenMetadata | http://localhost:3011 | Optional [extension](../openmetadata.md); opens your OpenMetadata server, sync status at `/api/status` |
 
 All ports bind to `127.0.0.1`, and PostgreSQL is internal only. For access beyond localhost, see [deploying beyond localhost](../security.md#deploying-beyond-localhost) or the [quick-share skill](../agent-skills.md).

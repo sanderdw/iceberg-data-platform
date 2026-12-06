@@ -1,6 +1,6 @@
 # Publishing a release
 
-The `Release` workflow publishes three container images (`ghcr.io/sanderdw/iceberg-data-platform-{portal,users,notebook}`), the Helm chart (`oci://ghcr.io/sanderdw/charts/iceberg-data-platform`) and the source and installation archives. Local tooling only prepares artifacts. A coding agent can run a whole release with the [`release` skill](https://github.com/sanderdw/iceberg-data-platform/blob/main/.claude/skills/release/SKILL.md).
+The `Release` workflow publishes two core container images (`ghcr.io/sanderdw/iceberg-data-platform-{portal,users}` — `sql-worker` reuses `users`), the Helm chart (`oci://ghcr.io/sanderdw/charts/iceberg-data-platform`) and the source and installation archives. Local tooling only prepares artifacts. A coding agent can run a whole release with the [`release` skill](https://github.com/sanderdw/iceberg-data-platform/blob/main/.claude/skills/release/SKILL.md).
 
 | Channel | Published by | Release | Image tags | Installer |
 | --- | --- | --- | --- | --- |
@@ -15,7 +15,7 @@ A branch publishes on demand, either through **Actions → Release → Run workf
 
 The workflow runs the full CI suite and builds AMD64 and ARM64 images. Only then does it publish the exact prerelease and update the `SLUG-preview` installers. A failed run leaves the previous preview in place.
 
-A preview also builds the Conversational BI, dbt, Ingestion (dlt), Replication (OLake), Maintenance, Evaluations and Machine Learning images from the same commit, tagged `:SLUG-RUN_ID-ATTEMPT`, so its installer can add all seven extensions without their own releases. The platform installer doesn't add OpenMetadata, so a core preview doesn't build its image; an [OpenMetadata preview](#release-an-extension) publishes its own installer.
+A preview also builds the Notebooks, Conversational BI, dbt, Ingestion (dlt), Replication (OLake), Maintenance, Evaluations and Machine Learning images from the same commit, tagged `:SLUG-RUN_ID-ATTEMPT`, so its installer can add all eight extensions without their own releases. The platform installer doesn't add OpenMetadata, so a core preview doesn't build its image; an [OpenMetadata preview](#release-an-extension) publishes its own installer.
 
 `SLUG` is the branch name in lowercase, with characters other than letters, digits, `.`, `_` and `-` replaced by `-`, up to 60 characters. Branch names that start with `v` plus a digit are rejected. The workflow keeps the five newest builds per branch. Delete the `SLUG-preview` release after merging.
 
@@ -37,6 +37,7 @@ uv run python -m scripts.release --build --install --release-tag BRANCH-123-1 --
    ```
 
 3. Merge into `main`, wait for CI, then [release each extension](#release-an-extension) whose version changed. The installation bundle installs the extensions from their own releases, so a stable core release requires, for each one, the tag `<id>-v<version>` of the version in its `pyproject.toml`, unchanged bundled files since that tag, and public images:
+   - Notebooks (marimo): `notebooks-v<version>`, with `compose.yaml`, `scripts/setup.py` and `skills/` in `extensions/notebooks`.
    - Conversational BI: `conversationalbi-v<version>`, with `compose.yaml` and `scripts/setup.py` in `extensions/conversationalbi`.
    - dbt: `dbt-v<version>`, with `compose.yaml`, `scripts/setup.py` and `skills/` in `extensions/dbt`.
    - Ingestion (dlt): `ingestion-v<version>`, with `compose.yaml`, `scripts/setup.py` and `skills/` in `extensions/ingestion`.

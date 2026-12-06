@@ -1,4 +1,4 @@
-/* Maintenance's own styles. The tokens, type, header, buttons, chips, notices, fields, switches, tables and dialogs come
+/* Maintenance's own styles. The tokens, type, header, buttons, chips, alerts, fields, switches, tables and dialogs come
    from design-system.css (contracts/design-system/v1), which the page loads first; this file keeps the layout of the
    sign-in screen and the pages, and table health: stat tiles, file-size meters and histograms, snapshot timelines
    and the policy editor. */
@@ -50,7 +50,7 @@ main.initial .loading { width: min(320px, 100%); }
 .spaced-top { margin-top: 16px; }
 .status-line { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .status-line.spaced { margin: -16px 0 24px; }
-.notice { margin-bottom: 16px; }
+.alert { margin-bottom: 16px; }
 #content > .result { margin-bottom: 16px; }
 .result:empty { display: none; }
 .card > .button { justify-self: start; }

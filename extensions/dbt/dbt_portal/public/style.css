@@ -1,6 +1,6 @@
 /* What only Pipelines needs, on top of the Iceberg Data Platform Design System (design-system.css, loaded first):
    the sign-in screen, the project bar, the pipeline graph with its panel and run timeline, files, runs and schedules.
-   Tokens, header, buttons, chips, cards, fields, tables, dialogs and notices come from the design system. */
+   Tokens, header, buttons, chips, cards, fields, tables, dialogs and alerts come from the design system. */
 body { min-height: 100vh; }
 p { color: var(--text-secondary); }
 pre { margin: 0; }
@@ -72,7 +72,7 @@ dialog ul { margin: 8px 0 0; padding-left: 18px; font: 400 var(--tiny)/1.6 var(-
 .project-bar .segmented { max-width: 100%; overflow-x: auto; }
 /* Live regions stay on the page while empty, so what is set in them later is read out; empty, they take no room. */
 #notice, #alert { margin-bottom: 12px; }
-.notice:empty { margin: 0 !important; padding: 0; background: none; }
+.alert:empty { margin: 0 !important; padding: 0; background: none; }
 #environment-notice { margin-bottom: 12px; }
 
 /* Pipeline toolbar */

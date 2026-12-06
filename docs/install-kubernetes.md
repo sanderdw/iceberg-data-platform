@@ -1,8 +1,8 @@
 # Install on Kubernetes
 
 The Helm chart runs the same platform as the [Compose installation](install.md) on a Kubernetes
-cluster. It covers Apache Polaris, RustFS, Keycloak, Postgres and both portals, and starts notebooks
-as pods. Extensions have their own charts and install next to it.
+cluster. It covers Apache Polaris, RustFS, Keycloak, Postgres, both portals and the isolated
+`sql-worker`. Extensions (including Notebooks) have their own charts and install next to it.
 
 An AI agent can do these steps with you: the [`kubernetes-install`](agent-skills.md) skill checks the cluster, asks the choices below, installs after you approve each command, and verifies every host.
 
@@ -20,7 +20,7 @@ Plain HTTP sign-in only works on `localhost`, so a cluster needs HTTPS. Each por
 | Host | Serves |
 | --- | --- |
 | `admin.<domain>` | Administration portal |
-| `users.<domain>` | User portal and notebooks |
+| `users.<domain>` | User portal and SQL workbench |
 | `auth.<domain>` | Keycloak sign-in (only the `iceberg` realm) |
 | `catalog.<domain>` | Iceberg REST catalog for your own tools |
 | `s3.<domain>` | S3 endpoint for your own tools |
@@ -55,13 +55,13 @@ catalog and S3 addresses of your cluster.
 | What | Address | Sign-in |
 | --- | --- | --- |
 | Administration portal | `https://admin.<domain>` | `platform-admin` with the one-time password above |
-| User portal and notebooks | `https://users.<domain>` | A Keycloak account an administrator created |
+| User portal and SQL workbench | `https://users.<domain>` | A Keycloak account an administrator created |
 | API documentation | `/docs` on either portal | Portal session |
 | User MCP server | `https://users.<domain>/mcp` | Keycloak sign-in through the `iceberg-user-mcp` client |
 | Administration MCP server | `https://admin.<domain>/mcp` | Keycloak sign-in, `platform-admin` role |
 | Iceberg REST catalog | `https://catalog.<domain>/api/catalog` | Keycloak token ([connect from your computer](connect.md)) |
 | S3 | `https://s3.<domain>` | Credentials the catalog hands out |
-| Extensions | `https://dbt.<domain>`, `https://ingest.<domain>`, `https://maintain.<domain>`, `https://cbi.<domain>`, each with `/mcp` | Keycloak account |
+| Extensions | `https://notebooks.<domain>`, `https://dbt.<domain>`, `https://ingest.<domain>`, `https://maintain.<domain>`, `https://cbi.<domain>`, each with `/mcp` | Keycloak account |
 | Keycloak administration console | `http://localhost:8080/admin` after `kubectl -n iceberg port-forward svc/keycloak 8080` | `admin` with `KEYCLOAK_ADMIN_PASSWORD` from the platform Secret |
 
 MCP clients on your computer still listen on `localhost` for their sign-in callback, on a port they
@@ -201,11 +201,13 @@ extension gets the host `<host>.<domain>` and its own certificate.
 chart=oci://ghcr.io/sanderdw/charts
 # 1. Register the extensions you want, with their hosts.
 helm upgrade iceberg $chart/iceberg-data-platform --version 0.9.12 -n iceberg --reset-then-reuse-values \
+  --set extensions.notebooks.host=notebooks \
   --set extensions.dbt.host=dbt --set extensions.ingestion.host=ingest --set extensions.replication.host=replicate \
   --set extensions.maintenance.host=maintain --set extensions.ml.host=ml \
   --set extensions.conversationalbi.host=cbi --set extensions.evaluations.host=eval --wait
 # 2. Install their charts, with the same ingress settings as the platform.
 common="-n iceberg --set ingress.className=traefik --set tls.clusterIssuer=letsencrypt-prod --wait"
+helm install notebooks $chart/iceberg-notebooks --version 0.1.0 $common
 helm install dbt $chart/iceberg-dbt --version 0.1.4 $common
 helm install ingestion $chart/iceberg-ingestion --version 0.1.4 $common
 # Replication (beta): list the networks of your operational databases.

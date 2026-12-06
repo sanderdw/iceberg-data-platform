@@ -86,7 +86,7 @@ function renderInfrastructure() {
     } catch (e) {
       if (!current()) return;
       // The alert speaks when the error changes, not again on every failed poll.
-      if (error.textContent !== e.message) { error.className = 'notice error'; error.textContent = e.message; }
+      if (error.textContent !== e.message) { error.className = 'alert error'; error.textContent = e.message; }
       updated.textContent = snapshot ? 'Connection lost · showing last received readings' : 'Monitoring unavailable · retrying every 15 seconds';
       if (snapshot) {
         snapshot = { ...snapshot, ...Object.fromEntries(['services', 'postgres', 'containers', 'storage', 'disk'].map(key => [key, { ...snapshot[key], status: 'unavailable' }])) };

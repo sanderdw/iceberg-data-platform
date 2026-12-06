@@ -15,11 +15,10 @@ On Kubernetes the same settings are chart values; the last column names them.
 | --- | --- | --- | --- |
 | `USER_PORT` | `3002` | Host port of the user portal | (a host: `hosts.users`) |
 | `PORTAL_LAN_IP` | - | Extra binding with `compose.users.lan.yaml` | - |
-| `MAX_NOTEBOOKS` | `8` | Maximum simultaneous notebook containers | `notebooks.max` |
-| `NOTEBOOK_MEMORY` | `2g` | Memory limit per notebook | `notebooks.memory` |
-| `NOTEBOOK_EXAMPLES` | `true` | Offer the example notebooks in the notebook picker. Set to `false` for a platform where teams work only with their own notebooks; copies teams already made stay | `notebooks.examples` |
 | `USER_QUERY_SLOTS` | `2` | Table previews and governed queries that run at once, for all users together | `users.queries.slots` |
 | `USER_QUERY_WAIT_SECONDS` | `15` | How long an MCP preview or query waits for a free slot before it reports busy | `users.queries.waitSeconds` |
+| `SQL_MAX_ROWS` | `10000` | Maximum rows returned by one SQL workbench run | `sqlWorker.maxRows` |
+| `SQL_QUERY_TIMEOUT_SECONDS` | `60` | Per-query timeout in seconds for the `sql-worker` container | `sqlWorker.timeoutSeconds` |
 | `POLARIS_SEMANTIC_MODELS` | `true` | Set to `false` to turn off semantic models in Polaris | `polaris.semanticModels` |
 | `POLARIS_TOKEN_LIFETIME` | `3600` | Lifetime in seconds of the catalog tokens of extensions and data-share recipients. Extension runs end 15 minutes before their token expires. A revoked service account or data share keeps its issued tokens up to that long | `polaris.tokenLifetime` |
 | `MCP_REDIRECT_URIS` | - | Exact `https` sign-in callbacks of hosted MCP clients, comma-separated, such as `https://claude.ai/api/mcp/auth_callback` for Claude on the web and `https://antigravity.google/oauth-callback` for Google Antigravity. See [callbacks of hosted agents](ai-agents.md#callbacks-of-hosted-agents) | `mcpRedirectUris` |
@@ -46,21 +45,19 @@ Chart values are set with `helm upgrade ... --reset-then-reuse-values --set <val
 | `hosts.admin`, `hosts.users`, … | `admin`, `users`, `auth`, `catalog`, `s3` | The host names under the base domain |
 | `ingress.className` | cluster default | Your IngressClass, such as `traefik` |
 | `tls.clusterIssuer` | (none) | The cert-manager ClusterIssuer; without it, provide the Secret `tls.secretName` yourself |
-| `storageClass` | cluster default | For Postgres, RustFS and notebook storage |
+| `storageClass` | cluster default | For Postgres and RustFS storage |
 | `polaris.external.enabled` | off | Polaris from the official Apache Polaris chart; see [use the official Apache Polaris chart](install-kubernetes.md#use-the-official-apache-polaris-chart) |
 | `postgres.external.enabled`, `.host`, `.existingSecret` | off | Your own PostgreSQL instead of the bundled one; see [use a managed PostgreSQL](install-kubernetes.md#use-a-managed-postgresql) |
 | `postgres.storage`, `rustfs.storage` | `10Gi`, `50Gi` | Volume sizes (`postgres.storage` only for the bundled Postgres) |
-| `notebooks.max`, `notebooks.memory`, `notebooks.storage` | `8`, `2g`, `5Gi` | Notebooks at once, memory per notebook, files per team and environment |
 | `polaris.tokenLifetime` | `3600` | Seconds that catalog tokens and storage credentials stay valid (`POLARIS_TOKEN_LIFETIME` on Compose) |
 | `polaris.semanticModels` | `true` | Semantic models in Polaris (`POLARIS_SEMANTIC_MODELS`) |
 | `users.queries.slots`, `users.queries.waitSeconds` | `2`, `15` | Previews and governed queries at once, and how long MCP waits for a slot (`USER_QUERY_SLOTS`, `USER_QUERY_WAIT_SECONDS`) |
-| `notebooks.examples` | `true` | The example notebooks in the notebook picker (`NOTEBOOK_EXAMPLES`) |
-| `notebooks.startSeconds` | `180` | How long a notebook may take to start; the first on a node pulls its image |
+| `sqlWorker.maxRows`, `sqlWorker.timeoutSeconds` | `10000`, `60` | SQL workbench row cap and per-query timeout (`SQL_MAX_ROWS`, `SQL_QUERY_TIMEOUT_SECONDS`) |
 | `mcpRedirectUris` | `[]` | Exact `https` sign-in callbacks of hosted MCP clients (`MCP_REDIRECT_URIS`) |
 | `forwardedAllowIps` | `*` | Addresses whose `X-Forwarded-For` the portals trust; see the [security model](security.md#on-kubernetes) |
 | `keycloak.adminOrigin` | `http://localhost:8080` | The address of the Keycloak administration console, through a port-forward |
 | `keycloak.proxyTrustedAddresses` | (all) | Addresses Keycloak takes `X-Forwarded-*` from |
-| `networkPolicy.enabled`, `networkPolicy.privateRanges` | on, private ranges | The NetworkPolicies, and the ranges notebooks may not reach |
+| `networkPolicy.enabled`, `networkPolicy.privateRanges` | on, private ranges | The NetworkPolicies isolating core services and extension runs |
 | `otel.endpoint`, `otel.headersSecret` | (none) | Send logs and traces to your OpenTelemetry backend; see [OpenTelemetry](observability.md#kubernetes) |
 | `extensions.<id>.host`, `.origin`, `.listing` | (none) | Registers an extension; see [add extensions](install-kubernetes.md#add-extensions) |
 | `existingSecret` | (none) | Your own platform Secret, for GitOps tools |

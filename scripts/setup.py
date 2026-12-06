@@ -308,7 +308,7 @@ def setup(root=ROOT, demo=False):
             additions[key] = values[key] = value
 
     for key in ("KEYCLOAK_ADMIN_PASSWORD", "OIDC_PORTAL_SECRET", "OIDC_USERS_SECRET",
-                "OIDC_MANAGEMENT_SECRET", "PLATFORM_ADMIN_PASSWORD"):
+                "OIDC_MANAGEMENT_SECRET", "PLATFORM_ADMIN_PASSWORD", "SQL_WORKER_TOKEN"):
         default(key, secrets.token_hex(24))
     for key, value in {
         "PLATFORM_ADMIN_USERNAME": "platform-admin", "KEYCLOAK_PORT": "8080",
