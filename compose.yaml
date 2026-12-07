@@ -75,6 +75,9 @@ services:
       RUSTFS_ADDRESS: :9000
       RUSTFS_CONSOLE_ENABLE: "true"
       RUSTFS_CONSOLE_ADDRESS: :9001
+    networks:
+      - default
+      - sql
     ports:
       - "127.0.0.1:9000:9000"
       - "127.0.0.1:9001:9001"
@@ -94,6 +97,9 @@ services:
       io.iceberg-platform.role: catalog
     networks:
       default:
+        aliases:
+        - polaris-control-plane
+      sql:
         aliases:
         - polaris-control-plane
     environment:
@@ -326,6 +332,7 @@ services:
       DEMO_READER_PASSWORD: ${DEMO_READER_PASSWORD:-}
       DEMO_OUTSIDER_PASSWORD: ${DEMO_OUTSIDER_PASSWORD:-}
       MCP_REDIRECT_URIS: ${MCP_REDIRECT_URIS:-}
+      OFFLINE_SESSION_DAYS: ${OFFLINE_SESSION_DAYS:-90}
       PLATFORM_EXTENSIONS: ${PLATFORM_EXTENSIONS:-}
       PLATFORM_LISTING_EXTENSIONS: ${PLATFORM_LISTING_EXTENSIONS:-}
       PLATFORM_EXTENSION_SECRETS: ${PLATFORM_EXTENSION_SECRETS:-}
@@ -339,6 +346,13 @@ services:
         condition: service_healthy
       polaris:
         condition: service_healthy
+
+networks:
+  default:
+  # The SQL Workbench worker runs user SQL, which can fetch URLs; this network has no route out and reaches only
+  # Polaris and RustFS. See compose.users.yaml.
+  sql:
+    internal: true
 
 volumes:
   postgres19-data:

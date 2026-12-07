@@ -12,7 +12,6 @@ processes that share the loopback interface cannot use the owner's identity. Nei
 nor a token ever appears in a log or an error message.
 """
 
-import base64
 import http.client
 import json
 import logging
@@ -22,6 +21,8 @@ import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import unquote, urlsplit
+
+from notebook.credentials import token_expiry
 
 # Not forwarded either way; the proxy sets its own framing, host and authorization.
 HOP_BY_HOP = {"connection", "keep-alive", "proxy-authenticate", "proxy-authorization", "proxy-connection",
@@ -40,17 +41,6 @@ CLIENT_TIMEOUT_SECONDS = 60
 MAX_CONNECTIONS = 32
 logger = logging.getLogger(__name__)
 _clock = time.time
-
-
-def token_expiry(token):
-    """The `exp` claim of a JWT, in epoch seconds, read without verifying it; None for any other token."""
-    try:
-        payload = token.split(".")[1]
-        claims = json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))
-        exp = claims["exp"]
-        return float(exp) if isinstance(exp, int | float) and not isinstance(exp, bool) else None
-    except (IndexError, KeyError, TypeError, ValueError):
-        return None
 
 
 class Tokens:

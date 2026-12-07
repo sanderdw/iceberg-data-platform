@@ -36,7 +36,15 @@ services:
       USER_QUERY_SLOTS: ${USER_QUERY_SLOTS:-2}
       USER_QUERY_WAIT_SECONDS: ${USER_QUERY_WAIT_SECONDS:-15}
       SQL_WORKER_URL: http://sql-worker:3021
-      SQL_WORKER_TOKEN: ${SQL_WORKER_TOKEN:-dev-sql-worker-token}
+      SQL_WORKER_TOKEN: ${SQL_WORKER_TOKEN:?Run scripts.setup first}
+      # SQL workbench limits; see docs/configuration.md.
+      SQL_MAX_ROWS: ${SQL_MAX_ROWS:-10000}
+      SQL_MAX_RESULT_MB: ${SQL_MAX_RESULT_MB:-8}
+      SQL_MAX_QUERY_TIMEOUT: ${SQL_MAX_QUERY_TIMEOUT:-300}
+      SQL_MAX_CONCURRENT: ${SQL_MAX_CONCURRENT:-4}
+      SQL_MAX_PER_USER: ${SQL_MAX_PER_USER:-2}
+      SQL_DUCKDB_MEMORY_MB: ${SQL_DUCKDB_MEMORY_MB:-512}
+      SQL_RESULT_CACHE_MB: ${SQL_RESULT_CACHE_MB:-128}
       PLATFORM_EXTENSIONS: ${PLATFORM_EXTENSIONS:-}
       PLATFORM_LISTING_EXTENSIONS: ${PLATFORM_LISTING_EXTENSIONS:-}
       HOME: /tmp
@@ -54,6 +62,7 @@ services:
       - "127.0.0.1:${USER_PORT:-3002}:3002"
     networks:
       - catalog
+      - sql
     healthcheck:
       test: [CMD, /app/.venv/bin/python, -c, "import urllib.request; urllib.request.urlopen('http://localhost:3002/api/health')"]
       interval: 10s
@@ -71,7 +80,7 @@ services:
     environment:
       SQL_WORKER_PORT: 3021
       SQL_WORKER_HOST: 0.0.0.0
-      SQL_WORKER_TOKEN: ${SQL_WORKER_TOKEN:-dev-sql-worker-token}
+      SQL_WORKER_TOKEN: ${SQL_WORKER_TOKEN:?Run scripts.setup first}
       HOME: /tmp
     read_only: true
     tmpfs:
@@ -80,8 +89,9 @@ services:
       - ALL
     security_opt:
       - no-new-privileges:true
+    # Only the internal network: user SQL can reach Polaris, RustFS and the portal, nothing else and no internet.
     networks:
-      - catalog
+      - sql
     healthcheck:
       test: [CMD, /app/.venv/bin/python, -c, "import urllib.request; urllib.request.urlopen('http://localhost:3021/health')"]
       interval: 10s
@@ -93,3 +103,6 @@ networks:
   catalog:
     external: true
     name: iceberg-platform_default
+  sql:
+    external: true
+    name: iceberg-platform_sql

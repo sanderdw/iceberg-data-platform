@@ -17,6 +17,7 @@ from scripts.setup import (
     extension_client,
     extension_mcp_client,
     parse_pairs,
+    realm_sessions,
 )
 from server import extensions as registry
 from server.models import DatabaseInput, TeamInput, UserInput
@@ -111,9 +112,9 @@ def main():
                     # this bootstrap's included. The master realm is never routed out of the cluster.
                     master["sslRequired"] = "none"
                 kc.put("/admin/realms/master", json=master).raise_for_status()
-            # The realm is imported once, so its sign-in protection is kept in force here. Keycloak
+            # The realm is imported once, so its sign-in protection and session lifetimes are kept in force here. Keycloak
             # creates the realm's own admin-cli with password sign-in, which nothing on this platform uses.
-            kc.put(prefix, json=REALM_SECURITY).raise_for_status()
+            kc.put(prefix, json={**REALM_SECURITY, **realm_sessions(os.environ)}).raise_for_status()
             response = kc.get(prefix + "/clients", params={"clientId": "admin-cli"})
             response.raise_for_status()
             for client in response.json():

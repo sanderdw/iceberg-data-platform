@@ -165,6 +165,8 @@ helm upgrade iceberg oci://ghcr.io/sanderdw/charts/iceberg-data-platform --versi
 
 Tell the user before that the portals and Keycloak restart in place and are unavailable for a minute or two. Run step 7's verify afterwards.
 
+From a 0.x platform to 1.0.0 with notebooks: the namespace `<namespace>-notebooks` stays owned by the platform release, so `helm install` of `iceberg-notebooks` fails Helm's ownership check. Ask the user whether to delete that namespace (this deletes the 0.x notebook files) or hand it to the Notebooks release with `kubectl annotate namespace <namespace>-notebooks meta.helm.sh/release-name=notebooks meta.helm.sh/release-namespace=<namespace> --overwrite` and `kubectl label namespace <namespace>-notebooks app.kubernetes.io/managed-by=Helm --overwrite`; see [From 0.x to 1.0.0](https://sanderdw.github.io/iceberg-data-platform/install-kubernetes/#from-0x-to-100).
+
 ## 9. Remove
 
 Ask which of these the user means, and confirm the exact namespace names before deleting anything:

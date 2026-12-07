@@ -1,6 +1,6 @@
 # Keycloak identity and access
 
-Keycloak handles sign-in for both portals, notebook tokens for Polaris and MCP clients. Polaris handles teams and data permissions. Startup runs `keycloak-bootstrap` (on Kubernetes a post-install and post-upgrade hook Job), which provisions the `iceberg` realm, its clients and the `platform-admin` account. It creates no demo users, teams or databases. To manage accounts, see the [administration guide](../admin-guide.md#teams-databases-and-users).
+Keycloak handles sign-in for both portals, the extensions and MCP clients. Polaris handles teams and data permissions. Startup runs `keycloak-bootstrap` (on Kubernetes a post-install and post-upgrade hook Job), which provisions the `iceberg` realm, its clients and the `platform-admin` account. It creates no demo users, teams or databases. To manage accounts, see the [administration guide](../admin-guide.md#teams-databases-and-users).
 
 ## Configuration
 
@@ -20,7 +20,6 @@ sequenceDiagram
     participant P as Portal
     participant K as Keycloak
     participant C as Polaris
-    participant N as User notebook
     B->>P: Sign in
     P->>K: Authorization code with PKCE, state and nonce
     K->>B: Login or existing SSO session
@@ -29,18 +28,16 @@ sequenceDiagram
     P->>P: Verify signatures, issuer, audiences, nonce and subject
     P->>C: Check explicit user mapping and data token
     P->>B: Opaque HttpOnly session cookie
-    P->>N: Start runtime with user access token
-    N->>P: Request current token with runtime credential
     opt Access token close to expiry
         P->>K: Refresh token exchange (server side)
         P->>P: Revalidate identity and required roles
     end
-    P->>N: Current user access token only
-    N->>C: PyIceberg / DuckDB with user bearer token
-    C->>N: Authorized metadata and scoped storage credentials
+    P->>C: Catalog browsing and previews with the user's bearer token
+    C->>P: Authorized metadata and scoped storage credentials
 ```
 
 - **Portals** use confidential clients with the authorization code flow and PKCE. Tokens are verified against JWKS (RS256). The browser only receives an opaque session cookie. Refresh tokens stay in server memory and never reach browsers or notebooks.
+- **Extensions** sign in through their own confidential client `ext-<id>`, with the authorization code flow and PKCE, and ask for the `offline_access` scope. This follows Snowflake's OAuth refresh tokens: access tokens stay short and renew silently, and the refresh token lasts as long as Keycloak's offline session, not the browser's SSO session. The browser gets an opaque session cookie; the refresh token stays in the extension's memory. Keycloak refusing a refresh (`400` or `401`) ends the session; Keycloak being unreachable or answering `5xx` keeps it, and the extension answers `503` until Keycloak is back.
 - **Portal administration** requires the `iceberg-admin` client role `platform-admin`. A role with a similar name in another client doesn't count. An account without it whose linked user is Administrator of at least one team gets a read-only session instead: the portal reads the team roles from Polaris at sign-in and again at most a minute later.
 - **Polaris** runs in mixed mode. User tokens carry a `polaris.principal_name` claim naming the linked `portal-…` principal. Only realm administrators can edit that attribute. The gateway also checks the Keycloak issuer and subject stored on the principal. `PRINCIPAL_ROLE:ALL` activates only the roles Polaris already granted. Client-secret authentication remains for service identities and data shares.
 - **MCP clients** such as Codex, GitHub Copilot and Claude Code use one public client per MCP server, named after the server as agents register it: `iceberg-user-mcp`, `iceberg-admin-mcp` and `iceberg-<id>-mcp` for each extension. They use PKCE and no secret, so the extension ids `user` and `admin` are reserved. Their redirects are `http://localhost/*` and `http://127.0.0.1/*`. For an http loopback address, Keycloak ignores the port, so agents can use their own callback port and path (RFC 8252). The only remote hosts are the exact `https` callbacks in `MCP_REDIRECT_URIS`, for hosted clients such as claude.ai; `scripts.setup` refuses wildcards there, and the bootstrap sets the same list on every `iceberg-*-mcp` client. Each portal accepts on `/mcp` only tokens with its own client as `azp`, so browser tokens and tokens for the other portal's server are refused, and it authorizes every call. The admin endpoint also needs `platform-admin`, which comes from the client's `roles` default scope. The bootstrap disables `iceberg-*-mcp` and `ext-*` clients that belong to no portal or registered extension. Keep token exchange disabled.
@@ -49,9 +46,11 @@ sequenceDiagram
 ## Deployment boundaries
 
 - Access tokens last 15 minutes and renew automatically. Portal sessions last at most eight hours, or less if Keycloak refuses renewal.
-- Notebooks fetch their owner's current token from the gateway. PyIceberg picks it up automatically. A native DuckDB attachment reaches Polaris through a loopback proxy in the notebook kernel, which adds the current token to each request; DuckDB itself holds only a random per-process secret for that proxy.
-- Signing out ends that portal's session and its notebooks, then signs out of Keycloak. There is no back-channel logout. A session in the other portal, a copied token or vended S3 credentials stay valid until they expire. Disabling an account or removing its admin role doesn't invalidate tokens that were already issued.
-- MCP clients and `iceberg_connect.py` keep an offline refresh token on the user's machine. It is valid for 30 days of inactivity. Revoke it in Keycloak under the user's offline **Sessions**, or with `uv run iceberg_connect.py logout`.
+- Sign-ins with a refresh token (extension web pages, MCP clients and `iceberg_connect.py`) are Keycloak offline sessions. They end `OFFLINE_SESSION_DAYS` days after sign-in (1 to 90, default 90; chart value `keycloak.offlineSessionDays`), or sooner after 30 days without use. `keycloak-bootstrap` applies the setting to the realm on every start. Signing out, disabling the user or removing the session in Keycloak ends one at once.
+- An extension's browser session lasts as long as its offline session: at most 90 days, and it ends after 30 days without use. You sign in again only when Keycloak refuses the refresh token.
+- The Notebooks extension renews each running notebook's catalog token with its owner's credentials; see [Notebooks](../notebooks.md#how-sessions-work). A native DuckDB attachment reaches Polaris through a loopback proxy in the notebook kernel, which adds the current token to each request; DuckDB itself holds only a random per-process secret for that proxy.
+- Signing out of a portal ends that portal's session, then signs out of Keycloak. Signing out of an extension ends that extension's session, revokes its refresh token at Keycloak and signs out of Keycloak. Extension sign-ins are offline sessions, so signing out of the user portal or of one extension does not sign you out of the other extensions. There is no back-channel logout. A session in the other portal, a copied token or vended S3 credentials stay valid until they expire. Disabling an account or removing its admin role doesn't invalidate tokens that were already issued.
+- MCP clients and `iceberg_connect.py` keep their offline refresh token on the user's machine. Revoke it in Keycloak under the user's offline **Sessions**, or with `uv run iceberg_connect.py logout`.
 - Sessions are in memory, so each portal needs a single replica.
 - With Compose, Keycloak runs in `start-dev` mode with a local database. The Kubernetes chart runs `keycloak start` on Postgres behind HTTPS. Production still needs backups, MFA, key rotation and audit events.
 

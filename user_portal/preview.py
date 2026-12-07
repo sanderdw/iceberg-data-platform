@@ -36,9 +36,9 @@ def run_preview(request, module="user_portal.preview", what="Preview"):
                 },
             )
         except subprocess.TimeoutExpired:
-            raise ServiceError(504, f"{what} exceeded 30 seconds. Use marimo for larger reads.") from None
+            raise ServiceError(504, f"{what} exceeded 30 seconds. Use SQL for larger reads.") from None
     if completed.returncode or len(completed.stdout) > 4_000_000:
-        raise ServiceError(502, f"{what} unavailable. Check read permissions or use marimo for this table.")
+        raise ServiceError(502, f"{what} unavailable. Check read permissions or query this table with SQL.")
     try:
         return json.loads(completed.stdout)
     except ValueError:

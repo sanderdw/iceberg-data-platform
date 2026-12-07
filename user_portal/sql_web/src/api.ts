@@ -41,7 +41,7 @@ export async function api<T = unknown>(path: string, init: RequestInit = {}): Pr
 export type SqlLimits = {
   defaultRows: number;
   maxRows: number;
-  maxExportRows: number;
+  maxResultBytes: number;
   queryTimeout: number;
   maxQueryTimeout: number;
 };
@@ -55,7 +55,10 @@ export type CatalogNamespace = {
 
 export type CatalogDatabase = {
   id: string;
+  /** The name to use in SQL; unique within the team and environment. */
   name: string;
+  /** The database's own name, when a clash gave it a different SQL name. */
+  label: string;
   shared: boolean;
   namespaces: CatalogNamespace[];
 };

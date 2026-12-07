@@ -52,7 +52,7 @@ function valueDialog(column, value) {
   const close = element('button', 'Close', 'button ghost'); close.type = 'button'; close.addEventListener('click', () => dialog.close());
   const copy = action('Copy value', async () => { await navigator.clipboard.writeText(value); notice('Value copied.'); dialog.close(); }, 'button primary');
   dialog.append(title, element('p', column.type, 'column-type'), full);
-  if (value.length > 512 && value.endsWith('…')) dialog.append(element('p', 'The first 512 characters. Open the table in marimo for the whole value.', 'hint'));
+  if (value.length > 512 && value.endsWith('…')) dialog.append(element('p', 'The first 512 characters. Query the table with SQL for the whole value.', 'hint'));
   const actions = element('div', undefined, 'dialog-actions'); actions.append(close, copy); dialog.append(actions);
   dialog.addEventListener('close', () => dialog.remove());
   document.body.append(dialog); dialog.showModal();

@@ -44,7 +44,7 @@ The admin portal, the user portal and the Bridge write to Polaris independently,
 These matter most in classes.
 
 - One lock serialises admin-portal and user-portal mutating requests (such as bucket deletions). Notebook starts now run in the separate Notebooks extension.
-- Every request re-reads whole Polaris collections, notebooks fetch a scoped `user-token` from the Bridge on catalog requests, and the Bridge re-grants every database on every automation token request.
+- Every request re-reads whole Polaris collections, notebooks fetch a new scoped `user-token` from the Bridge about a minute before each one expires, and the Bridge re-grants every database on every automation token request.
 - The Notebooks extension proxy buffers whole responses in memory. The extension gateways read request bodies before checking the caller, without a size limit.
 - dbt's run queue is unbounded, so one member can hold the team's run slots.
 - Nothing limits disk use: notebook and run volumes, collected run artifacts and dlt staging can fill the host.

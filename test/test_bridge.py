@@ -32,26 +32,14 @@ class FakeVerifier:
 class TokenPolaris(MemoryPolaris):
     def __init__(self):
         super().__init__()
-        self.issued, self.resets, self.valid = [], 0, set()
+        self.issued = []
 
-    def reset_automation_secret(self, id):
-        self.resets += 1
-        secret = f"secret-{self.resets}"
-        self.valid = {secret}
-        return {"clientId": id, "clientSecret": secret}
-
-    def reset_user_secret(self, id):
-        principal = self.require_user(f"/principals/{id}")
-        p = principal["properties"]
-        if not p.get("portal.oidc-subject") or p.get("portal.identity-status", "linked") != "linked":
-            raise ServiceError(403, "Personal catalog tokens require a linked Keycloak identity.")
-        self.resets += 1
-        secret = f"secret-{self.resets}"
-        self.valid = {secret}
-        return {"clientId": id, "clientSecret": secret}
+    @property
+    def resets(self):
+        return sum(1 for path, method, _ in self.events if path.endswith("/reset") and method == "POST")
 
     def principal_token(self, client_id, secret, role):
-        if secret not in self.valid:
+        if self.principal_secrets.get(client_id) != secret:
             raise ServiceError(401, "refused")
         self.issued.append(role)
         if isinstance(role, str):
@@ -222,9 +210,14 @@ def test_scope_and_tokens_for_the_extension_only(bridge):
     assert write["accessToken"] == f"polaris-token-for-{id}" and write["expiresIn"] == 3600
     assert write["catalog"] == {"internalUri": "http://polaris-control-plane:8181/api/catalog"}
     assert write["automationPrincipal"] == id and scope["createdAt"].endswith("Z")
-    # The secret is reset once and kept in memory; a refused secret is reset once more.
+    # The secret is derived, so it is set once and every process or replica uses the same value; a secret
+    # changed elsewhere (a restore, a manual reset) is set again on the next token.
     assert bridge.provider.resets == 1
-    bridge.provider.valid = set()
+    assert bridge.provider.principal_secrets[id] == bridge.provider.principal_secret(id)
+    bridge.provider.principal_secrets[id] = "changed-elsewhere"
+    assert bridge.call("POST", f"/automation-principals/{id}/tokens", "service",
+                       json={"access": "read"}).status_code == 200
+    assert bridge.provider.resets == 2
     assert bridge.call("POST", f"/automation-principals/{id}/tokens", "service",
                        json={"access": "read"}).status_code == 200
     assert bridge.provider.resets == 2
@@ -296,7 +289,7 @@ def test_user_tokens_are_scoped_and_require_enabled_team_environment(bridge, cap
                        json={"environment": "development", "access": "read"}).json()["code"] == "not_a_member"
     # Team admin must enable the extension for that environment first.
     res = bridge.call("POST", path, "bob", json={"environment": "development", "access": "read"})
-    assert (res.status_code, res.json()["code"]) == (403, "extension_not_enabled")
+    assert (res.status_code, res.json()["code"]) == (409, "extension_not_enabled")
 
     # Enable for development, add a received share in development.
     ap = bridge.call("POST", f"/teams/{bridge.team}/automation-principals", "alice",
@@ -325,7 +318,7 @@ def test_user_tokens_are_scoped_and_require_enabled_team_environment(bridge, cap
 
     # Production is not enabled yet.
     prod = bridge.call("POST", path, "bob", json={"environment": "production", "access": "read"})
-    assert (prod.status_code, prod.json()["code"]) == (403, "extension_not_enabled")
+    assert (prod.status_code, prod.json()["code"]) == (409, "extension_not_enabled")
 
     # A reader can mint read tokens, never write tokens.
     bridge.provider.update_memberships(bridge.writer["id"], {bridge.team: "reader"})
@@ -340,17 +333,17 @@ def test_user_tokens_are_scoped_and_require_enabled_team_environment(bridge, cap
     assert ok_read.status_code == 200
     assert ok_read.json()["accessToken"] == f"polaris-token-for-{bridge.writer['id']}:{read_role}+{shares_role}"
 
-    # Stale cached secret retries once on 401.
+    # The user portal and the Bridge derive the same secret, so neither ends the other's tokens.
     resets_before = bridge.provider.resets
-    bridge.provider.valid.clear()
-    retried = bridge.call("POST", path, "bob", json={"environment": "development", "access": "read"})
-    assert retried.status_code == 200
-    assert bridge.provider.resets == resets_before + 1
+    for _ in range(3):
+        assert bridge.call("POST", path, "bob", json={"environment": "development", "access": "read"}).status_code == 200
+        bridge.provider.issue_user_token(bridge.writer["id"], bridge.team, "development", "reader", "read")
+    assert bridge.provider.resets == resets_before
 
     # Revoking the extension immediately blocks new personal tokens.
     assert bridge.call("DELETE", f"/automation-principals/{ap}", "alice").status_code == 200
     after_disable = bridge.call("POST", path, "bob", json={"environment": "development", "access": "read"})
-    assert (after_disable.status_code, after_disable.json()["code"]) == (403, "extension_not_enabled")
+    assert (after_disable.status_code, after_disable.json()["code"]) == (409, "extension_not_enabled")
 
 
 def test_user_scope_roles_are_revoked_on_team_removal_and_share_delete(bridge):
@@ -372,11 +365,32 @@ def test_user_scope_roles_are_revoked_on_team_removal_and_share_delete(bridge):
         expected = f"/principals/{bridge.writer['id']}/principal-roles/scope-{bridge.team}-development{suffix}"
         assert any(p == expected and m == "DELETE" for p, m, _ in bridge.provider.events)
 
-    # Non-OIDC users are refused by reset_user_secret.
+    # Users without a Keycloak identity get no personal tokens.
     local_user = bridge.provider.create_user(UserInput(name="localonly", memberships=members([bridge.team], "reader")))["user"]
     with pytest.raises(ServiceError) as exc:
-        bridge.provider.reset_user_secret(local_user["id"])
+        bridge.provider.issue_user_token(local_user["id"], bridge.team, "development", "reader", "read")
     assert exc.value.status == 403
+
+
+def test_user_token_undoes_a_binding_that_races_a_membership_removal(bridge):
+    bridge.call("POST", f"/teams/{bridge.team}/automation-principals", "alice", json={"environment": "development"})
+    provider, user = bridge.provider, bridge.writer["id"]
+    reconcile = provider.reconcile_user_scope
+
+    def removed_meanwhile(*args):
+        roles = reconcile(*args)
+        # An administrator removes the user while the scope roles are being bound.
+        path = f"/principals/{user}"
+        principal = provider.require(path)
+        provider.update_properties(path, provider.membership_properties(principal["properties"], {}))
+        return roles
+
+    provider.reconcile_user_scope = removed_meanwhile
+    response = bridge.call("POST", f"/teams/{bridge.team}/tokens", "bob", json={"environment": "development", "access": "read"})
+    assert response.status_code == 409
+    for suffix in ("-read", "-write", "-shares"):
+        expected = f"/principals/{user}/principal-roles/scope-{bridge.team}-development{suffix}"
+        assert any(p == expected and m == "DELETE" for p, m, _ in provider.events)
 
 
 ORDERS = {"kind": "table", "namespace": ["sales"], "name": "orders"}

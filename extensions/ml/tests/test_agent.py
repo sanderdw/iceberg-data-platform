@@ -31,7 +31,7 @@ def chat(tmp_path, monkeypatch):
 
 def signed_in(app, user="bob"):
     session_id = f"session-{user}"
-    app.state.login.sessions[session_id] = Session(user, "", time.monotonic() + 600, time.monotonic() + 600)
+    app.state.login.sessions[session_id] = Session(user, "", time.monotonic() + 600, time.monotonic())
     return app.state.tickets.issue(session_id, f"sub-{user}")
 
 
@@ -185,7 +185,7 @@ def test_only_the_runtime_with_a_valid_ticket_reaches_the_agent(chat):
 def test_the_gateway_proxies_only_the_chat_routes(chat):
     app, client, _ = chat
     session_id = "session-bob"
-    app.state.login.sessions[session_id] = Session("bob", "", time.monotonic() + 600, time.monotonic() + 600)
+    app.state.login.sessions[session_id] = Session("bob", "", time.monotonic() + 600, time.monotonic())
     client.cookies.set("iceberg_ml_session", session_id)
     headers = {"x-iceberg-ml": "1"}
     assert client.post("/api/copilotkit/agent/other/run", json={"threadId": "t-1"}, headers=headers).status_code == 404

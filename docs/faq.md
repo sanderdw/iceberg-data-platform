@@ -64,7 +64,7 @@ Teammates share the saved files, but it isn't a collaborative editor. Agree who 
 
 ### My DuckDB session stopped working.
 
-DuckDB keeps the token it started with. From your computer, that token lasts one hour: run the `iceberg_connect.py` command again. In a notebook, `connect_duckdb` renews the token and the storage credentials itself for as long as your portal session lasts. See [connect from your computer](connect.md) and [notebooks](notebooks.md).
+DuckDB keeps the token it started with. From your computer, that token lasts one hour: run the `iceberg_connect.py` command again. In a notebook, `connect_duckdb` renews the token and the storage credentials itself for as long as the notebook runs. See [connect from your computer](connect.md) and [notebooks](notebooks.md).
 
 ### `iceberg_connect.py` only works on the platform's machine.
 

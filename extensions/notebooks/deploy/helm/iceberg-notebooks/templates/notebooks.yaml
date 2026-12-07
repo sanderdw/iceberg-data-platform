@@ -56,6 +56,7 @@ spec:
             - name: LAUNCHER_TOKEN
               valueFrom: {secretKeyRef: {name: iceberg-notebooks, key: LAUNCHER_TOKEN}}
             - {name: MAX_NOTEBOOKS, value: {{ .Values.notebooks.maxConcurrent | quote }}}
+            - {name: NOTEBOOKS_MAX_PER_USER, value: {{ .Values.notebooks.maxPerUser | quote }}}
             - {name: NOTEBOOK_EXAMPLES, value: {{ .Values.notebooks.examples | quote }}}
             - {name: NOTEBOOK_START_SECONDS, value: {{ .Values.notebooks.startSeconds | quote }}}
             - {name: HOME, value: /tmp}

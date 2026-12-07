@@ -50,7 +50,8 @@ images:
 # A Secret with the platform credentials, for GitOps tools that cannot use Helm's lookup.
 # Keys: POSTGRES_PASSWORD, KEYCLOAK_DB_PASSWORD, POLARIS_CLIENT_SECRET, RUSTFS_SECRET_KEY,
 # KEYCLOAK_ADMIN_PASSWORD, OIDC_PORTAL_SECRET, OIDC_USERS_SECRET, OIDC_MANAGEMENT_SECRET,
-# PLATFORM_ADMIN_PASSWORD, PORTAL_PASSWORD. Empty: the chart generates and keeps them.
+# PLATFORM_ADMIN_PASSWORD, PORTAL_PASSWORD, SQL_WORKER_TOKEN (at least 32 characters). Empty: the chart
+# generates and keeps them.
 existingSecret: ""
 
 platformAdminUsername: platform-admin
@@ -86,6 +87,9 @@ keycloak:
   adminOrigin: http://localhost:8080
   # Keycloak trusts X-Forwarded-* only from these addresses (comma-separated CIDRs); empty trusts all.
   proxyTrustedAddresses: ""
+  # Days a sign-in with a refresh token keeps working without signing in again (1-90): extension web
+  # pages, MCP agents and tools on your computer. It also ends after 30 days without use.
+  offlineSessionDays: 90
   resources:
     requests: {cpu: 200m, memory: 768Mi}
     limits: {memory: 1536Mi}
@@ -134,10 +138,21 @@ users:
     slots: 2
     waitSeconds: 15
 
+# SQL workbench limits (docs/configuration.md). Keep maxConcurrent x duckdbMemoryMb well below the
+# sql-worker memory limit, and resultCacheMb + maxConcurrent x maxResultMb below the users limit.
+sql:
+  maxRows: 10000
+  maxResultMb: 8
+  maxQueryTimeout: 300
+  maxConcurrent: 4
+  maxPerUser: 2
+  duckdbMemoryMb: 512
+  resultCacheMb: 128
+
 sqlWorker:
   resources:
     requests: {cpu: 200m, memory: 512Mi}
-    limits: {memory: 2Gi}
+    limits: {memory: 3Gi}
 
 monitor:
   enabled: true

@@ -32,9 +32,6 @@ class Kube:
         self.http = httpx.Client(base_url=base_url, verify=verify, transport=transport, timeout=timeout,
                                  trust_env=False)
 
-    def namespace(self):
-        return (ACCOUNT / "namespace").read_text().strip()
-
     def request(self, method, path, *, json=None, params=None, content_type="application/json", missing_ok=False):
         headers = {"Authorization": f"Bearer {self.token_file.read_text().strip()}", "Accept": "application/json"}
         if json is not None:
@@ -70,14 +67,12 @@ class Kube:
     def patch(self, path, body):
         return self.request("PATCH", path, json=body, content_type="application/merge-patch+json")
 
-    def delete(self, path, grace_seconds=None, propagation=None):
-        params = {**({"gracePeriodSeconds": grace_seconds} if grace_seconds is not None else {}),
-                  **({"propagationPolicy": propagation} if propagation else {})}
-        return self.request("DELETE", path, params=params or None, missing_ok=True)
+    def delete(self, path, grace_seconds=None):
+        params = {"gracePeriodSeconds": grace_seconds} if grace_seconds is not None else None
+        return self.request("DELETE", path, params=params, missing_ok=True)
 
-    def delete_collection(self, path, selector, propagation=None):
-        params = {"labelSelector": selector, **({"propagationPolicy": propagation} if propagation else {})}
-        return self.request("DELETE", path, params=params)
+    def delete_collection(self, path, selector):
+        return self.request("DELETE", path, params={"labelSelector": selector})
 
     def close(self):
         self.http.close()

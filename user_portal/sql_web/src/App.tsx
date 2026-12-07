@@ -86,7 +86,7 @@ function loadSavedTabs(): WorksheetTab[] {
 const DEFAULT_LIMITS: SqlLimits = {
   defaultRows: 1000,
   maxRows: 10000,
-  maxExportRows: 100000,
+  maxResultBytes: 8388608,
   queryTimeout: 60,
   maxQueryTimeout: 300,
 };
@@ -259,6 +259,8 @@ export function App({
         }
         void refreshHistory();
       } catch (err) {
+        // A refused query must not leave the previous result on screen as if it were this query's.
+        setResultsByTab((prev) => ({ ...prev, [activeTab.id]: null }));
         setBannerError(err instanceof Error ? err.message : "Query execution failed.");
       } finally {
         setRunning(false);

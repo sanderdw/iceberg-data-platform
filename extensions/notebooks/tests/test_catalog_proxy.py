@@ -298,7 +298,7 @@ def test_duckdb_keeps_querying_after_the_notebook_token_rotates(monkeypatch, tmp
     catalog = IcebergCatalog(table)
     clock, issued = {"now": 1_000_000.0}, []
 
-    def access_token():  # The portal's session-token URL: a new 15-minute token each time.
+    def access_token(fresh=False):  # The gateway's token URL: a new 15-minute token each time.
         token = jwt(f"user-{len(issued)}", clock["now"] + 900)
         issued.append(token)
         catalog.valid.add(token)

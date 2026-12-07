@@ -430,12 +430,12 @@ class UserDirectory:
         mapping = claims.get("polaris", {})
         name = mapping.get("principal_name")
         if not isinstance(name, str) or not name.startswith("portal-"):
-            raise ServiceError(403, "Your identity is not linked to a platform user.")
+            raise ServiceError(403, "This account has no user in the platform yet. Ask a platform administrator to add it.")
         principal = self.metadata.require_user(f"/principals/{enc(name)}")
         # Polaris's management API does not expose numeric entity IDs. Zero
         # requests lookup by the immutable portal principal name, not username.
         if mapping.get("principal_id") != 0:
-            raise ServiceError(403, "Your identity mapping is invalid.")
+            raise ServiceError(403, "This account is linked to the platform incorrectly. Ask a platform administrator to link it again.")
         user = self.metadata.user(principal)
         until = time.monotonic() + lifetime
         session = UserSession(

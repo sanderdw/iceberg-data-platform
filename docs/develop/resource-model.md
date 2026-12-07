@@ -18,8 +18,8 @@ Managed records carry `portal.managed-by=iceberg-portal-v2`.
 | --- | --- |
 | Users, teams, shares, grants and catalogs | PostgreSQL `polaris` database |
 | Iceberg metadata and Parquet data | RustFS, one bucket per database |
-| Saved SQL queries | RustFS, per team and environment |
-| Saved notebooks (Notebooks extension) | A Docker volume per team and environment; on Kubernetes a PVC in `<namespace>-notebooks` |
+| Saved SQL queries | RustFS: one JSON object per team and environment, `saved-queries/<team>/<environment>.json` in the bucket `portal-sql-state`, deleted with the team |
+| Saved notebooks (Notebooks extension) | A Docker volume `iceberg-notebooks-work-*` per team and environment; on Kubernetes a PVC of that name in `<namespace>-notebooks` |
 | Sessions, SQL history and notebook state | Process and container memory |
 | Service configuration and bootstrap credentials | `.env`; on Kubernetes chart values and the Secret `iceberg-platform` |
 

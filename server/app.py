@@ -40,7 +40,7 @@ FILES = {"/": "index.html", "/app.js": "app.js", "/style.css": "style.css", "/fa
          "/infrastructure.js": "infrastructure.js", "/identity.js": "identity.js", "/guide.js": "guide.js",
          "/docs.js": "docs.js", "/design-system.css": "design-system.css",
          "/apps-menu.js": "apps-menu.js", "/apps-menu.css": "apps-menu.css",
-         "/account-menu.js": "account-menu.js", "/account-menu.css": "account-menu.css"}
+         "/account-menu.js": "account-menu.js", "/account-menu.css": "account-menu.css", "/sign-in.css": "sign-in.css"}
 FILES.update({f"/fonts/{name}.ttf": f"fonts/{name}.ttf" for name in ("doto", "space-grotesk", "space-mono")})
 
 
@@ -159,7 +159,7 @@ def create_app(provider=None, password=None, secure_cookie=None, *, oidc=None,
         async def accept_oidc(request, claims, token, lifetime, grant):
             level = await run_in_threadpool(access_level, claims)
             if level is None:
-                raise ServiceError(403, "Sign in with a platform administrator or team administrator account.")
+                raise ServiceError(403, "Administration is for platform administrators and team administrators.")
             sessions.pop(request.cookies.get(session_cookie), None)
             session_id = secrets.token_urlsafe(32)
             sessions[session_id] = grant
@@ -169,7 +169,7 @@ def create_app(provider=None, password=None, secure_cookie=None, *, oidc=None,
                                 samesite="strict", secure=secure_cookie)
             return response
 
-        oidc.install(app, accept_oidc)
+        oidc.install(app, accept_oidc, "Administration")
 
     @app.exception_handler(ServiceError)
     async def service_error(request, exc):
@@ -308,9 +308,10 @@ def create_app(provider=None, password=None, secure_cookie=None, *, oidc=None,
 
     @app.delete("/api/session")
     async def logout(request: Request):
-        sessions.pop(request.cookies.get(session_cookie), None)
+        grant = sessions.pop(request.cookies.get(session_cookie), None)
         access.pop(request.cookies.get(session_cookie), None)
-        response = JSONResponse({"authenticated": False, **({"logoutUrl": oidc.logout_url} if oidc else {})})
+        logout_url = oidc.logout_url(getattr(grant, "id_token", "")) if oidc else None
+        response = JSONResponse({"authenticated": False, **({"logoutUrl": logout_url} if oidc else {})})
         response.delete_cookie(session_cookie, httponly=True, samesite="strict", secure=secure_cookie)
         return response
 

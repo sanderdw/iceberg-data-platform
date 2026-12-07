@@ -6,7 +6,7 @@ import re
 import secrets
 from contextlib import AsyncExitStack, asynccontextmanager, suppress
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 
 import httpx
 from fastapi import FastAPI, Request, Response, WebSocket, WebSocketDisconnect
@@ -17,7 +17,17 @@ from websockets.asyncio.client import connect
 from websockets.exceptions import ConnectionClosed, InvalidHandshake
 
 from . import api
-from .auth import COOKIE, LOGIN_COOKIE, LOGIN_SECONDS, SILENT_COOKIE, SILENT_SECONDS, BrowserLogin, TokenVerifier
+from .auth import (
+    COOKIE,
+    LOGIN_COOKIE,
+    LOGIN_SECONDS,
+    SESSION_SECONDS,
+    SILENT_COOKIE,
+    SILENT_SECONDS,
+    BrowserLogin,
+    Credentials,
+    TokenVerifier,
+)
 from .bridge_client import BridgeClient
 from .config import VERSION, Settings
 from .errors import CODES, NotebooksError
@@ -32,6 +42,10 @@ CSP = (
     "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; "
     "connect-src 'self'; frame-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
 )
+# marimo's pages under /workspaces/ keep their own policy; only the extension's page may frame them.
+WORKSPACE_CSP = "frame-ancestors 'self'"
+# Characters a proxied path keeps as they are; everything else is percent-encoded.
+PATH_SAFE = "/!$&'()*+,;=:@-._~"
 
 
 def validation_text(errors):
@@ -40,11 +54,30 @@ def validation_text(errors):
     return f"Check {field}: {first.get('msg', 'invalid input')}."
 
 
-def same_origin(origin: str | None, url) -> bool:
+def same_origin(origin: str | None, expected: str) -> bool:
+    """Compare a browser Origin with the public origin; a WebSocket URL is ws(s), so it never matches."""
     if not origin:
         return False
-    parsed = urlsplit(origin)
-    return (parsed.scheme, parsed.netloc) == (url.scheme, url.netloc)
+    got, want = urlsplit(origin), urlsplit(expected)
+    return (got.scheme.lower(), got.netloc.lower()) == (want.scheme.lower(), want.netloc.lower())
+
+
+def upstream_path(notebook: str, path: str) -> str:
+    """marimo's path for a proxied request, built from the route's decoded path, never the raw request target.
+
+    `@` stays allowed inside the path: marimo serves virtual files under `/@file/`, and the path always
+    follows `/workspaces/<id>/`, so it can never become part of the authority.
+    """
+    segments = path.split("/")
+    if (
+        "//" in "/" + path
+        or "\\" in path
+        or "." in segments
+        or ".." in segments
+        or any(ord(c) < 32 or ord(c) == 127 for c in path)
+    ):
+        raise NotebooksError(404, "Not found.", "not_found")
+    return f"/workspaces/{notebook}/" + quote(path, safe=PATH_SAFE)
 
 
 def proxy_headers(headers, workspace) -> dict[str, str]:
@@ -70,7 +103,9 @@ def proxy_headers(headers, workspace) -> dict[str, str]:
     return result
 
 
-def create_app(settings=None, *, bridge=None, verifier=None, launcher=None, files=None, login=None):
+def create_app(
+    settings=None, *, bridge=None, verifier=None, launcher=None, files=None, login=None, proxy_transport=None
+):
     settings = settings or Settings.from_env()
     bridge = bridge or BridgeClient(settings)
     verifier = verifier or TokenVerifier(settings)
@@ -78,7 +113,8 @@ def create_app(settings=None, *, bridge=None, verifier=None, launcher=None, file
     files = files or NotebookFiles(settings.examples_enabled)
     services = Services(settings, bridge, launcher, files)
     login = login or BrowserLogin(settings, verifier)
-    mcp = create_mcp(settings, services, verifier)
+    credentials = Credentials(login)
+    mcp = create_mcp(settings, services, verifier, credentials)
     state = {"bridge": "unknown"}
 
     async def check_bridge():
@@ -94,17 +130,32 @@ def create_app(settings=None, *, bridge=None, verifier=None, launcher=None, file
                     return
             await asyncio.sleep(min(30, 2 + attempt))
 
-    async def sweep_sessions():
+    async def reap():
+        """Stop the notebooks of owners with no credential left, then reconcile with the launcher."""
+        owners = {w.owner_subject for w in launcher.workspaces.values()}
+        await login.sweep(owners)
+        credentials.prune()
+        for subject in owners:
+            if not credentials.available(subject):
+                LOG.info("Stopping the notebooks of an owner who is no longer signed in")
+                await launcher.stop_owner(subject)
+        await launcher.reconcile()
+
+    async def sweep():
         while True:
             await asyncio.sleep(60)
-            for sid in login.expired_sessions():
-                await launcher.stop_session(sid)
+            try:
+                await reap()
+            except Exception:  # One failed sweep must not end the loop.
+                LOG.exception("Session sweep failed")
 
     @asynccontextmanager
     async def lifespan(app):
         await launcher.recover()
-        app.state.proxy_client = httpx.AsyncClient(timeout=120, trust_env=False, follow_redirects=False)
-        tasks = [asyncio.create_task(check_bridge()), asyncio.create_task(sweep_sessions())]
+        app.state.proxy_client = httpx.AsyncClient(
+            timeout=120, trust_env=False, follow_redirects=False, transport=proxy_transport
+        )
+        tasks = [asyncio.create_task(check_bridge()), asyncio.create_task(sweep())]
         async with AsyncExitStack() as stack:
             await stack.enter_async_context(mcp_running())
             try:
@@ -135,6 +186,8 @@ def create_app(settings=None, *, bridge=None, verifier=None, launcher=None, file
     app.state.services = services
     app.state.launcher = launcher
     app.state.login = login
+    app.state.credentials = credentials
+    app.state.reap = reap
     mcp_running = mount(app, mcp, settings)
 
     @app.exception_handler(NotebooksError)
@@ -163,6 +216,7 @@ def create_app(settings=None, *, bridge=None, verifier=None, launcher=None, file
             response = JSONResponse({"error": "Something went wrong.", "code": "internal_error"}, status_code=500)
         # Marimo's own pages under /workspaces/ need their own inline scripts/styles; frame-ancestors stays 'self'.
         if request.url.path.startswith("/workspaces/"):
+            response.headers.append("Content-Security-Policy", WORKSPACE_CSP)
             response.headers["X-Content-Type-Options"] = "nosniff"
             response.headers["Referrer-Policy"] = "no-referrer"
             response.headers["Cache-Control"] = "no-store"
@@ -179,7 +233,9 @@ def create_app(settings=None, *, bridge=None, verifier=None, launcher=None, file
     async def caller(request: Request):
         header = request.headers.get("authorization", "")
         if header[:7].lower() == "bearer ":
-            return await verifier.verify(header[7:].strip())
+            found = await verifier.verify(header[7:].strip())
+            credentials.seen(found)
+            return found
         api.require_json_write(request)
         return await login.caller(request.cookies.get(COOKIE))
 
@@ -253,24 +309,26 @@ def create_app(settings=None, *, bridge=None, verifier=None, launcher=None, file
         response.delete_cookie(
             LOGIN_COOKIE, path="/auth/callback", httponly=True, secure=settings.secure, samesite="lax"
         )
-        response.set_cookie(COOKIE, session_id, max_age=28800, httponly=True, secure=settings.secure, samesite="lax")
+        response.set_cookie(
+            COOKIE, session_id, max_age=SESSION_SECONDS, httponly=True, secure=settings.secure, samesite="lax"
+        )
         return response
 
     @app.post("/auth/logout", include_in_schema=False)
     async def auth_logout(request: Request):
         api.require_json_write(request)
-        sid = request.cookies.get(COOKIE)
-        if sid:
-            await launcher.stop_session(sid)
-        target = login.logout(sid)
-        response = JSONResponse({"logoutUrl": target})
+        session = await login.logout(request.cookies.get(COOKIE))
+        if session and not credentials.available(session.subject):
+            await launcher.stop_owner(session.subject)
+        response = JSONResponse({"logoutUrl": login.logout_url(session.id_token if session else "")})
         response.delete_cookie(COOKIE, httponly=True, secure=settings.secure, samesite="lax")
         return response
 
-    @app.get("/internal/notebooks/{id}/token", include_in_schema=False)
-    async def notebook_token(id: str, request: Request):
-        """Renew the notebook's scoped personal catalog token, only from that container's direct IP."""
-        workspace = launcher.workspaces.get(id)
+    @app.get("/internal/notebooks/{notebook}/token", include_in_schema=False)
+    async def notebook_token(notebook: str, request: Request):
+        """Renew the notebook's scoped personal catalog token, only from that container's direct IP, with the
+        credentials of its owner: a browser session, else the newest bearer token they used here."""
+        workspace = launcher.workspaces.get(notebook)
         supplied = request.headers.get("authorization", "")
         forwarded = "x-forwarded-for" in request.headers or "forwarded" in request.headers
         if (
@@ -281,28 +339,27 @@ def create_app(settings=None, *, bridge=None, verifier=None, launcher=None, file
             or request.client.host != urlsplit(workspace.upstream).hostname
         ):
             raise NotebooksError(401, "Notebook authorization required.", "unauthorized")
-        if workspace.session_id:
-            owner_caller = await login.caller(workspace.session_id)
-        elif workspace.bearer_token:
-            owner_caller = await verifier.verify(workspace.bearer_token)
-        else:
-            raise NotebooksError(401, "Notebook session expired.", "unauthorized")
-        return await services.renew_token(workspace, owner_caller)
+        return await services.renew_token(workspace, await credentials.caller(workspace.owner_subject))
 
     @app.api_route(
-        "/workspaces/{id}/{path:path}",
+        "/workspaces/{notebook}/{path:path}",
         methods=["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"],
         include_in_schema=False,
     )
-    async def notebook_proxy(id: str, path: str, request: Request):
+    async def notebook_proxy(notebook: str, path: str, request: Request):
+        if request.method not in ("GET", "HEAD"):
+            origin = request.headers.get("origin")
+            if origin is not None and not same_origin(origin, settings.origin):
+                raise NotebooksError(403, "Invalid request origin.", "forbidden")
+        target = upstream_path(notebook, path)
         owner = await login.caller(request.cookies.get(COOKIE))
-        workspace = await services.authorize_workspace(owner, id)
+        workspace = await services.authorize_workspace(owner, notebook)
         body = bytearray()
         async for chunk in request.stream():
             body.extend(chunk)
             if len(body) > 32 * 1024 * 1024:
                 raise NotebooksError(413, "File is too large (maximum 32 MB).", "too_large")
-        url = workspace.upstream + request.scope["raw_path"].decode("ascii")
+        url = workspace.upstream + target
         if request.url.query:
             url += "?" + request.url.query
         try:
@@ -328,14 +385,15 @@ def create_app(settings=None, *, bridge=None, verifier=None, launcher=None, file
         }
         return Response(result.content, status_code=result.status_code, headers=out_headers)
 
-    @app.websocket("/workspaces/{id}/{path:path}")
-    async def notebook_socket(websocket: WebSocket, id: str, path: str):
+    @app.websocket("/workspaces/{notebook}/{path:path}")
+    async def notebook_socket(websocket: WebSocket, notebook: str, path: str):
         try:
-            if not same_origin(websocket.headers.get("origin"), websocket.url):
+            if not same_origin(websocket.headers.get("origin"), settings.origin):
                 raise NotebooksError(403, "Invalid request origin.", "forbidden")
+            target = upstream_path(notebook, path)
             owner = await login.caller(websocket.cookies.get(COOKIE))
-            workspace = await services.authorize_workspace(owner, id)
-            url = workspace.upstream.replace("http://", "ws://", 1) + websocket.scope["raw_path"].decode("ascii")
+            workspace = await services.authorize_workspace(owner, notebook)
+            url = workspace.upstream.replace("http://", "ws://", 1) + target
             if websocket.url.query:
                 url += "?" + websocket.url.query
             protocols = websocket.scope.get("subprotocols") or None

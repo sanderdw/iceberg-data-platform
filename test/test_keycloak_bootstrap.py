@@ -267,7 +267,9 @@ def test_the_provisioner_can_use_the_admin_api_and_manage_users(keycloak, run):
     for name in ("iceberg-admin", "iceberg-users", "iceberg-user-mcp", "iceberg-admin-mcp", "iceberg-cli", "ext-dbt",
                  "iceberg-dbt-mcp"):
         assert "basic" in keycloak.by_client_id(name)["default"], name
-    assert keycloak.realm == bootstrap.REALM_SECURITY
+    assert keycloak.realm == {**bootstrap.REALM_SECURITY, "offlineSessionIdleTimeout": 30 * 86400,
+                              "offlineSessionMaxLifespanEnabled": True, "offlineSessionMaxLifespan": 90 * 86400}
+    assert "offline_access" in keycloak.by_client_id("ext-dbt")["optional"]
     binding = {a["name"]: a for a in keycloak.profile["attributes"]}
     for name in ("polaris_id", "polaris_name", "iceberg_provisioning_id"):
         assert binding[name]["permissions"] == {"view": ["admin"], "edit": ["admin"]}

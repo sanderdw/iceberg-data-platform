@@ -42,7 +42,7 @@ from .sql.store import SqlStore
 PUBLIC = Path(__file__).parent / "public"
 # Served from the administration portal's public/ (the design system and the menus are copies of contracts/ there).
 SHARED = ("favicon.svg", "docs.js", "design-system.css", "apps-menu.js", "apps-menu.css", "account-menu.js",
-          "account-menu.css")
+          "account-menu.css", "sign-in.css")
 CONNECT_SCRIPT = Path(__file__).parent / "client" / "iceberg_connect.py"
 COOKIE = "iceberg_user_session"
 SWEEP_SECONDS = 30
@@ -296,7 +296,7 @@ def create_app(
                                     secure=secure, samesite="strict")
                 return response
 
-        oidc.install(app, accept_oidc)
+        oidc.install(app, accept_oidc, "Workspaces")
 
     @app.exception_handler(ServiceError)
     async def service_error(request, exc):
@@ -419,8 +419,10 @@ def create_app(
 
     @app.delete("/api/session")
     def logout(request: Request):
-        sessions.pop(request.cookies.get(session_cookie), None)
-        response = JSONResponse({"authenticated": False, **({"logoutUrl": oidc.logout_url} if oidc else {})})
+        session = sessions.pop(request.cookies.get(session_cookie), None)
+        grant = getattr(session, "oidc_session", None)
+        logout_url = oidc.logout_url(getattr(grant, "id_token", "")) if oidc else None
+        response = JSONResponse({"authenticated": False, **({"logoutUrl": logout_url} if oidc else {})})
         response.delete_cookie(session_cookie, httponly=True, secure=secure, samesite="strict")
         return response
 
@@ -686,6 +688,7 @@ def create_app(
         "apps-menu.css": "apps-menu.css",
         "account-menu.js": "account-menu.js",
         "account-menu.css": "account-menu.css",
+        "sign-in.css": "sign-in.css",
     }
     files.update(
         {f"fonts/{font}.ttf": f"fonts/{font}.ttf" for font in ("doto", "space-grotesk", "space-mono")}

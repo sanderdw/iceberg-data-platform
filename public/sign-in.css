@@ -1,0 +1,7 @@
+/* The portals' sign-in result (server/oidc.py): one card in the middle of the page, design-system tokens only. */
+.sign-in-status { display: grid; place-items: center; min-height: 100vh; padding: 48px 16px; box-sizing: border-box; }
+.sign-in-status .card { display: grid; gap: 16px; width: min(100%, 560px); padding: 32px; box-sizing: border-box; }
+.sign-in-status .lead strong { color: var(--text-display); font-weight: 500; }
+.sign-in-actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 8px; }
+.sign-in-note { color: var(--text-secondary); font-size: var(--small); line-height: 1.5; }
+@media (max-width: 480px) { .sign-in-status .card { padding: 24px; } .sign-in-actions .button { flex: 1 1 100%; } }

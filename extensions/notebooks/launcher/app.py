@@ -12,6 +12,7 @@ import logging
 import os
 import secrets
 import threading
+import time
 from contextlib import asynccontextmanager
 from typing import Any
 
@@ -32,6 +33,8 @@ NOTEBOOK_ID = r"^[a-f0-9]{32}$"
 FILESPACE_ID = r"^[a-f0-9]{32}$"
 LOG = logging.getLogger(__name__)
 PLATFORM_ALIASES = {"catalog": "polaris", "storage": "rustfs"}
+# A session the gateway does not track is stopped only once it is this old, so a start in flight is never reaped.
+RECONCILE_GRACE_SECONDS = 600
 
 
 class StartNotebookInput(BaseModel):
@@ -45,11 +48,16 @@ class StartNotebookInput(BaseModel):
     namespace: list[str] = Field(default_factory=list, max_length=16)
     table: str = Field(default="", max_length=256)
     sharedObjects: list[dict[str, Any]] | None = None
-    accessToken: str = Field(min_length=1, max_length=16384, repr=False)
+
+
+class ReconcileInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    keep: list[str] = Field(default_factory=list, max_length=1024)
 
 
 def notebook_environment(data: StartNotebookInput, gateway_port: int = 3016) -> dict[str, str]:
-    """The notebook container's environment: scoped personal catalog token and in-network addresses."""
+    """The notebook container's environment: in-network addresses and the gateway's token endpoint, no credential
+    but the gateway token, which start.py moves to a private file before marimo starts."""
     return {
         "HOME": "/tmp/home",
         "PYTHONDONTWRITEBYTECODE": "1",
@@ -64,10 +72,8 @@ def notebook_environment(data: StartNotebookInput, gateway_port: int = 3016) -> 
         "ICEBERG_NAMESPACE": json.dumps(data.namespace),
         "ICEBERG_TABLE": data.table or "",
         **({"ICEBERG_SHARED_OBJECTS": json.dumps(data.sharedObjects)} if data.sharedObjects is not None else {}),
-        "ICEBERG_ACCESS_TOKEN": data.accessToken,
         "ICEBERG_SESSION_TOKEN_URL": f"http://workspace-gateway:{gateway_port}/internal/notebooks/{data.id}/token",
         "ICEBERG_CATALOG_URI": "http://polaris:8181/api/catalog",
-        "ICEBERG_TOKEN_URI": "http://polaris:8181/api/catalog/v1/oauth/tokens",
         "ICEBERG_S3_ENDPOINT": "http://rustfs:9000",
     }
 
@@ -138,7 +144,7 @@ class DockerLauncher:
                 raise LauncherError(409, "This notebook session already exists.")
             if len(self.sessions) >= self.limit:
                 raise LauncherError(409, "All notebook slots are in use. Close a notebook first.")
-            self.sessions[data.id] = {"state": "starting"}
+            self.sessions[data.id] = {"state": "starting", "started": time.monotonic()}
         labels = {RUNTIME_LABEL: self.scope, EXTENSION_LABEL: self.extension, SESSION_LABEL: data.id}
         volume_name = f"{self.scope}-work-{data.filespace}"
         network = None
@@ -187,12 +193,11 @@ class DockerLauncher:
                 raise LauncherError(503, "Notebook container did not receive an address.")
             upstream = f"http://{ip}:2718"
             with self.lock:
-                self.sessions[data.id] = {
-                    "state": "running",
-                    "container": container,
-                    "network": network,
-                    "upstream": upstream,
-                }
+                if data.id not in self.sessions:
+                    raise LauncherError(409, "This notebook session was stopped while it started.")
+                self.sessions[data.id].update(
+                    {"state": "running", "container": container, "network": network, "upstream": upstream}
+                )
             return {"id": data.id, "upstream": upstream}
         except Exception:
             if container is not None:
@@ -233,6 +238,37 @@ class DockerLauncher:
             except NotFound:
                 pass
         return True
+
+    def reconcile(self, keep: set[str]) -> list[str]:
+        """Stop running sessions that are dead or not in `keep` (after a grace), remove labelled containers this
+        launcher does not know; returns the ids in `keep` that are alive."""
+        now = time.monotonic()
+        with self.lock:
+            entries = dict(self.sessions)
+        for id, entry in entries.items():
+            if entry["state"] != "running":
+                continue
+            if (id in keep and not self.alive(id)) or (
+                id not in keep and entry["started"] <= now - RECONCILE_GRACE_SECONDS
+            ):
+                LOG.info("Stopping notebook %s: %s", id[:8], "gone" if id in keep else "not tracked")
+                self.stop(id)
+        filters = {"label": f"{RUNTIME_LABEL}={self.scope}"}
+        for container in self.docker.containers.list(all=True, filters=filters):
+            if not self.known(container.labels.get(SESSION_LABEL)):
+                LOG.info("Removing untracked notebook container %s", container.name)
+                try:
+                    container.remove(force=True)
+                except NotFound:
+                    pass
+        for network in self.docker.networks.list(filters=filters):
+            if not self.known((network.attrs.get("Labels") or {}).get(SESSION_LABEL)):
+                self.cleanup_network(network)
+        return [id for id in keep if self.alive(id)]
+
+    def known(self, id: str | None) -> bool:
+        with self.lock:
+            return id in self.sessions
 
     def close(self):
         for id in list(self.sessions):
@@ -293,6 +329,16 @@ def create_app(launcher=None, env=None):
                 {"error": "Marimo could not start. Check the notebook runner image and try again."},
                 status_code=503,
             )
+
+    @app.post("/reconcile")
+    def reconcile(data: ReconcileInput):
+        try:
+            return {"alive": launcher.reconcile(set(data.keep))}
+        except LauncherError as exc:
+            return JSONResponse({"error": str(exc)}, status_code=exc.status)
+        except DockerException as exc:
+            LOG.error("Reconciliation failed: %s", exc)
+            return JSONResponse({"error": "The notebook runtimes could not be listed."}, status_code=502)
 
     @app.get("/notebooks/{id}")
     def status(id: str):

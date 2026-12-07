@@ -26,7 +26,7 @@ OPERATIONS = {
 
 EnvironmentName = Literal["development", "acceptance", "production"]
 TeamId = Annotated[str, PathParam(pattern=r"^team-[a-f0-9]{32}$")]
-NotebookId = Annotated[str, PathParam(pattern=r"^[a-f0-9]{32}$")]
+NotebookId = Annotated[str, PathParam(pattern=r"^[a-f0-9]{32}$", description="Notebook id from listNotebooks.")]
 ExampleId = Annotated[str, PathParam(pattern=r"^[a-z0-9][a-z0-9_.-]{0,80}\.py$")]
 
 
@@ -78,15 +78,14 @@ class SharedObject(BaseModel):
 
 
 class SharedDatabase(Database):
-    sharedWithTeam: str | None = None
-    ownerTeamName: str | None = None
-    recipientTeams: list[str] = Field(default_factory=list)
-    sharedObjects: list[SharedObject] = Field(default_factory=list)
+    ownerTeamName: str | None
+    recipientTeams: list[str]
+    sharedObjects: list[SharedObject]
 
 
 class EnabledEnvironments(BaseModel):
     team: str
-    environments: list[str]
+    environments: list[EnvironmentName]
 
 
 class ExampleItem(BaseModel):
@@ -94,60 +93,53 @@ class ExampleItem(BaseModel):
     title: str
 
 
-class ExtensionInfo(BaseModel):
-    id: str
-    version: str
-    bridgeContract: str
-
-
-class PortalPage(BaseModel):
+class WorkspacePage(BaseModel):
     id: str
     title: str
     url: str
 
 
-class PlatformExtension(BaseModel):
+class ExtensionLink(BaseModel):
     id: str
-    origin: str
     title: str
-    purpose: str | None = None
+    purpose: str
+    origin: str
 
 
-class PlatformInfo(BaseModel):
-    userPortalUrl: str
-    userPortalPages: list[PortalPage]
-    extensions: list[PlatformExtension]
+class Apps(BaseModel):
+    workspace: list[WorkspacePage]
+    extensions: list[ExtensionLink]
 
 
-class WhoamiResponse(BaseModel):
+class Me(BaseModel):
     user: User
     memberships: list[Membership]
     databases: list[Database]
-    sharedDatabases: list[SharedDatabase]
+    extension: str
+    origin: str
+    environments: list[EnvironmentName]
     enabledEnvironments: list[EnabledEnvironments]
+    userPortalUrl: str
+    apps: Apps
+    sharedDatabases: list[SharedDatabase]
     examples: list[ExampleItem]
-    extension: ExtensionInfo
-    platform: PlatformInfo
 
 
-class EnvironmentDatabase(BaseModel):
+class DatabaseName(BaseModel):
     id: str
     name: str
-    status: str
 
 
-class EnvironmentEntry(BaseModel):
+class Environment(BaseModel):
+    team: str
     environment: EnvironmentName
     enabled: bool
-    enabledAt: str | None = None
-    enabledBy: str | None = None
-    databases: list[EnvironmentDatabase]
+    enabledBy: str | None = Field(description="Who enabled it; null when it is not enabled.")
+    databases: list[DatabaseName]
 
 
 class EnvironmentList(BaseModel):
-    team: str
-    teamName: str
-    environments: list[EnvironmentEntry]
+    environments: list[Environment]
 
 
 class ExampleList(BaseModel):
@@ -173,8 +165,8 @@ class NotebookList(BaseModel):
 
 
 class StoppedNotebook(BaseModel):
-    stopped: bool
-    id: str
+    deleted: bool
+    notebook: str
 
 
 class NotebookFile(BaseModel):
@@ -195,11 +187,18 @@ class CreatedNotebookFile(BaseModel):
 
 
 ERRORS = {
-    401: {"model": Error},
-    403: {"model": Error},
-    404: {"model": Error},
-    409: {"model": Error},
-    422: {"model": Error},
+    status: {"model": Error, "description": description}
+    for status, description in {
+        401: "No, invalid or expired sign-in",
+        403: "Not allowed",
+        404: "No such resource in your teams",
+        409: "Not possible in the current state",
+        422: "The request is not valid",
+        429: "Too many notebooks are running",
+        500: "Unexpected error",
+        502: "The platform refused or failed",
+        503: "Temporarily unavailable",
+    }.items()
 }
 
 
@@ -211,14 +210,14 @@ def require_json_write(request: Request):
         return
     ctype = (request.headers.get("content-type") or "").split(";", 1)[0].strip().lower()
     if ctype != "application/json":
-        raise NotebooksError(415, "Write requests must send application/json.", "invalid_request")
+        raise NotebooksError(415, "Write requests must send application/json.", "unsupported_media_type")
 
 
 def router(services, caller_dep):
     r = APIRouter(prefix="/api/v1", responses=ERRORS)
     Caller = Annotated[Any, Depends(caller_dep)]
 
-    @r.get("/whoami", operation_id="whoami", response_model=WhoamiResponse)
+    @r.get("/me", operation_id="whoami", response_model=Me)
     async def whoami(caller: Caller):
         return await services.whoami(caller)
 
@@ -229,7 +228,7 @@ def router(services, caller_dep):
     @r.post(
         "/teams/{team}/environments/{environment}",
         operation_id="enableEnvironment",
-        response_model=EnvironmentEntry,
+        response_model=Environment,
     )
     async def enable_environment(team: TeamId, environment: EnvironmentName, caller: Caller):
         return await services.enable_environment(caller, team, environment)
@@ -237,7 +236,7 @@ def router(services, caller_dep):
     @r.delete(
         "/teams/{team}/environments/{environment}",
         operation_id="disableEnvironment",
-        response_model=EnvironmentEntry,
+        response_model=Environment,
     )
     async def disable_environment(team: TeamId, environment: EnvironmentName, caller: Caller):
         return await services.disable_environment(caller, team, environment)
@@ -265,29 +264,29 @@ def router(services, caller_dep):
             table=data.table,
         )
 
-    @r.delete("/notebooks/{id}", operation_id="stopNotebook", response_model=StoppedNotebook)
-    async def stop_notebook(id: NotebookId, caller: Caller):
-        return await services.stop_notebook(caller, id)
+    @r.delete("/notebooks/{notebook}", operation_id="stopNotebook", response_model=StoppedNotebook)
+    async def stop_notebook(notebook: NotebookId, caller: Caller):
+        return await services.stop_notebook(caller, notebook)
 
-    @r.get("/notebooks/{id}/files", operation_id="listNotebookFiles", response_model=NotebookFileList)
-    async def list_notebook_files(id: NotebookId, caller: Caller):
-        return await services.list_files(caller, id)
+    @r.get("/notebooks/{notebook}/files", operation_id="listNotebookFiles", response_model=NotebookFileList)
+    async def list_notebook_files(notebook: NotebookId, caller: Caller):
+        return await services.list_files(caller, notebook)
 
     @r.post(
-        "/notebooks/{id}/files",
+        "/notebooks/{notebook}/files",
         operation_id="createNotebookFile",
         status_code=201,
         response_model=CreatedNotebookFile,
     )
-    async def create_notebook_file(id: NotebookId, data: CreateFileInput, caller: Caller):
-        return await services.create_file(caller, id, data.name)
+    async def create_notebook_file(notebook: NotebookId, data: CreateFileInput, caller: Caller):
+        return await services.create_file(caller, notebook, data.name)
 
     @r.post(
-        "/notebooks/{id}/examples/{example}",
+        "/notebooks/{notebook}/examples/{example}",
         operation_id="copyExampleNotebook",
         response_model=CreatedNotebookFile,
     )
-    async def copy_example_notebook(id: NotebookId, example: ExampleId, caller: Caller):
-        return await services.copy_example(caller, id, example)
+    async def copy_example_notebook(notebook: NotebookId, example: ExampleId, caller: Caller):
+        return await services.copy_example(caller, notebook, example)
 
     return r

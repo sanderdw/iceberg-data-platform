@@ -33,6 +33,23 @@ REALM_SECURITY = {
 }
 
 
+def realm_sessions(env):
+    """How long a sign-in with a refresh token keeps working: extensions, MCP agents and tools on your computer.
+
+    Like Snowflake's OAUTH_REFRESH_TOKEN_VALIDITY: access tokens stay short (15 minutes) and the refresh
+    token ends a fixed number of days after sign-in (OFFLINE_SESSION_DAYS, 1-90, default 90), or after
+    30 days without use. Signing out, disabling the user or removing the link in Keycloak ends it at once.
+    """
+    days = int(env.get("OFFLINE_SESSION_DAYS") or 90)
+    if not 1 <= days <= 90:
+        raise ValueError("OFFLINE_SESSION_DAYS must be between 1 and 90")
+    return {
+        "offlineSessionIdleTimeout": min(days, 30) * 86400,
+        "offlineSessionMaxLifespanEnabled": True,
+        "offlineSessionMaxLifespan": days * 86400,
+    }
+
+
 def mapper(name, kind, config):
     return {"name": name, "protocol": "openid-connect", "protocolMapper": kind, "config": config}
 
@@ -139,7 +156,8 @@ def extension_client(extension, origin, secret):
         "serviceAccountsEnabled": True,
         "redirectUris": [origin + "/auth/callback"], "webOrigins": [origin],
         "attributes": {"pkce.code.challenge.method": "S256", "post.logout.redirect.uris": origin + "/"},
-        "defaultClientScopes": ["basic", "profile", "roles"], "optionalClientScopes": [],
+        # The extension's own sign-in asks for offline_access, so work continues past the browser SSO session.
+        "defaultClientScopes": ["basic", "profile", "roles"], "optionalClientScopes": ["offline_access"],
         "protocolMappers": bridge_mappers(),
     }
 
@@ -194,7 +212,7 @@ def realm(env):
         "realm": "iceberg", "enabled": True, "registrationAllowed": False,
         "resetPasswordAllowed": False, "rememberMe": False, "accessTokenLifespan": 900,
         "ssoSessionIdleTimeout": 1800, "ssoSessionMaxLifespan": 28800,
-        **REALM_SECURITY,
+        **REALM_SECURITY, **realm_sessions(env),
         "roles": {"client": {"iceberg-admin": [{"name": "platform-admin"}]}},
         "clients": clients, "users": users,
     }

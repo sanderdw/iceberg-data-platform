@@ -12,7 +12,15 @@ import threading
 import time
 from typing import Any
 
-from launcher.app import RUNTIME_LABEL, LauncherError, StartNotebookInput, notebook_environment
+from launcher.app import (
+    EXTENSION_LABEL,
+    RECONCILE_GRACE_SECONDS,
+    RUNTIME_LABEL,
+    SESSION_LABEL,
+    LauncherError,
+    StartNotebookInput,
+    notebook_environment,
+)
 from launcher.kube import Kube, KubeError
 from notebooks_portal.config import VERSION
 
@@ -36,6 +44,7 @@ class KubernetesLauncher:
         self.scope = env.get("NOTEBOOK_STACK_NAME", "iceberg-notebooks")
         self.image = env.get("RUNNER_IMAGE", f"iceberg-notebooks-runner:{VERSION}")
         self.namespace = env["NOTEBOOK_NAMESPACE"]
+        self.extension = env.get("BRIDGE_EXTENSION_ID", "notebooks")
         self.gateway_port = int(env.get("GATEWAY_PORT", "3016"))
         self.limit = max(1, int(env.get("MAX_NOTEBOOKS", "8")))
         self.memory = quantity(env.get("NOTEBOOK_MEMORY", "2g"))
@@ -44,9 +53,13 @@ class KubernetesLauncher:
         self.storage_class = env.get("NOTEBOOK_STORAGE_CLASS") or None
         self.pull_policy = env.get("NOTEBOOK_PULL_POLICY", "IfNotPresent")
         self.pull_secrets = [name.strip() for name in env.get("NOTEBOOK_PULL_SECRETS", "").split(",") if name.strip()]
-        self.start_seconds = int(env.get("NOTEBOOK_START_SECONDS", "180"))
+        # The gateway waits this long plus a margin for an answer; set both from the same value.
+        self.start_seconds = int(env.get("NOTEBOOK_START_SECONDS", "60"))
         self.sessions: dict[str, dict[str, Any]] = {}
         self.lock = threading.Lock()
+
+    def labels(self, **extra) -> dict[str, str]:
+        return {RUNTIME_LABEL: self.scope, EXTENSION_LABEL: self.extension, **extra}
 
     def path(self, kind: str, name: str = "") -> str:
         return f"/api/v1/namespaces/{self.namespace}/{kind}" + (f"/{name}" if name else "")
@@ -74,19 +87,21 @@ class KubernetesLauncher:
                 spec["storageClassName"] = self.storage_class
             self.kube.create(
                 self.path("persistentvolumeclaims"),
-                {"metadata": {"name": name, "labels": {RUNTIME_LABEL: self.scope, FILESPACE_LABEL: key}}, "spec": spec},
+                {"metadata": {"name": name, "labels": self.labels(**{FILESPACE_LABEL: key})}, "spec": spec},
             )
         elif claim["metadata"].get("labels", {}).get(RUNTIME_LABEL) != self.scope:
             raise LauncherError(409, "The notebook storage does not belong to this stack.")
         return name
 
     def pod_spec(self, id: str, key: str, claim: str, secret: str) -> dict[str, Any]:
-        labels = {
-            RUNTIME_LABEL: self.scope,
-            FILESPACE_LABEL: key,
-            "app.kubernetes.io/name": "iceberg-notebooks",
-            "app.kubernetes.io/component": "notebook",
-        }
+        labels = self.labels(
+            **{
+                FILESPACE_LABEL: key,
+                SESSION_LABEL: id,
+                "app.kubernetes.io/name": "iceberg-notebooks",
+                "app.kubernetes.io/component": "notebook",
+            }
+        )
         return {
             "metadata": {"name": f"{self.scope}-marimo-{id}", "labels": labels},
             "spec": {
@@ -147,14 +162,14 @@ class KubernetesLauncher:
                 raise LauncherError(409, "This notebook session already exists.")
             if len(self.sessions) >= self.limit:
                 raise LauncherError(409, "All notebook slots are in use. Close a notebook first.")
-            self.sessions[data.id] = {"state": "starting"}
+            self.sessions[data.id] = {"state": "starting", "started": time.monotonic()}
         name = f"{self.scope}-marimo-{data.id}"
         try:
             claim = self.ensure_storage(data.filespace)
             self.kube.create(
                 self.path("secrets"),
                 {
-                    "metadata": {"name": name, "labels": {RUNTIME_LABEL: self.scope}},
+                    "metadata": {"name": name, "labels": self.labels(**{SESSION_LABEL: data.id})},
                     "type": "Opaque",
                     "stringData": notebook_environment(data, self.gateway_port),
                 },
@@ -173,7 +188,9 @@ class KubernetesLauncher:
             ip = self.wait_for_ip(name)
             upstream = f"http://{ip}:2718"
             with self.lock:
-                self.sessions[data.id] = {"state": "running", "pod": name, "upstream": upstream}
+                if data.id not in self.sessions:
+                    raise LauncherError(409, "This notebook session was stopped while it started.")
+                self.sessions[data.id].update({"state": "running", "pod": name, "upstream": upstream})
             return {"id": data.id, "upstream": upstream}
         except KubeError as exc:
             self.remove(name)
@@ -227,6 +244,30 @@ class KubernetesLauncher:
         except KubeError as exc:
             raise LauncherError(502, str(exc)) from exc
         return True
+
+    def reconcile(self, keep: set[str]) -> list[str]:
+        """Stop running sessions that are dead or not in `keep` (after a grace), delete labelled pods this launcher
+        does not know; returns the ids in `keep` that are alive."""
+        now = time.monotonic()
+        with self.lock:
+            entries = dict(self.sessions)
+        try:
+            for id, entry in entries.items():
+                if entry["state"] != "running":
+                    continue
+                if (id in keep and not self.alive(id)) or (
+                    id not in keep and entry["started"] <= now - RECONCILE_GRACE_SECONDS
+                ):
+                    self.stop(id)
+            for pod in self.kube.list(self.path("pods"), f"{RUNTIME_LABEL}={self.scope}"):
+                id = pod["metadata"].get("labels", {}).get(SESSION_LABEL)
+                with self.lock:
+                    known = id in self.sessions
+                if not known:
+                    self.remove(pod["metadata"]["name"])
+        except KubeError as exc:
+            raise LauncherError(503, str(exc)) from exc
+        return [id for id in keep if self.alive(id)]
 
     def close(self):
         for id in list(self.sessions):

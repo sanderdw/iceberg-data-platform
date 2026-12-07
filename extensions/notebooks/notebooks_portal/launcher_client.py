@@ -1,10 +1,11 @@
-"""Gateway client for `nb-launcher`: starts, polls readiness, tracks and stops isolated marimo sessions."""
+"""Gateway client for `nb-launcher`: starts, polls readiness, tracks, reconciles and stops isolated marimo sessions."""
 
 import asyncio
 import json
 import logging
 import secrets
 import time
+from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from hashlib import sha256
 
@@ -13,6 +14,8 @@ import httpx
 from .errors import NotebooksError
 
 LOG = logging.getLogger(__name__)
+# The gateway waits this much longer for the launcher than the launcher waits for a container or pod.
+LAUNCH_MARGIN_SECONDS = 30
 
 
 def filespace_key(team: str, environment: str) -> str:
@@ -23,7 +26,6 @@ def filespace_key(team: str, environment: str) -> str:
 class Workspace:
     id: str
     owner_subject: str
-    session_id: str | None
     team: str
     team_name: str
     environment: str
@@ -34,9 +36,7 @@ class Workspace:
     token: str = field(repr=False)
     access: str = "read"
     shared: bool = False
-    bearer_token: str = field(default="", repr=False)
     server_token: str = field(default="", repr=False)
-    created_at: float = field(default_factory=time.time)
 
     @property
     def url(self) -> str:
@@ -66,12 +66,15 @@ class LauncherClient:
         self.http = http or httpx.AsyncClient(
             base_url=settings.launcher_url,
             headers={"X-Launcher-Token": settings.launcher_token},
-            timeout=60,
+            timeout=30,
             trust_env=False,
         )
         self.probe_http = probe_http or httpx.AsyncClient(timeout=2, trust_env=False)
         self.workspaces: dict[str, Workspace] = {}
+        # Starts in flight: notebook id -> owner. Counted against the limits and never reconciled away.
+        self.starting: dict[str, str] = {}
         self._lock = asyncio.Lock()
+        self._starts: dict[tuple, list] = {}
 
     async def close(self):
         for id in list(self.workspaces):
@@ -111,12 +114,34 @@ class LauncherClient:
             await asyncio.sleep(0.25)
         return False
 
+    @asynccontextmanager
+    async def _serialized(self, key: tuple):
+        """One start at a time per (owner, filespace, database, access)."""
+        entry = self._starts.setdefault(key, [asyncio.Lock(), 0])
+        entry[1] += 1
+        try:
+            async with entry[0]:
+                yield
+        finally:
+            entry[1] -= 1
+            if not entry[1]:
+                del self._starts[key]
+
+    def _find(self, owner_subject: str, key: str, database: str, access: str) -> Workspace | None:
+        for existing in self.workspaces.values():
+            if (
+                existing.owner_subject == owner_subject
+                and existing.key == key
+                and existing.database == database
+                and existing.access == access
+            ):
+                return existing
+        return None
+
     async def start(
         self,
         *,
         owner_subject: str,
-        session_id: str | None,
-        bearer_token: str,
         team: str,
         team_name: str,
         environment: str,
@@ -126,22 +151,40 @@ class LauncherClient:
         table: str,
         shared_objects: list[dict] | None,
         access: str,
-        access_token: str,
     ) -> Workspace:
         key = filespace_key(team, environment)
-        async with self._lock:
-            for existing in self.workspaces.values():
-                if (
-                    existing.owner_subject == owner_subject
-                    and existing.key == key
-                    and existing.database == database
-                    and existing.access == access
-                ):
-                    return existing
-            if len(self.workspaces) >= self.settings.max_notebooks:
-                raise NotebooksError(409, "All notebook slots are in use. Close a notebook first.", "conflict")
+        async with self._serialized((owner_subject, key, database, access)):
+            if existing := self._find(owner_subject, key, database, access):
+                return existing
+            id = secrets.token_hex(16)
+            async with self._lock:
+                owned = sum(w.owner_subject == owner_subject for w in self.workspaces.values())
+                owned += sum(owner == owner_subject for owner in self.starting.values())
+                if owned >= self.settings.max_per_user:
+                    raise NotebooksError(
+                        429,
+                        f"You already have {owned} notebooks running, the most one person can have. "
+                        "Stop one of them first.",
+                        "busy",
+                    )
+                if len(self.workspaces) + len(self.starting) >= self.settings.max_notebooks:
+                    raise NotebooksError(429, "All notebook slots are in use. Try again later.", "busy")
+                self.starting[id] = owner_subject
+            try:
+                workspace = await self._launch(
+                    id, owner_subject, team, team_name, environment, database, database_name, key,
+                    namespace, table, shared_objects, access,
+                )
+                async with self._lock:
+                    self.workspaces[id] = workspace
+                return workspace
+            finally:
+                self.starting.pop(id, None)
 
-        id = secrets.token_hex(16)
+    async def _launch(
+        self, id, owner_subject, team, team_name, environment, database, database_name, key,
+        namespace, table, shared_objects, access,
+    ) -> Workspace:
         token = secrets.token_urlsafe(32)
         payload = {
             "id": id,
@@ -153,11 +196,14 @@ class LauncherClient:
             "namespace": namespace,
             "table": table or "",
             "sharedObjects": shared_objects,
-            "accessToken": access_token,
         }
         try:
-            response = await self.http.post("/notebooks", json=payload)
+            response = await self.http.post(
+                "/notebooks", json=payload, timeout=self.settings.start_seconds + LAUNCH_MARGIN_SECONDS
+            )
         except httpx.HTTPError as exc:
+            # The launcher may have started it after all: remove whatever it made.
+            await self._delete_launcher(id)
             raise NotebooksError(
                 503, "The notebook launcher is unavailable. Try again shortly.", "unavailable"
             ) from exc
@@ -167,31 +213,25 @@ class LauncherClient:
             except ValueError:
                 message = "Marimo could not start."
             raise NotebooksError(response.status_code, message)
-
-        upstream = response.json()["upstream"]
         workspace = Workspace(
             id=id,
             owner_subject=owner_subject,
-            session_id=session_id,
             team=team,
             team_name=team_name,
             environment=environment,
             database=database,
             database_name=database_name or database,
             key=key,
-            upstream=upstream,
+            upstream=response.json()["upstream"],
             token=token,
             access=access,
             shared=shared_objects is not None,
-            bearer_token="" if session_id else bearer_token,
         )
         if not await self._wait_ready(workspace):
             await self._delete_launcher(id)
             raise NotebooksError(
                 503, "Marimo could not start. Check the notebook runner image and try again.", "unavailable"
             )
-        async with self._lock:
-            self.workspaces[id] = workspace
         return workspace
 
     async def _delete_launcher(self, id: str):
@@ -208,9 +248,8 @@ class LauncherClient:
         await self._delete_launcher(id)
         return True
 
-    async def stop_session(self, session_id: str):
-        ids = [w.id for w in list(self.workspaces.values()) if w.session_id == session_id]
-        for id in ids:
+    async def stop_owner(self, subject: str):
+        for id in [w.id for w in list(self.workspaces.values()) if w.owner_subject == subject]:
             await self.stop(id)
 
     async def stop_environment(self, team: str, environment: str):
@@ -221,3 +260,19 @@ class LauncherClient:
         ]
         for id in ids:
             await self.stop(id)
+
+    async def reconcile(self):
+        """Forget notebooks whose container or pod is gone; the launcher stops the ones nobody tracks."""
+        keep = sorted({*self.workspaces, *self.starting})
+        try:
+            response = await self.http.post("/reconcile", json={"keep": keep})
+            response.raise_for_status()
+            alive = set(response.json()["alive"])
+        except (httpx.HTTPError, ValueError, KeyError) as exc:
+            LOG.warning("Launcher reconciliation did not complete: %s", type(exc).__name__)
+            return
+        async with self._lock:
+            # Only what was asked about: a notebook that started meanwhile is not in `alive`.
+            for id in [id for id in keep if id in self.workspaces and id not in alive]:
+                LOG.info("Notebook %s is gone; forgetting it", id[:8])
+                self.workspaces.pop(id, None)

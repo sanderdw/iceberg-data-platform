@@ -58,7 +58,9 @@ on, such as a region's spelling, with list_dimension_values instead of guessing.
 definition, filters and period with every answer, and use preview_rows only to look at raw rows.
 For ad-hoc exploration beyond a semantic model, use run_sql_read (DuckDB SQL, read-only, scoped to one team and environment with the user's own grants, including received team shares). Prefer query_semantic_model for governed business metrics.
 Writers and team administrators can run DDL/DML and CREATE/DROP VIEW with run_sql_write; always ask the user before destructive SQL or writes in production. Saved SQL queries shared within a team and environment can be managed with list_saved_queries, get_saved_query, save_query and delete_saved_query. All tools act with the user's own Polaris grants.
-No tool uploads files or fetches URLs. To load data from elsewhere (a file, an API, another
+No tool uploads files or fetches URLs: SQL runs in an isolated worker that reaches only the catalog and
+its storage. Databases are named in SQL by the name list_databases shows; a received share whose name
+clashes with one of the team's own databases is named <name>_shared. To load data from elsewhere (a file, an API, another
 database), use the Ingestion (dlt) extension's MCP server when it is installed (the Replication
 (OLake) extension's to keep a database in step, with its updates and deletes), or write a uv
 script with the platform's iceberg_connect.py: it writes with PyIceberg or a writable DuckDB

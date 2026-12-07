@@ -300,6 +300,33 @@ version added; `--reuse-values` would leave those empty. Update an extension the
 chart and version. The portals and Keycloak run as one instance each and restart in place, so they are
 unavailable for a minute during an upgrade.
 
+### From 0.x to 1.0.0
+
+In 1.0.0, notebooks moved out of the platform chart into the Notebooks extension's chart
+`iceberg-notebooks`. The 0.x platform chart created the namespace `<namespace>-notebooks` and keeps it
+after the upgrade, still owned by the platform release. The Notebooks chart creates a namespace with
+the same name, so its `helm install` fails Helm's ownership check. Before you install it, do one of
+these:
+
+- Delete the old namespace. This also deletes the notebook files of 0.x:
+
+    ```bash
+    kubectl delete namespace iceberg-notebooks
+    ```
+
+- Hand the namespace to the Notebooks release (here `notebooks`, installed in `iceberg`):
+
+    ```bash
+    kubectl annotate namespace iceberg-notebooks meta.helm.sh/release-name=notebooks \
+      meta.helm.sh/release-namespace=iceberg --overwrite
+    kubectl label namespace iceberg-notebooks app.kubernetes.io/managed-by=Helm --overwrite
+    ```
+
+Either way, the Notebooks extension does not use the 0.x notebook volumes: it stores files in new
+volumes named `iceberg-notebooks-work-*`, and the old `iceberg-workspaces-work-*` volumes are not picked
+up. To keep old files, copy them into the new volume yourself, for example from a temporary pod that
+mounts both. See the [changelog](changelog.md) for the other upgrade notes.
+
 ## Restart and logs
 
 ```bash
@@ -334,7 +361,7 @@ kubectl -n iceberg logs job/keycloak-bootstrap
 ## Uninstall
 
 ```bash
-helm uninstall ml evaluations conversationalbi dbt ingestion replication maintenance -n iceberg   # the extensions you installed
+helm uninstall notebooks ml evaluations conversationalbi dbt ingestion replication maintenance -n iceberg   # the extensions you installed
 helm uninstall iceberg -n iceberg
 ```
 

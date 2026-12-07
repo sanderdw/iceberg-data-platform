@@ -61,7 +61,7 @@ on its own HTTPS host; see [addresses and sign-in](install-kubernetes.md#address
 
 | Tool | What it does |
 | --- | --- |
-| `run_sql_read` | Run a read-only DuckDB SQL query (`SELECT`, `SHOW`, `DESCRIBE`, `EXPLAIN`, `SUMMARIZE`, `WITH`) against a team and environment's attached databases and received shares, with your own permissions. |
+| `run_sql_read` | Run a read-only DuckDB SQL query (`SELECT`, `WITH`, `SHOW`, `DESCRIBE`, `SUMMARIZE`, `PIVOT`, or `EXPLAIN` of a read) against a team and environment's attached databases and received shares, with your own permissions. Databases are named as `list_databases` shows them; a received share whose name clashes with one of the team's databases is `<name>_shared`. |
 | `run_sql_write` | Run a DDL/DML DuckDB SQL statement (`CREATE SCHEMA`, `CREATE TABLE`, `INSERT`, `UPDATE`, `DELETE`, `CREATE VIEW`, `DROP`) in a team and environment where you hold write access. |
 | `list_saved_queries` | List saved `.sql` queries in a team and environment (stored in RustFS). |
 | `get_saved_query` | Read the SQL text of a saved query. |

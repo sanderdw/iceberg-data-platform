@@ -137,23 +137,16 @@ def test_catalog_properties_sign_in_as_the_notebook_owner(monkeypatch):
 
     for name, value in {
         "ICEBERG_DATABASE": "db-1", "ICEBERG_CATALOG_URI": "http://polaris:8181/api/catalog",
-        "ICEBERG_TOKEN_URI": "http://polaris:8181/api/catalog/v1/oauth/tokens",
         "ICEBERG_S3_ENDPOINT": "http://rustfs:9000",
     }.items():
         monkeypatch.setenv(name, value)
-    monkeypatch.delenv("ICEBERG_SESSION_TOKEN_URL", raising=False)
-    monkeypatch.setenv("ICEBERG_ACCESS_TOKEN", "owner-token")
+    monkeypatch.setattr(connection, "access_token", lambda: pytest.fail("no token until a request is signed"))
     properties = connection.catalog_properties()
     assert properties["type"] == "rest" and properties["warehouse"] == "db-1"
-    assert properties["token"] == "owner-token"
+    assert properties["auth"] == {"type": "custom", "impl": "notebook.connection.SessionAuthManager"}
+    assert not {"token", "credential", "scope", "oauth2-server-uri"} & set(properties)
     assert properties["header.X-Iceberg-Access-Delegation"] == "vended-credentials"
     assert properties["py-io-impl"] == "notebook.connection.InternalS3FileIO"
-
-    monkeypatch.setenv("ICEBERG_SESSION_TOKEN_URL", "http://workspace-gateway:3002/internal/notebooks/n/token")
-    monkeypatch.setattr(connection, "access_token", lambda: "fresh")
-    properties = connection.catalog_properties()
-    assert "token" not in properties
-    assert properties["auth"] == {"type": "custom", "impl": "notebook.connection.SessionAuthManager"}
 
 
 def test_session_catalog_signs_requests_and_keeps_plain_string_properties(monkeypatch):
@@ -164,9 +157,7 @@ def test_session_catalog_signs_requests_and_keeps_plain_string_properties(monkey
 
     for name, value in {
         "ICEBERG_DATABASE": "db-1", "ICEBERG_CATALOG_URI": "http://polaris:8181/api/catalog",
-        "ICEBERG_TOKEN_URI": "http://polaris:8181/api/catalog/v1/oauth/tokens",
         "ICEBERG_S3_ENDPOINT": "http://rustfs:9000",
-        "ICEBERG_SESSION_TOKEN_URL": "http://workspace-gateway:3002/internal/notebooks/n/token",
     }.items():
         monkeypatch.setenv(name, value)
     monkeypatch.setattr(connection, "access_token", lambda: "fresh")

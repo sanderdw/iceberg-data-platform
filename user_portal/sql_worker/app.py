@@ -33,12 +33,14 @@ class RunRequest(BaseModel):
 
 def create_worker_app(worker_token: str | None = None) -> FastAPI:
     token = worker_token if worker_token is not None else os.environ.get("SQL_WORKER_TOKEN", "")
+    if len(token) < 32:
+        raise RuntimeError("SQL_WORKER_TOKEN must be set to a secret of at least 32 characters.")
     app = FastAPI(title="Iceberg SQL Worker", docs_url=None, redoc_url=None, openapi_url=None)
     active: dict[str, asyncio.subprocess.Process] = {}
     cancelled: set[str] = set()
 
     def check_auth(x_worker_token: str | None):
-        if token and not secrets.compare_digest(x_worker_token or "", token):
+        if not secrets.compare_digest(x_worker_token or "", token):
             raise HTTPException(status_code=403, detail="Forbidden")
 
     @app.get("/health")

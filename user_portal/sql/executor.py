@@ -14,7 +14,7 @@ class SqlExecutor:
         env = os.environ if env is None else env
         self.worker_url = (env.get("SQL_WORKER_URL") or "http://sql-worker:3021").rstrip("/")
         self.worker_token = env.get("SQL_WORKER_TOKEN", "")
-        self.max_concurrent = max(1, int(float(env.get("SQL_MAX_CONCURRENT") or 8)))
+        self.max_concurrent = max(1, int(float(env.get("SQL_MAX_CONCURRENT") or 4)))
         self.max_per_user = max(1, int(float(env.get("SQL_MAX_PER_USER") or 2)))
         self.max_query_timeout = max(10, int(float(env.get("SQL_MAX_QUERY_TIMEOUT") or 300)))
         self.http = http or httpx.AsyncClient(
@@ -30,7 +30,7 @@ class SqlExecutor:
         await self.http.aclose()
 
     def _headers(self) -> dict[str, str]:
-        return {"X-Worker-Token": self.worker_token} if self.worker_token else {}
+        return {"X-Worker-Token": self.worker_token}
 
     async def execute(self, user_id: str, payload: dict) -> dict:
         async with self._lock:
@@ -44,7 +44,8 @@ class SqlExecutor:
             response = await self.http.post("/run", json=payload, headers=self._headers())
             if response.is_error:
                 raise ServiceError(502, "The SQL query worker failed to run this query.")
-            return response.json()
+            # The size of the result as received, which the result cache counts against its budget.
+            return {**response.json(), "responseBytes": len(response.content)}
         except httpx.HTTPError as exc:
             raise ServiceError(503, "The SQL query worker is unavailable. Try again shortly.") from exc
         finally:

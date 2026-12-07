@@ -7,7 +7,6 @@ never runs a metric. A model is an Apache Ossie 0.3.0.dev0 document, with the mo
 """
 
 import json
-import os
 from urllib.parse import quote
 
 import httpx
@@ -19,17 +18,10 @@ SPEC_VERSION = "0.3.0.dev0"
 
 
 class NotebookAuth(httpx.Auth):
-    """Fetch the notebook owner's current token for every request; Keycloak tokens last 15 minutes.
-
-    Legacy password-mode notebooks have no session endpoint, so their client-credentials token is kept.
-    """
-
-    def __init__(self, token):
-        self.token = token
+    """Sign every request with the notebook owner's current token, which `access_token` caches."""
 
     def auth_flow(self, request):
-        current = access_token() if os.environ.get("ICEBERG_SESSION_TOKEN_URL") else self.token
-        request.headers["Authorization"] = f"Bearer {current}"
+        request.headers["Authorization"] = f"Bearer {access_token()}"
         yield request
 
 
@@ -67,8 +59,8 @@ class SemanticModels:
     @classmethod
     def connect(cls, namespace):
         with httpx.Client(timeout=30) as discovery:
-            token, endpoint, warehouse, *_ = _catalog(discovery)
-        client = httpx.Client(timeout=30, auth=NotebookAuth(token))
+            _, endpoint, warehouse, *_ = _catalog(discovery)
+        client = httpx.Client(timeout=30, auth=NotebookAuth())
         base = (
             f"{endpoint}/polaris/v1/{quote(warehouse, safe='')}"
             f"/namespaces/{quote(chr(31).join(namespace), safe='')}/semantic-models"

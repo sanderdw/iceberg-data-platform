@@ -5,6 +5,7 @@ from dataclasses import dataclass
 import sqlglot
 from sqlglot import exp
 from sqlglot.errors import ParseError
+from sqlglot.tokens import TokenType
 
 # Statements guaranteed not to mutate catalog state in DuckDB.
 READ_ONLY_TYPES = (
@@ -16,10 +17,12 @@ READ_ONLY_TYPES = (
     exp.Use,
     exp.Values,
     exp.Table,
+    exp.Summarize,
+    exp.Pivot,
 )
 
 # Keywords that indicate non-mutating DuckDB inspection commands sqlglot parses as Command.
-READ_ONLY_COMMANDS = ("EXPLAIN", "DESCRIBE", "SHOW", "SUMMARIZE", "PRAGMA", "USE")
+READ_ONLY_COMMANDS = ("DESCRIBE", "SHOW", "SUMMARIZE", "USE")
 
 # Explicitly blocked statements that could attempt to escape DuckDB sandbox settings or touch files.
 BLOCKED_TYPES = tuple(
@@ -35,7 +38,7 @@ BLOCKED_TYPES = tuple(
     )
     if t is not None
 )
-BLOCKED_COMMANDS = ("ATTACH", "DETACH", "INSTALL", "LOAD", "COPY", "EXPORT", "IMPORT", "PRAGMA", "CALL", "SET")
+BLOCKED_COMMANDS = ("ATTACH", "DETACH", "INSTALL", "LOAD", "COPY", "EXPORT", "IMPORT", "PRAGMA", "CALL", "SET", "RESET")
 
 
 @dataclass(frozen=True)
@@ -91,6 +94,34 @@ def _extract_view_target(table: exp.Table) -> tuple[str | None, list[str], str]:
     return catalog, namespace, name
 
 
+def _explained_statement(stmt_sql: str) -> str | None:
+    """The statement an EXPLAIN wraps, after its options; None when this is not an EXPLAIN.
+
+    DuckDB runs the wrapped statement under EXPLAIN ANALYZE, in any spelling, so every EXPLAIN is checked as the
+    statement it wraps.
+    """
+    tokens = sqlglot.tokenize(stmt_sql, read="duckdb")
+    if not tokens or tokens[0].text.upper() != "EXPLAIN":
+        return None
+    # The tokenizer keeps everything after EXPLAIN as one string, so the rest is tokenized on its own.
+    rest = stmt_sql[tokens[0].end + 1 :]
+    while tokens := sqlglot.tokenize(rest, read="duckdb"):
+        if tokens[0].text.upper() in ("ANALYZE", "ANALYSE"):
+            rest = rest[tokens[0].end + 1 :]
+        elif tokens[0].token_type == TokenType.L_PAREN:
+            depth = 0
+            for token in tokens:
+                depth += {TokenType.L_PAREN: 1, TokenType.R_PAREN: -1}.get(token.token_type, 0)
+                if depth == 0:
+                    rest = rest[token.end + 1 :]
+                    break
+            else:
+                raise ValueError("EXPLAIN options are not closed.")
+        else:
+            return rest[tokens[0].start :]
+    raise ValueError("EXPLAIN must be followed by a statement.")
+
+
 def parse_statements(sql_text: str) -> list[ParsedStatement]:
     """Split a SQL script into individual classified statements.
 
@@ -114,19 +145,25 @@ def parse_statements(sql_text: str) -> list[ParsedStatement]:
         if isinstance(expr, BLOCKED_TYPES):
             raise ValueError(f"Statement type '{upper_head}' is not permitted in SQL Workbench.")  # noqa: TRY004
 
+        if (explained := _explained_statement(stmt_sql)) is not None:
+            inner = parse_statements(explained)
+            if len(inner) != 1 or inner[0].kind not in ("read", "write"):
+                raise ValueError("EXPLAIN supports one query or data change.")
+            results.append(ParsedStatement(sql=stmt_sql, kind=inner[0].kind, is_write=inner[0].is_write))
+            continue
+
         if isinstance(expr, exp.Command):
             cmd = (expr.this or upper_head).upper()
             if cmd in BLOCKED_COMMANDS:
                 raise ValueError(f"Command '{cmd}' is not permitted in SQL Workbench.")
+            if cmd in ("CREATE", "DROP") and "SECRET" in stmt_sql.upper().split()[:5]:
+                # The worker holds the only secrets it needs; user secrets could carry credentials elsewhere.
+                raise ValueError("Secrets cannot be created or dropped in SQL Workbench.")
             if cmd in READ_ONLY_COMMANDS:
                 results.append(ParsedStatement(sql=stmt_sql, kind="read", is_write=False))
                 continue
             # Unknown DuckDB command: treat conservatively as write
             results.append(ParsedStatement(sql=stmt_sql, kind="write", is_write=True))
-            continue
-
-        if expr.key == "explain" or upper_head == "EXPLAIN":
-            results.append(ParsedStatement(sql=stmt_sql, kind="read", is_write=False))
             continue
 
         if isinstance(expr, exp.Set):

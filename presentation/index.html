@@ -475,7 +475,7 @@
       <rect class="hi" x="500" y="40" width="420" height="300" rx="8"/><text class="hi" x="710" y="76" text-anchor="middle">Extension Bridge</text><text class="sub" x="710" y="98" text-anchor="middle">/bridge/v1 · contract 1.1.0</text>
       <text class="code" x="530" y="146">GET /me</text><text class="sub" x="530" y="166">teams, roles, own and shared databases</text>
       <text class="code" x="530" y="216">automation principals &amp; …/tokens</text><text class="sub" x="530" y="236">per team &amp; env, enabled by its admins</text>
-      <text class="code" x="530" y="286">POST …/user-tokens</text><text class="sub" x="530" y="306">short-lived personal token, scoped to one team &amp; env</text>
+      <text class="code" x="530" y="286">POST /teams/{team}/tokens</text><text class="sub" x="530" y="306">short-lived personal token, scoped to one team &amp; env</text>
 
       <rect class="hi" x="1040" y="40" width="400" height="300" rx="8"/><text class="hi" x="1240" y="76" text-anchor="middle">Core platform</text><text class="sub" x="1240" y="98" text-anchor="middle">small, released on its own</text>
       <rect x="1060" y="120" width="360" height="56" rx="8"/><text x="1240" y="144" text-anchor="middle">Keycloak</text><text class="sub" x="1240" y="164" text-anchor="middle">the extension's own ext-… clients</text>
@@ -528,12 +528,14 @@
   <p class="secondary">A load forecast written in a notebook, given meaning by its contract, shared, listed in a data catalog and asked about in a chat.</p>
 </section>
 
-<section class="shot-slide">
-  <div class="head"><span class="label">03 · Demo · Notebook</span><h2>A notebook checks the data product, then writes it</h2></div>
-  <div class="fig two">
-    <img class="shot" src="screenshots/63-user-notebook-polars.png" alt="Example notebook 09 in the grid-sensors database: a query joins the congestion outlook to assets, feeders and substations and counts future congestion points per substation, with the resulting table">
-    <img class="shot" src="screenshots/66-user-notebook-polars-quality.png" alt="Example notebook 09: the contract's quality checks, run as SQL, all with zero violations, before the tables are written to Iceberg">
-  </div>
+<section>
+  <div class="label">03 · Demo · Notebook</div>
+  <h2>A notebook checks the data product, then writes it</h2>
+  <ul>
+    <li>Example notebook 09 runs in the Notebooks extension on the <code>grid-sensors</code> database, signed in as the person.</li>
+    <li>Polars generates the forecast lazily and derives the congestion outlook per asset, feeder and substation.</li>
+    <li>The contract's quality checks run as SQL. Only when every check has zero violations does the notebook write the eight Iceberg tables.</li>
+  </ul>
   <aside class="notes">The demo product is a synthetic medium-voltage load forecast for network architects: six substations, 48 feeders and 288 assets, a forecast per asset, year and direction from 2026 to 2040, and a precomputed congestion outlook that says when each asset becomes congested and how badly. It is example notebook 09, which every team gets in its notebook workspace. One contract file, grid_forecast.product.yaml, defines the product: the tables, a description for every column, keys, joins, metrics and quality checks. The notebook generates every row, derives the congestion outlook and runs the contract's SQL checks; only when all of them pass does it write the eight Iceberg tables, partitioned by year. The notebook's engine is just an example: any engine with an Iceberg writer works the same way. Polaris checks sander's identity and vends storage credentials scoped to each table. A rerun overwrites the rows of the same tables, so their history and shares survive.</aside>
 </section>
 

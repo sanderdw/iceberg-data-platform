@@ -1,4 +1,4 @@
-"""Notebook credentials always belong to the logged-in user, never the gateway."""
+"""Notebook credentials always belong to the notebook's owner, never the gateway."""
 
 import logging
 import os
@@ -7,7 +7,6 @@ import threading
 import time
 from functools import lru_cache
 
-from pyiceberg.catalog import load_catalog
 from pyiceberg.catalog.rest import AUTH, RestCatalog
 from pyiceberg.catalog.rest.auth import AuthManager
 from pyiceberg.exceptions import CommitFailedException
@@ -157,6 +156,8 @@ def commit_with_retry(load, change, *, table=None, attempts=5, base_delay=0.2, m
 
 
 class SessionAuthManager(AuthManager):
+    """Signs each catalog request with the owner's current token, which `access_token` caches."""
+
     def auth_header(self):
         return f"Bearer {access_token()}"
 
@@ -181,21 +182,11 @@ class SessionRestCatalog(RestCatalog):
 
 def catalog_properties():
     """The PyIceberg REST catalog properties of the notebook's database, signed in as its owner."""
-    token = access_token()
-    credentials = (
-        {"token": token}
-        if token else
-        {"credential": f"{os.environ['ICEBERG_CLIENT_ID']}:{os.environ['ICEBERG_CLIENT_SECRET']}"}
-    )
-    if os.environ.get("ICEBERG_SESSION_TOKEN_URL"):
-        credentials = {"auth": SESSION_AUTH}
     return {
         "type": "rest",
         "uri": os.environ["ICEBERG_CATALOG_URI"],
         "warehouse": os.environ["ICEBERG_DATABASE"],
-        **credentials,
-        "scope": "PRINCIPAL_ROLE:ALL",
-        "oauth2-server-uri": os.environ["ICEBERG_TOKEN_URI"],
+        AUTH: SESSION_AUTH,
         "header.X-Iceberg-Access-Delegation": "vended-credentials",
         "py-io-impl": "notebook.connection.InternalS3FileIO",
         "s3.endpoint": os.environ["ICEBERG_S3_ENDPOINT"],
@@ -204,9 +195,8 @@ def catalog_properties():
 
 def connect():
     properties = catalog_properties()
-    if properties.pop(AUTH, None):
-        return SessionRestCatalog(os.environ["ICEBERG_DATABASE"], **properties)
-    return load_catalog(os.environ["ICEBERG_DATABASE"], **properties)
+    del properties[AUTH]  # SessionRestCatalog sets it up itself.
+    return SessionRestCatalog(os.environ["ICEBERG_DATABASE"], **properties)
 
 
 def polars_storage_options(table):

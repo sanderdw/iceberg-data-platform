@@ -12,7 +12,7 @@ TOOLS = [{"name": "show_chart", "description": "Chart a result", "parameters": {
 def signed_in(stack, user="bob"):
     login = stack.app.state.login
     session_id = f"session-{user}"
-    login.sessions[session_id] = Session(user, "", time.monotonic() + 600, time.monotonic() + 600)
+    login.sessions[session_id] = Session(user, "", time.monotonic() + 600, time.monotonic())
     return session_id
 
 

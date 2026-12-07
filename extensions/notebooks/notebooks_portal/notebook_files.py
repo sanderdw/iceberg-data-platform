@@ -134,14 +134,14 @@ class NotebookFiles:
             raise NotebooksError(422, "Use 1 to 63 lowercase letters, digits, - and _ for the name.", "invalid_request")
         filename = name + ".py"
         if any(item["name"] == filename for item in await self.listing(workspace)):
-            raise NotebooksError(409, f"{filename} already exists in your team's folder.", "conflict")
+            raise NotebooksError(409, f"{filename} already exists in your team's folder.", "name_taken")
         await self.upload(workspace, WORK, filename, TEMPLATE.read_bytes())
         return {"path": filename, "url": self.url(workspace, filename)}
 
     async def copy_example(self, workspace, example: str) -> dict:
         """Copy an example and its companion data files into /work/examples on first use."""
         if example not in {e["id"] for e in examples(self.examples_enabled)}:
-            raise NotebooksError(404, "No such example on this platform.", "not_found")
+            raise NotebooksError(404, "No such example on this platform.", "unknown_example")
         if not any(i.get("isDirectory") and i["name"] == EXAMPLE_FOLDER for i in await self.listing(workspace)):
             await self.call(workspace, "create", data={"path": WORK, "type": "directory", "name": EXAMPLE_FOLDER})
         folder = f"{WORK}/{EXAMPLE_FOLDER}"

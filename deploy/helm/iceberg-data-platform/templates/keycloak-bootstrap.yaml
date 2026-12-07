@@ -38,6 +38,8 @@ spec:
               value: {{ .Values.platformAdminUsername | quote }}
             - name: MCP_REDIRECT_URIS
               value: {{ join "," .Values.mcpRedirectUris | quote }}
+            - name: OFFLINE_SESSION_DAYS
+              value: {{ .Values.keycloak.offlineSessionDays | quote }}
             - name: KEYCLOAK_ADMIN_ORIGIN
               value: {{ .Values.keycloak.adminOrigin | default "http://localhost:8080" | quote }}
             {{- if .Values.demo }}

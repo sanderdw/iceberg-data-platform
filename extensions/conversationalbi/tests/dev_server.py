@@ -33,7 +33,7 @@ async def main():
     @app.get("/dev/login")
     def dev_login(user: str = "bob"):
         session_id = f"dev-{user}-{time.monotonic_ns()}"
-        app.state.login.sessions[session_id] = Session(user, "", time.monotonic() + 28800, time.monotonic() + 28800)
+        app.state.login.sessions[session_id] = Session(user, "", time.monotonic() + 28800, time.monotonic())
         response = RedirectResponse("/", status_code=303)
         response.set_cookie(COOKIE, session_id, httponly=True, samesite="lax")
         return response

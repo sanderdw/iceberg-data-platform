@@ -548,12 +548,6 @@ def create_bridge_app(provider=None, verifier=None, env=None):
     by_client = {registry.client_id(id): id for id in known} | {registry.mcp_client_id(id): id for id in known}
     catalog_internal = env.get("BRIDGE_CATALOG_URI", "http://polaris-control-plane:8181/api/catalog").rstrip("/")
     mutations = asyncio.Lock()
-    principal_locks = {}
-    user_locks = {}
-    # Automation and user catalog secrets live only in this process. A restart resets them
-    # on first use; tokens issued before a reset stay valid until they expire.
-    credentials = {}
-    user_credentials = {}
 
     @asynccontextmanager
     async def lifespan(app):
@@ -774,7 +768,6 @@ def create_bridge_app(provider=None, verifier=None, env=None):
             if c.kind == "user" and team_role(c, item["team"]) not in ADMIN_ROLES:
                 raise BridgeError(403, "Only team administrators can revoke an extension.", "forbidden_role")
             provider.delete_automation(id)
-            credentials.pop(id, None)
             return item
         async with mutations:
             item = await run_in_threadpool(run)
@@ -822,26 +815,13 @@ def create_bridge_app(provider=None, verifier=None, env=None):
               summary="A short-lived catalog token for an automation principal")
     async def token(automationPrincipal: automation_id, data: Annotated[TokenRequest, Body()], c: ServiceCaller):
         id = automationPrincipal
-        lock = principal_locks.setdefault(id, asyncio.Lock())
 
         def issue():
             require_principal(id, c.extension)
             # Heals databases created concurrently with the principal.
             provider.reconcile_automation(id)
-            role = id + AUTOMATION_ROLES[data.access][0]
-            for attempt in (1, 2):
-                if id not in credentials:
-                    credentials[id] = provider.reset_automation_secret(id)
-                secret = credentials[id]
-                try:
-                    return provider.principal_token(secret["clientId"], secret["clientSecret"], role)
-                except ServiceError as exc:
-                    # Another bridge process, or a restore, reset the secret: reset once more.
-                    credentials.pop(id, None)
-                    if exc.status != 401 or attempt == 2:
-                        raise
-        async with lock:
-            issued = await run_in_threadpool(issue)
+            return provider.automation_token(id, id + AUTOMATION_ROLES[data.access][0])
+        issued = await run_in_threadpool(issue)
         audit("automation_token.issued",
               {"iceberg.automation_principal.id": id, "iceberg.extension": c.extension,
                "iceberg.access": data.access, "iceberg.purpose": data.purpose},
@@ -858,7 +838,6 @@ def create_bridge_app(provider=None, verifier=None, env=None):
               summary="A short-lived catalog token for the signed-in user, scoped to one team and environment")
     async def user_token(team: team_id, data: Annotated[UserTokenRequest, Body()], c: UserCaller):
         user_id = c.principal["name"]
-        lock = user_locks.setdefault(user_id, asyncio.Lock())
 
         def issue():
             role = team_role(c, team)
@@ -870,25 +849,11 @@ def create_bridge_app(provider=None, verifier=None, env=None):
             )
             if not enabled:
                 raise BridgeError(
-                    403, "This extension is not enabled for this team and environment.", "extension_not_enabled"
+                    409, "This extension is not enabled for this team and environment.", "extension_not_enabled"
                 )
-            read_role, write_role, shares_role = provider.reconcile_user_scope(
-                user_id, team, data.environment, role
-            )
-            roles = (write_role if data.access == "write" else read_role, shares_role)
-            for attempt in (1, 2):
-                if user_id not in user_credentials:
-                    user_credentials[user_id] = provider.reset_user_secret(user_id)
-                secret = user_credentials[user_id]
-                try:
-                    return provider.principal_token(secret["clientId"], secret["clientSecret"], roles)
-                except ServiceError as exc:
-                    user_credentials.pop(user_id, None)
-                    if exc.status != 401 or attempt == 2:
-                        raise
+            return provider.issue_user_token(user_id, team, data.environment, role, data.access)
 
-        async with lock:
-            issued = await run_in_threadpool(issue)
+        issued = await run_in_threadpool(issue)
         audit("user_token.issued",
               {"iceberg.extension": c.extension, "iceberg.team": team, "iceberg.environment": data.environment,
                "iceberg.access": data.access, "iceberg.purpose": data.purpose, **actor(c)},

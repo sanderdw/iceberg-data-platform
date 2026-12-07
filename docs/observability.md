@@ -55,7 +55,8 @@ The extension charts have the same `otel.endpoint`, `otel.headersSecret` and `ot
 | `service.name` | Logs | Traces |
 | --- | --- | --- |
 | `iceberg-portal` | The administration portal's records | Requests to its API, and its calls to Polaris, Keycloak and RustFS |
-| `iceberg-users` | The user portal's records | The same. Notebook traffic through the portal is left out, including the access checks it makes |
+| `iceberg-users` | The user portal's records | The same, including SQL workbench requests |
+| `iceberg-notebooks` | The Notebooks extension's records | Its API and MCP requests, the notebook traffic it proxies, and its outgoing HTTP calls, such as to the Bridge and the launcher |
 | `iceberg-bridge` | The [audit trail](#audit-events) as events | Extension requests and the Bridge's calls to Polaris and Keycloak |
 | `iceberg-monitor` | Collection failures | None: it polls every service, and those polls would be most of the traces |
 | `iceberg-polaris` | None | Catalog requests, joined to the trace of the portal or extension that made them |
@@ -68,7 +69,7 @@ Health checks are not traced. The records are the same as on stderr: our own log
 
 Not covered:
 
-- **Queries.** DuckDB and PyIceberg run in notebooks, runs and your own tools, which talk to Polaris and storage directly. The platform never sees the SQL. Polaris traces show which tables were loaded.
+- **Queries.** DuckDB and PyIceberg run in notebooks, runs and your own tools, which talk to Polaris and storage directly. The platform never sees that SQL. The SQL workbench's requests are traced, but not the SQL text, and `sql-worker` sends nothing. Polaris traces show which tables were loaded.
 - **Extension runs**, such as dbt builds, loads and training runs. Their logs stay files that you read in the extension or with `get_run_logs`. The launchers and runs sit on internal networks without a route to your backend.
 - **Sign-ins.** Keycloak has its own event log.
 - **The CopilotKit runtime** of Conversational BI and Machine Learning.

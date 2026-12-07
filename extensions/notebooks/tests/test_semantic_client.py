@@ -164,7 +164,6 @@ def test_publish_replaces_a_model_a_teammate_created_meanwhile():
 
 def test_every_request_uses_the_current_session_token(monkeypatch):
     tokens = iter(["first", "second"])
-    monkeypatch.setenv("ICEBERG_SESSION_TOKEN_URL", "http://gateway/token")
     monkeypatch.setattr(semantic, "access_token", lambda: next(tokens))
     seen = []
 
@@ -172,24 +171,11 @@ def test_every_request_uses_the_current_session_token(monkeypatch):
         seen.append(request.headers["Authorization"])
         return httpx.Response(200, json={"identifiers": []})
 
-    client = httpx.Client(transport=httpx.MockTransport(wire), auth=NotebookAuth("startup-token"))
-    models = SemanticModels(client, BASE)
-    models.names()
-    models.names()
-    assert seen == ["Bearer first", "Bearer second"]
-
-
-def test_password_mode_notebooks_keep_their_client_credentials_token(monkeypatch):
-    monkeypatch.delenv("ICEBERG_SESSION_TOKEN_URL", raising=False)
-    monkeypatch.setattr(semantic, "access_token", lambda: pytest.fail("no session endpoint to ask"))
-    seen = []
-    client = httpx.Client(
-        transport=httpx.MockTransport(lambda r: seen.append(r.headers["Authorization"]) or httpx.Response(200, json={"identifiers": []})),
-        auth=NotebookAuth("client-token"),
-    )
+    client = httpx.Client(transport=httpx.MockTransport(wire), auth=NotebookAuth())
     with SemanticModels(client, BASE) as models:
         models.names()
-    assert seen == ["Bearer client-token"] and client.is_closed
+        models.names()
+    assert seen == ["Bearer first", "Bearer second"] and client.is_closed
 
 
 @pytest.mark.parametrize(

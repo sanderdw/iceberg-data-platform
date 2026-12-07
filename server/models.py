@@ -1,9 +1,19 @@
 from datetime import UTC, datetime
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validator, model_validator
 
 Name = Annotated[str, Field(pattern=r"^[a-z][a-z0-9_-]{2,47}$")]
+
+
+def not_reserved(value):
+    # DuckDB's own catalogs: the SQL workbench could not attach a database by this name.
+    if value in ("memory", "system", "temp", "main"):
+        raise ValueError(f"'{value}' is reserved; choose another database name.")
+    return value
+
+
+DatabaseName = Annotated[Name, AfterValidator(not_reserved)]
 TeamId = Annotated[str, Field(pattern=r"^team-[a-f0-9]{32}$")]
 DatabaseId = Annotated[str, Field(pattern=r"^db-[a-f0-9]{32}$")]
 ShareId = Annotated[str, Field(pattern=r"^share-[a-f0-9]{32}$")]
@@ -47,7 +57,7 @@ class TeamUpdate(Input):
 
 
 class DatabaseInput(Input):
-    name: Name
+    name: DatabaseName
     team: TeamId
     environment: Environment = "development"
     description: str = Field(default="", max_length=280)
@@ -58,7 +68,7 @@ class DatabaseMove(Input):
 
 
 class DatabaseRename(Input):
-    name: Name
+    name: DatabaseName
 
 
 class Membership(Input):

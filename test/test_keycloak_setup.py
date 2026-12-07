@@ -9,7 +9,7 @@ from unittest.mock import Mock
 import httpx
 import pytest
 
-from scripts.setup import REALM_SECURITY, ROOT, enable_profile, read_env, setup
+from scripts.setup import REALM_SECURITY, ROOT, enable_profile, read_env, realm_sessions, setup
 from server import entrypoints
 
 
@@ -248,6 +248,16 @@ def test_bootstrap_keeps_sign_in_protection_and_closes_the_realm_password_grant(
         monkeypatch.setenv(key, value)
     with pytest.raises(StopBootstrap):
         keycloak_bootstrap.main()
-    assert puts[0] == ("/admin/realms/iceberg", REALM_SECURITY)
+    assert puts[0] == ("/admin/realms/iceberg", {**REALM_SECURITY, **realm_sessions({})})
     assert puts[1] == ("/admin/realms/iceberg/clients/cli-1",
                        {"id": "cli-1", "clientId": "admin-cli", "directAccessGrantsEnabled": False})
+
+
+def test_offline_session_days_bounds_refresh_tokens():
+    assert realm_sessions({"OFFLINE_SESSION_DAYS": "7"}) == {
+        "offlineSessionIdleTimeout": 7 * 86400, "offlineSessionMaxLifespanEnabled": True,
+        "offlineSessionMaxLifespan": 7 * 86400,
+    }
+    for days in ("0", "91"):
+        with pytest.raises(ValueError):
+            realm_sessions({"OFFLINE_SESSION_DAYS": days})

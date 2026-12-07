@@ -1,9 +1,11 @@
 """Core SQL Workbench service shared by the User Portal REST API and MCP server."""
 
 import asyncio
+import json
 import os
 import re
 import time
+import weakref
 from dataclasses import replace
 
 from starlette.concurrency import run_in_threadpool
@@ -17,6 +19,24 @@ WRITERS = {"writer", "admin", "bucket-admin"}
 SAVED_NAME = re.compile(r"^[A-Za-z0-9 ._/\-]{1,80}$")
 MAX_NAMESPACES = 200
 TREE_TTL = 30.0
+# A cached catalog token is used until this many seconds before it expires.
+TOKEN_MARGIN = 120
+# DuckDB's own catalogs: a database with one of these names gets a suffix in SQL.
+RESERVED_SQL_NAMES = {"memory", "system", "temp", "main"}
+
+
+def assign_sql_names(owned: list[dict], shared: list[dict]) -> None:
+    """Give every database a unique name to use in SQL (`sqlName`): owned databases keep their own name; a
+    received share or reserved name that clashes gets `_shared` (or `_db`), then a number."""
+    taken = set(RESERVED_SQL_NAMES)
+    for db, suffix in [*((d, "db") for d in owned), *((d, "shared") for d in shared)]:
+        base = db["name"].lower()
+        name, n = base, 1
+        while name in taken:
+            name = f"{base}_{suffix}" if n == 1 else f"{base}_{suffix}_{n}"
+            n += 1
+        taken.add(name)
+        db["sqlName"] = name
 
 
 def _number(env, name: str, default: int, low: int, high: int) -> int:
@@ -29,25 +49,26 @@ class SqlService:
         self.directory = directory
         self.store = store
         self.executor = executor
-        self.default_rows = _number(env, "SQL_DEFAULT_ROWS", 1_000, 10, 10_000)
         self.max_rows = _number(env, "SQL_MAX_ROWS", 10_000, 100, 100_000)
-        self.max_export_rows = _number(env, "SQL_MAX_EXPORT_ROWS", 100_000, 1_000, 1_000_000)
-        self.query_timeout = _number(env, "SQL_QUERY_TIMEOUT", 60, 5, 300)
+        self.default_rows = min(1_000, self.max_rows)
+        self.max_result_bytes = _number(env, "SQL_MAX_RESULT_MB", 8, 1, 64) * 1024 * 1024
         self.max_query_timeout = _number(env, "SQL_MAX_QUERY_TIMEOUT", 300, 10, 600)
-        self.duckdb_memory = (env.get("SQL_DUCKDB_MEMORY") or "1GB").strip() or "1GB"
+        self.query_timeout = min(60, self.max_query_timeout)
+        self.duckdb_memory = f"{_number(env, 'SQL_DUCKDB_MEMORY_MB', 512, 128, 65_536)}MB"
         self.duckdb_threads = _number(env, "SQL_DUCKDB_THREADS", 2, 1, 16)
         self.result_ttl = _number(env, "SQL_RESULT_TTL", 900, 60, 86_400)
         self.s3_public = (env.get("S3_ENDPOINT") or "http://localhost:9000").rstrip("/")
         self.s3_internal = (env.get("S3_INTERNAL_ENDPOINT") or "http://rustfs:9000").rstrip("/")
-        self._user_locks: dict[str, asyncio.Lock] = {}
-        self._user_credentials: dict[str, dict] = {}
+        self._user_locks: weakref.WeakValueDictionary[str, asyncio.Lock] = weakref.WeakValueDictionary()
+        # (user, team, environment, access) -> (use until, scope it was issued for, token)
+        self._tokens: dict[tuple[str, str, str, str], tuple[float, tuple, str]] = {}
         self._tree_cache: dict[tuple[str, str, str], tuple[float, dict]] = {}
 
     def limits(self) -> dict:
         return {
             "defaultRows": self.default_rows,
             "maxRows": self.max_rows,
-            "maxExportRows": self.max_export_rows,
+            "maxResultBytes": self.max_result_bytes,
             "queryTimeout": self.query_timeout,
             "maxQueryTimeout": self.max_query_timeout,
         }
@@ -83,33 +104,46 @@ class SqlService:
             and (d.get("sharedWithTeam") == scoped.team or scoped.all_teams)
         ]
         owned.sort(key=lambda d: d["name"])
-        shared.sort(key=lambda d: d["name"])
+        shared.sort(key=lambda d: (d["name"], d["id"]))
+        assign_sql_names(owned, shared)
         return scoped, profile, member["role"], owned, shared
 
-    async def _catalog_token(self, session, team: str, environment: str, role: str, access: str) -> str:
-        """Mint a strictly scoped personal Polaris token for OIDC users; fallback to session token in test mode."""
+    async def _catalog_token(self, session, role: str, access: str, owned: list, shared: list) -> str:
+        """A personal Polaris token scoped to the session's team and environment.
+
+        Issuing one binds the scope roles (many catalog calls), so a token is reused until shortly before it
+        expires, or until the team's role, databases or received shares change. Removing a user from the team
+        unbinds the roles at once, which also ends a cached token. Sessions signed in with a principal's own
+        credentials (no Keycloak identity) use their session token.
+        """
         if not session.oidc_subject:
             return session.token
-        user_id = session.user_id
-        lock = self._user_locks.setdefault(user_id, asyncio.Lock())
+        key = (session.user_id, session.team, session.environment, access)
+        scope = (
+            role,
+            frozenset(d["id"] for d in owned),
+            frozenset((d["id"], json.dumps(d.get("sharedObjects"), sort_keys=True)) for d in shared),
+        )
 
-        def issue():
-            provider = self.directory.metadata
-            read_role, write_role, shares_role = provider.reconcile_user_scope(user_id, team, environment, role)
-            roles = (write_role if access == "write" else read_role, shares_role)
-            for attempt in (1, 2):
-                if user_id not in self._user_credentials:
-                    self._user_credentials[user_id] = provider.reset_user_secret(user_id)
-                secret = self._user_credentials[user_id]
-                try:
-                    return provider.principal_token(secret["clientId"], secret["clientSecret"], roles)["access_token"]
-                except ServiceError as exc:
-                    self._user_credentials.pop(user_id, None)
-                    if exc.status != 401 or attempt == 2:
-                        raise
+        def cached():
+            hit = self._tokens.get(key)
+            return hit[2] if hit and hit[0] > time.monotonic() and hit[1] == scope else None
 
+        if token := cached():
+            return token
+        lock = self._user_locks.setdefault(session.user_id, asyncio.Lock())
         async with lock:
-            return await run_in_threadpool(issue)
+            if token := cached():
+                return token
+            issued = await run_in_threadpool(
+                self.directory.metadata.issue_user_token,
+                session.user_id, session.team, session.environment, role, access,
+            )
+            now = time.monotonic()
+            self._tokens = {k: v for k, v in self._tokens.items() if v[0] > now}
+            self._tokens[key] = (now + max(0, int(issued.get("expires_in", 0)) - TOKEN_MARGIN), scope,
+                                 issued["access_token"])
+            return issued["access_token"]
 
     def invalidate_tree(self, team: str | None = None, environment: str | None = None):
         if team is None:
@@ -146,7 +180,7 @@ class SqlService:
                     seen.add(key)
                     queue.append(list(child))
         namespaces.sort(key=lambda n: n["name"])
-        return {"id": db["id"], "name": db["name"], "shared": False, "namespaces": namespaces}
+        return {"id": db["id"], "name": db["sqlName"], "label": db["name"], "shared": False, "namespaces": namespaces}
 
     @staticmethod
     def _shared_database_node(db: dict) -> dict:
@@ -169,7 +203,7 @@ class SqlService:
             }
             for ns, objs in sorted(grouped.items())
         ]
-        return {"id": db["id"], "name": db["name"], "shared": True, "namespaces": namespaces}
+        return {"id": db["id"], "name": db["sqlName"], "label": db["name"], "shared": True, "namespaces": namespaces}
 
     async def catalog_tree(
         self, session, *, team: str | None = None, environment: str | None = None, refresh: bool = False
@@ -206,7 +240,7 @@ class SqlService:
             raise ServiceError(422, "Object kind must be 'table' or 'view'.")
         scoped, _, _, owned, shared = await run_in_threadpool(self._context, session, team, environment)
         all_dbs = [*owned, *shared]
-        target = next((d for d in all_dbs if d["id"] == database or d["name"] == database), None)
+        target = next((d for d in all_dbs if database in (d["id"], d["sqlName"], d["name"])), None)
         if not target:
             raise ServiceError(404, f"Database '{database}' is not available in this team and environment.")
         is_shared = target in shared
@@ -246,7 +280,7 @@ class SqlService:
         return {
             "kind": kind,
             "database": target["id"],
-            "databaseName": target["name"],
+            "databaseName": target["sqlName"],
             "namespace": namespace,
             "name": name,
             "shared": is_shared,
@@ -280,12 +314,9 @@ class SqlService:
         if len(sql or "") > 200_000:
             raise ServiceError(422, "SQL text exceeds the 200 KB limit.")
 
-        row_limit = self.default_rows if limit is None else limit
-        if row_limit < 1 or row_limit > self.max_rows:
-            raise ServiceError(422, f"Row limit must be between 1 and {self.max_rows}.")
-        query_timeout = self.query_timeout if timeout is None else timeout
-        if query_timeout < 5 or query_timeout > self.max_query_timeout:
-            raise ServiceError(422, f"Timeout must be between 5 and {self.max_query_timeout} seconds.")
+        # The request's limit and timeout are upper bounds, lowered to what this platform allows.
+        row_limit = min(self.default_rows if limit is None else max(1, limit), self.max_rows)
+        query_timeout = min(self.query_timeout if timeout is None else max(5, timeout), self.max_query_timeout)
 
         try:
             statements = parse_statements(sql)
@@ -302,14 +333,14 @@ class SqlService:
         resolved_default = None
         if default_database:
             match = next(
-                (d for d in [*owned, *shared] if d["id"] == default_database or d["name"] == default_database),
+                (d for d in [*owned, *shared] if default_database in (d["id"], d["name"], d["sqlName"])),
                 None,
             )
             if not match:
                 raise ServiceError(422, f"Unknown database '{default_database}'.")
-            resolved_default = match["name"]
+            resolved_default = match["sqlName"]
 
-        catalog_token = await self._catalog_token(scoped, scoped.team, scoped.environment, role, mode)
+        catalog_token = await self._catalog_token(scoped, role, mode, owned, shared)
         catalog_uri = self.directory.url.rstrip("/") + "/api/catalog"
         public_s3 = [u for u in (self.s3_public, self.s3_internal) if u]
 
@@ -335,6 +366,7 @@ class SqlService:
             "sharedDatabases": shared,
             "defaultDatabase": resolved_default,
             "limit": row_limit,
+            "maxBytes": self.max_result_bytes,
             "timeout": query_timeout,
             "threads": self.duckdb_threads,
             "memory": self.duckdb_memory,
@@ -342,6 +374,11 @@ class SqlService:
 
         try:
             outcome = await self.executor.execute(scoped.user_id, worker_payload)
+            if outcome.get("errorCode") == "catalog_unauthorized" and scoped.oidc_subject:
+                # The cached token's roles were unbound and bound again (a membership change): issue a new one.
+                self._tokens.pop((scoped.user_id, scoped.team, scoped.environment, mode), None)
+                worker_payload["catalogToken"] = await self._catalog_token(scoped, role, mode, owned, shared)
+                outcome = await self.executor.execute(scoped.user_id, worker_payload)
         except ServiceError as exc:
             self.store.finish_query_run(run_record["id"], status="error", error=str(exc))
             raise
@@ -361,6 +398,7 @@ class SqlService:
                 statements=outcome.get("statements") or [],
                 columns=columns,
                 rows=rows,
+                result_bytes=outcome.get("responseBytes", 0),
                 result_ttl=self.result_ttl,
             )
             if mode == "write":

@@ -36,6 +36,7 @@ class Settings:
     launcher_url: str
     launcher_token: str = field(repr=False)
     max_notebooks: int = 8
+    max_per_user: int = 3
     examples_enabled: bool = True
     start_seconds: int = 60
     contract: str = ">=1.1,<2"
@@ -56,6 +57,7 @@ class Settings:
             launcher_url=env.get("LAUNCHER_URL", "http://nb-launcher:3026").rstrip("/"),
             launcher_token=env.get("LAUNCHER_TOKEN", ""),
             max_notebooks=max(1, int(env.get("MAX_NOTEBOOKS", "8"))),
+            max_per_user=max(1, int(env.get("NOTEBOOKS_MAX_PER_USER", "3"))),
             examples_enabled=flag(env.get("NOTEBOOK_EXAMPLES", "true"), default=True),
             start_seconds=max(10, int(env.get("NOTEBOOK_START_SECONDS", "60"))),
             contract=contract_range(),

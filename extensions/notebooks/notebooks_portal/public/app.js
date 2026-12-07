@@ -81,7 +81,7 @@
   }
 
   async function refreshWhoami() {
-    state.whoami = await api('GET', '/whoami');
+    state.whoami = await api('GET', '/me');
     const memberships = state.whoami.memberships || [];
     if (!state.team || !memberships.some(m => m.team === state.team)) {
       state.team = memberships[0]?.team || null;
@@ -307,7 +307,7 @@
       d => d.team === state.team && d.environment === state.environment && d.status === 'ready',
     );
     const shared = (state.whoami.sharedDatabases || []).filter(
-      d => d.environment === state.environment && (d.recipientTeams || [d.sharedWithTeam]).includes(state.team),
+      d => d.environment === state.environment && d.recipientTeams.includes(state.team),
     );
     if (!owned.length && !shared.length) {
       dbList.append(make('p', 'small muted', 'No databases in this team and environment yet.'));
@@ -463,17 +463,13 @@
       });
       IcebergSettings.link($('settings-link'));
       if (window.IcebergApps) {
-        IcebergApps.mount($('apps'), {
-          workspace: state.whoami.platform.userPortalPages || [],
-          extensions: state.whoami.platform.extensions || [],
-          current: 'notebooks',
-        });
+        IcebergApps.mount($('apps'), {...state.whoami.apps, current: state.whoami.extension});
       }
       if (window.IcebergAccount) {
         IcebergAccount.mount($('account'), {
           name: state.whoami.user.name,
           details: IcebergAccount.teams(state.whoami.memberships || []),
-          guide: state.whoami.platform.userPortalUrl ? `${state.whoami.platform.userPortalUrl}/#guide` : undefined,
+          guide: state.whoami.userPortalUrl ? `${state.whoami.userPortalUrl}/#guide` : undefined,
           signOut: async () => {
             const res = await fetch('/auth/logout', {
               method: 'POST',

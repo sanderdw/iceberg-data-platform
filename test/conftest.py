@@ -64,9 +64,11 @@ class MemoryPolaris(PolarisProvider):
     """In-memory implementation of Polaris's wire protocol, not the domain rules."""
 
     def __init__(self):
-        self.env = {}
+        self.env = {"POLARIS_CLIENT_SECRET": "root-secret"}
         self.public_url = "http://localhost:8181"
         self.resources = {"catalogs": {}, "principals": {}, "principal-roles": {}}
+        # Each principal's current client secret, as Polaris keeps it.
+        self.principal_secrets = {}
         self.grants = set()
         # Catalog roles with their securable grants; `missing` are dropped tables and views.
         self.catalog_roles = {}
@@ -119,6 +121,9 @@ class MemoryPolaris(PolarisProvider):
             if name in objects:
                 raise ServiceError(409, "duplicate")
             resource.update(entityVersion=1, createTimestamp=1000000000000)
+            if kind == "principals":
+                resource["clientId"] = name
+                self.principal_secrets[name] = "secret"
             objects[name] = resource
             return (
                 {
@@ -159,9 +164,10 @@ class MemoryPolaris(PolarisProvider):
         if parts[0] == "principals" and parts[2] == "reset" and method == "POST":
             if parts[1] not in self.resources["principals"]:
                 raise ServiceError(404, "missing")
+            self.principal_secrets[parts[1]] = (body or {}).get("clientSecret") or "rotated-secret"
             return {
                 "principal": copy.deepcopy(self.resources["principals"][parts[1]]),
-                "credentials": {"clientId": parts[1], "clientSecret": "rotated-secret"},
+                "credentials": {"clientId": parts[1], "clientSecret": self.principal_secrets[parts[1]]},
             }
         if parts[0] != "catalogs" or parts[2] != "catalog-roles":
             return None

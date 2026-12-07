@@ -1,6 +1,7 @@
 """Core SQL Workbench tests: parser, RustFS saved-query store, user_portal REST/MCP API, and worker hardening."""
 
 import io
+import json
 from unittest.mock import Mock
 
 import httpx
@@ -116,10 +117,22 @@ def test_sql_parser_classifies_read_write_views_and_blocks_dangerous_commands():
         with pytest.raises(ValueError):
             parse_statements(blocked)
 
+    # DuckDB runs the wrapped statement under EXPLAIN ANALYZE, so EXPLAIN is checked as what it wraps.
+    for explained, kind in (
+        ("EXPLAIN ANALYZE SELECT 2", "read"),
+        ("EXPLAIN ANALYZE DELETE FROM t", "write"),
+        ("EXPLAIN (FORMAT json, ANALYZE) CREATE TABLE t AS SELECT 1", "write"),
+        ("EXPLAIN /* note */ ANALYZE INSERT INTO t VALUES (1)", "write"),
+    ):
+        assert [s.kind for s in parse_statements(explained)] == [kind], explained
+    for blocked in ("EXPLAIN ANALYZE COPY t TO 's3://b/x'", "EXPLAIN (ANALYZE) ATTACH 'x.db'", "EXPLAIN"):
+        with pytest.raises(ValueError):
+            parse_statements(blocked)
+
 
 def test_rustfs_saved_query_store_and_exports():
     s3 = FakeS3Storage()
-    store = SqlStore(s3, bucket="portal-sql-state")
+    store = SqlStore(s3)
     assert isinstance(store._saved, RustFsSavedQueryBackend)
 
     created = store.create_saved_query(
@@ -153,6 +166,8 @@ def test_rustfs_saved_query_store_and_exports():
         "team-" + "a" * 32, "development", created["id"], sql_text="SELECT 42", author_name="bob"
     )
     assert updated["sql"] == "SELECT 42" and updated["updatedBy"] == "bob"
+    # One object per team and environment: listing is one read.
+    assert list(s3.buckets["portal-sql-state"]) == ["saved-queries/" + "team-" + "a" * 32 + "/development.json"]
     assert store.delete_saved_query("team-" + "a" * 32, "development", created["id"]) is True
     assert store.list_saved_queries("team-" + "a" * 32, "development") == []
 
@@ -161,6 +176,60 @@ def test_rustfs_saved_query_store_and_exports():
     assert b"id,name\r\n1,Alpha\r\n2,\r\n" == serialize_csv(cols, rows)
     pq = serialize_parquet(cols, rows)
     assert pq[:4] == b"PAR1" and pq[-4:] == b"PAR1"
+
+    # Parquet keeps the column types when every value converts; anything else stays text.
+    import duckdb
+
+    typed = serialize_parquet(
+        [{"name": "n", "type": "BIGINT"}, {"name": "d", "type": "DATE"}, {"name": "j", "type": "STRUCT(a INTEGER)"},
+         {"name": "big", "type": "HUGEINT"}],
+        [[1, "2026-01-02", '{"a": 1}', "170141183460469231731687303715884105727"], [None, None, None, None]],
+    )
+    conn = duckdb.connect()
+    path = __import__("pathlib").Path(__import__("tempfile").mkdtemp()) / "t.parquet"
+    path.write_bytes(typed)
+    assert [r[1] for r in conn.execute(f"DESCRIBE SELECT * FROM '{path}'").fetchall()] == [
+        "BIGINT", "DATE", "VARCHAR", "VARCHAR"]
+
+    # The result cache keeps results within its byte budget, oldest out first.
+    cache = SqlStore(cache_bytes=1000)
+    for i in range(3):
+        run = cache.create_query_run(team="t", environment="development", owner_id="u", owner_name="u",
+                                     mode="read", default_database=None, sql_text="SELECT 1")
+        cache.finish_query_run(run["id"], status="success", columns=cols, rows=rows, result_bytes=400)
+        last = run["id"]
+    assert len(cache._results) == 2 and cache.get_query_result(last)
+    run = cache.create_query_run(team="t", environment="development", owner_id="u", owner_name="u",
+                                 mode="read", default_database=None, sql_text="SELECT 1")
+    cache.finish_query_run(run["id"], status="success", columns=cols, rows=rows, result_bytes=5000)
+    assert cache.get_query_result(run["id"]) is None
+
+
+def test_sql_names_are_unique_and_never_reserved():
+    from user_portal.sql.service import assign_sql_names
+
+    owned = [{"id": "db-1", "name": "sales"}, {"id": "db-2", "name": "temp"}]
+    shared = [{"id": "db-3", "name": "sales"}, {"id": "db-4", "name": "sales"}, {"id": "db-5", "name": "partner"}]
+    assign_sql_names(owned, shared)
+    assert [d["sqlName"] for d in owned + shared] == ["sales", "temp_db", "sales_shared", "sales_shared_2", "partner"]
+
+
+def test_deleting_a_team_deletes_its_saved_queries():
+    p = MemoryPolaris()
+    p.storage = FakeS3Storage()
+    from server.storage import RustFSStorage
+
+    p.storage.delete_team_state = lambda team: RustFSStorage.delete_team_state(p.storage, team)
+    team = p.save_team(TeamInput(name="energy"))["id"]
+    other = p.save_team(TeamInput(name="other"))["id"]
+    p.create_user(UserInput(name="alice", memberships=members([other], "writer")))
+    store = SqlStore(p.storage)
+    for t in (team, other):
+        store.create_saved_query(team=t, environment="development", name="q", description="", sql_text="SELECT 1",
+                                 default_database=None, author_id="u", author_name="u")
+    p.delete_team(team)
+    assert store.list_saved_queries(team, "development") == []
+    assert len(store.list_saved_queries(other, "development")) == 1
 
 
 def test_user_portal_sql_api_end_to_end():
@@ -322,3 +391,157 @@ def test_sql_worker_runner_enforces_local_filesystem_lock_and_proxy_scrubbing():
         assert uri.startswith("http://127.0.0.1:")
     finally:
         proxy.close()
+
+
+def test_personal_catalog_tokens_are_reused_until_the_scope_changes():
+    import asyncio
+    from types import SimpleNamespace
+
+    from user_portal.sql.service import SqlService
+
+    issued = []
+
+    def issue_user_token(user_id, team, environment, role, access):
+        issued.append((user_id, team, environment, role, access))
+        return {"access_token": f"token-{len(issued)}", "expires_in": 3600}
+
+    directory = SimpleNamespace(metadata=SimpleNamespace(issue_user_token=issue_user_token))
+    service = SqlService(directory, SqlStore(), FakeSqlExecutor(), env={})
+    session = SimpleNamespace(oidc_subject="sub", user_id="portal-1", team="team-a", environment="development",
+                              token="keycloak")
+    owned, shared = [{"id": "db-1", "name": "sales"}], []
+
+    async def run():
+        first = await service._catalog_token(session, "writer", "read", owned, shared)
+        assert await service._catalog_token(session, "writer", "read", owned, shared) == first
+        # Another access level, a new database or a changed role issues a new token.
+        await service._catalog_token(session, "writer", "write", owned, shared)
+        await service._catalog_token(session, "writer", "read", [*owned, {"id": "db-2", "name": "x"}], shared)
+        await service._catalog_token(session, "reader", "read", owned, shared)
+
+    asyncio.run(run())
+    assert [i[3:] for i in issued] == [("writer", "read"), ("writer", "write"), ("writer", "read"), ("reader", "read")]
+
+
+def test_runner_caps_result_bytes_and_binds_only_named_shares():
+    from user_portal.sql_worker.runner import MAX_TEXT_CHARS, referenced_names
+
+    capped = run_job({
+        "queryId": "q-bytes", "mode": "read",
+        "sql": "SELECT repeat('x', 1000) AS t FROM range(5000)",
+        "catalogToken": "t", "catalogUri": "http://127.0.0.1:9/api/catalog", "internalS3Endpoint": "http://rustfs:9000",
+        "limit": 5000, "maxBytes": 100_000,
+    })
+    assert capped["ok"] and capped["truncated"] and 90 <= len(capped["rows"]) < 100
+
+    huge = run_job({
+        "queryId": "q-cell", "mode": "read", "sql": "SELECT repeat('y', 200000) AS t",
+        "catalogToken": "t", "catalogUri": "http://127.0.0.1:9/api/catalog", "internalS3Endpoint": "http://rustfs:9000",
+    })
+    assert len(huge["rows"][0][0]) == MAX_TEXT_CHARS + len("… [cut]")
+
+    names = referenced_names(parse_statements('SELECT * FROM sales_shared.raw.orders o JOIN "Partner".x.y USING (id)'))
+    assert {"sales_shared", "partner"} <= names and "other_share" not in names
+
+    # A share the SQL does not name is never loaded (its catalog is unreachable here).
+    ok = run_job({
+        "queryId": "q-lazy", "mode": "read", "sql": "SELECT 1",
+        "catalogToken": "t", "catalogUri": "http://127.0.0.1:9/api/catalog", "internalS3Endpoint": "http://rustfs:9000",
+        "sharedDatabases": [{"id": "db-9", "name": "far", "sqlName": "far",
+                             "sharedObjects": [{"kind": "table", "namespace": ["a"], "name": "b"}]}],
+    })
+    assert ok["ok"], ok
+
+
+def test_sql_worker_refuses_to_start_or_run_without_its_token():
+    from user_portal.sql_worker.app import create_worker_app
+
+    with pytest.raises(RuntimeError):
+        create_worker_app(worker_token="")
+    app = create_worker_app(worker_token="w" * 40)
+    with TestClient(app) as client:
+        assert client.post("/run", json={"queryId": "q", "mode": "read", "sql": "SELECT 1", "catalogToken": "t",
+                                         "catalogUri": "u", "internalS3Endpoint": "s"}).status_code == 403
+
+
+def test_parser_reads_summarize_and_pivot_and_blocks_secrets():
+    for read in ("SUMMARIZE SELECT 1", "SUMMARIZE t", "PIVOT t ON a USING sum(b)"):
+        assert [s.kind for s in parse_statements(read)] == ["read"], read
+    for blocked in ("CREATE SECRET s (TYPE http)", "CREATE OR REPLACE PERSISTENT SECRET s (TYPE s3)",
+                    "DROP SECRET s", "RESET threads"):
+        with pytest.raises(ValueError):
+            parse_statements(blocked)
+
+
+def test_a_refused_cached_token_is_issued_again_once():
+    import asyncio
+    from types import SimpleNamespace
+
+    from user_portal.sql.service import SqlService
+
+    issued = []
+
+    def issue_user_token(*args):
+        issued.append(args)
+        return {"access_token": f"token-{len(issued)}", "expires_in": 3600}
+
+    class Executor(FakeSqlExecutor):
+        def __init__(self):
+            super().__init__()
+            self.tokens = []
+
+        async def execute(self, user_id, payload):
+            self.tokens.append(payload["catalogToken"])
+            if len(self.tokens) == 2:
+                # The roles behind the cached token were unbound and bound again.
+                return {"ok": False, "error": "Unauthorized_401", "errorCode": "catalog_unauthorized"}
+            return await super().execute(user_id, payload)
+
+    executor = Executor()
+    service = SqlService(SimpleNamespace(metadata=SimpleNamespace(issue_user_token=issue_user_token)), SqlStore(),
+                         executor, env={})
+    service._context = lambda *a: (SimpleNamespace(oidc_subject="s", user_id="u", team="t", environment="development",
+                                                   name="u", token="k"), {}, "reader", [], [])
+    service.directory.url = "http://polaris:8181"
+    session = SimpleNamespace()
+    for _ in range(2):
+        result = asyncio.run(service.run_query(session, sql="SELECT 1"))
+        assert result["status"] == "success"
+    assert executor.tokens == ["token-1", "token-1", "token-2"]
+
+
+def test_replacing_a_view_reuses_an_identical_version_and_adds_a_changed_one(monkeypatch):
+    """Iceberg keeps one copy of identical view versions; a replace with unchanged SQL makes that one current."""
+    import duckdb
+
+    from user_portal.sql.parser import ViewCreateSpec
+    from user_portal.sql_worker import runner
+
+    schema = {"type": "struct", "schema-id": 0, "fields": [{"id": 1, "name": "x", "required": False, "type": "int"}]}
+    existing = {"version-id": 1, "schema-id": 0, "default-namespace": ["ns"],
+                "representations": [{"type": "sql", "sql": "SELECT 1::INTEGER AS x", "dialect": "duckdb"}]}
+    sent = []
+
+    def handler(request):
+        if request.url.path.endswith("/config"):
+            return httpx.Response(200, json={"defaults": {}, "overrides": {"prefix": "db"}})
+        if request.method == "GET":
+            return httpx.Response(200, json={"metadata": {
+                "view-uuid": "u-1", "versions": [existing, {**existing, "version-id": 2, "representations": [
+                    {"type": "sql", "sql": "SELECT 2::INTEGER AS x", "dialect": "duckdb"}]}], "schemas": [schema]}})
+        sent.append(json.loads(request.read()))
+        return httpx.Response(200, json={"metadata": {}})
+
+    real_client = httpx.Client
+    monkeypatch.setattr(runner.httpx, "Client", lambda **kw: real_client(transport=httpx.MockTransport(handler), **kw))
+
+    def replace(sql):
+        spec = ViewCreateSpec(None, ["ns"], "v", True, sql, sql)
+        return runner.create_or_replace_view(duckdb.connect(), "http://p/api/catalog", "db", "t", spec, ["ns"], "2.0.1")
+
+    assert replace("SELECT 1::INTEGER AS x")["version"] == 1
+    assert sent[-1]["updates"] == [{"action": "set-current-view-version", "view-version-id": 1}]
+    assert replace("SELECT 3::INTEGER AS x")["version"] == 3
+    actions = [u["action"] for u in sent[-1]["updates"]]
+    assert actions == ["add-view-version", "set-current-view-version"]
+    assert sent[-1]["updates"][1]["view-version-id"] == 3

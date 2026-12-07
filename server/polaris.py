@@ -6,6 +6,8 @@ Reversible multi-provider changes compensate in reverse order. Deletion keeps it
 catalog as a durable retry marker until last.
 """
 
+import hashlib
+import hmac
 import json
 import logging
 import secrets
@@ -378,6 +380,7 @@ class PolarisProvider:
                 self.delete_automation(item["id"])
             self.delete_team_scope_roles(id)
             self.remove(f"/principal-roles/{enc(id)}")
+        self.storage.delete_team_state(id)
 
     def database(self, catalog):
         p = catalog["properties"]
@@ -1570,9 +1573,30 @@ class PolarisProvider:
             self.remove(f"/principal-roles/{enc(id + suffix)}")
         self.remove(path)
 
-    def reset_automation_secret(self, id):
-        # `reset` keeps the client ID and ends the previous secret at once.
-        return self.management(f"/principals/{enc(id)}/reset", "POST", {})["credentials"]
+    def principal_secret(self, name):
+        """The client secret this platform sets on a user or automation principal.
+
+        Derived from the platform's own Polaris secret, so every process and replica (Bridge, user portal)
+        sets the same value: a reset by one never ends the tokens another is about to request.
+        """
+        key = self.env.get("POLARIS_CLIENT_SECRET", "").encode()
+        return hmac.new(key, b"principal-secret\0" + name.encode(), hashlib.sha256).hexdigest()
+
+    def scoped_token(self, principal, roles):
+        """A Polaris token for `principal` (its JSON) carrying only `roles`; sets the derived secret when needed."""
+        name, client_id = principal["name"], principal["clientId"]
+        secret = self.principal_secret(name)
+        try:
+            return self.principal_token(client_id, secret, roles)
+        except ServiceError as exc:
+            if exc.status != 401:
+                raise
+        # New principal, a restore, or a changed platform secret: `reset` keeps the client ID.
+        self.management(f"/principals/{enc(name)}/reset", "POST", {"clientId": client_id, "clientSecret": secret})
+        return self.principal_token(client_id, secret, roles)
+
+    def automation_token(self, id, role):
+        return self.scoped_token(self.require(f"/principals/{enc(id)}"), role)
 
     @staticmethod
     def scope_role_name(team, environment, access):
@@ -1747,13 +1771,25 @@ class PolarisProvider:
                     raise
         return read_role, write_role, shares_role
 
-    def reset_user_secret(self, id):
-        """Reset the unused Polaris client secret of a Keycloak-linked user principal for Bridge-minted tokens."""
-        principal = self.require_user(f"/principals/{enc(id)}")
+    def issue_user_token(self, user_id, team, environment, role, access):
+        """A personal Polaris token for `user_id`, scoped to one team and environment (Bridge and SQL workbench).
+
+        `role` is the caller's team role as just checked. The scope roles are bound, then the membership is
+        read again: an administrator removing or downgrading the user meanwhile unbinds them, and a binding
+        made after that would otherwise outlive it.
+        """
+        if access == "write" and role == "reader":
+            raise ServiceError(403, "Your role in this team is read-only.")
+        principal = self.require_user(f"/principals/{enc(user_id)}")
         p = principal["properties"]
         if not p.get("portal.oidc-subject") or p.get("portal.identity-status", "linked") != "linked":
             raise ServiceError(403, "Personal catalog tokens require a linked Keycloak identity.")
-        return self.management(f"/principals/{enc(id)}/reset", "POST", {})["credentials"]
+        read_role, write_role, shares_role = self.reconcile_user_scope(user_id, team, environment, role)
+        principal = self.require_user(f"/principals/{enc(user_id)}")
+        if self.memberships(principal["properties"]).get(team) != role:
+            self.revoke_user_scope_roles(user_id, teams={team})
+            raise ServiceError(409, "Your membership of this team changed. Try again.")
+        return self.scoped_token(principal, (write_role if access == "write" else read_role, shares_role))
 
     def principal_token(self, client_id, secret, role):
         """A Polaris token carrying one or more explicit principal roles."""

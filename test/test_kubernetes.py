@@ -16,23 +16,21 @@ def test_kube_client_reads_the_rotating_token_and_follows_pages(tmp_path):
 
     def api(request):
         seen.append((request.headers["authorization"], dict(request.url.params)))
-        if request.url.params.get("continue") == "next":
-            return httpx.Response(200, json={"items": [{"n": 2}], "metadata": {}})
-        if request.url.path.endswith("/missing"):
-            return httpx.Response(404, json={"reason": "NotFound"})
         if request.url.path.endswith("/forbidden"):
             return httpx.Response(403, json={"reason": "Forbidden"})
+        if request.url.params.get("continue") == "next":
+            return httpx.Response(200, json={"items": [{"n": 2}], "metadata": {}})
         return httpx.Response(200, json={"items": [{"n": 1}], "metadata": {"continue": "next"}})
 
     kube = Kube("https://api", token_file=token, transport=httpx.MockTransport(api))
     token.write_text("first\n")
-    assert kube.list("/api/v1/pods", "a=b") == [{"n": 1}, {"n": 2}]
-    assert seen[0] == ("Bearer first", {"limit": "500", "labelSelector": "a=b"})
+    assert kube.list("/api/v1/pods") == [{"n": 1}, {"n": 2}]
+    assert seen[0] == ("Bearer first", {"limit": "500"})
+    assert seen[1] == ("Bearer first", {"limit": "500", "continue": "next"})
     token.write_text("rotated")
-    assert kube.get("/api/v1/missing", missing_ok=True) is None
-    assert seen[-1][0] == "Bearer rotated"
     with pytest.raises(KubeError, match="403: Forbidden"):
-        kube.get("/api/v1/forbidden")
+        kube.list("/api/v1/forbidden")
+    assert seen[-1][0] == "Bearer rotated"
 
 
 def test_monitor_rows_from_pods_and_metrics():

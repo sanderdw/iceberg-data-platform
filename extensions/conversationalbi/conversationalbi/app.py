@@ -21,7 +21,16 @@ from starlette.exceptions import HTTPException
 from . import api, evaluation
 from .agent.agui import create_agent, create_agent_app
 from .agent.models import resolve_model
-from .auth import COOKIE, LOGIN_COOKIE, LOGIN_SECONDS, SILENT_COOKIE, SILENT_SECONDS, BrowserLogin, TokenVerifier
+from .auth import (
+    COOKIE,
+    LOGIN_COOKIE,
+    LOGIN_SECONDS,
+    SESSION_SECONDS,
+    SILENT_COOKIE,
+    SILENT_SECONDS,
+    BrowserLogin,
+    TokenVerifier,
+)
 from .bridge_client import BridgeClient
 from .catalog import Catalog
 from .config import VERSION, Settings
@@ -238,13 +247,14 @@ def create_app(settings=None, *, bridge=None, verifier=None, catalog=None, execu
         response = RedirectResponse(target, status_code=303)
         response.delete_cookie(LOGIN_COOKIE, path="/auth/callback", httponly=True, secure=settings.secure,
                                samesite="lax")
-        response.set_cookie(COOKIE, session_id, max_age=28800, httponly=True, secure=settings.secure, samesite="lax")
+        response.set_cookie(COOKIE, session_id, max_age=SESSION_SECONDS, httponly=True, secure=settings.secure,
+                            samesite="lax")
         return response
 
     @app.post("/auth/logout", include_in_schema=False)
-    def auth_logout(request: Request):
+    async def auth_logout(request: Request):
         api.require_json_write(request)
-        target = login.logout(request.cookies.get(COOKIE))
+        target = await login.logout(request.cookies.get(COOKIE))
         response = JSONResponse({"logoutUrl": target})
         response.delete_cookie(COOKIE, httponly=True, secure=settings.secure, samesite="lax")
         return response

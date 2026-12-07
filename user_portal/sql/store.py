@@ -1,9 +1,15 @@
-"""Saved queries in RustFS (S3) + bounded in-memory query history and result cache."""
+"""Saved queries in RustFS (S3) + bounded in-memory query history and result cache.
+
+Saved queries of one team and environment are one JSON object, `saved-queries/<team>/<environment>.json`
+in the `portal-sql-state` bucket: one read lists them, and the user portal (a single replica) changes them
+under a lock, so two people cannot save the same name at once. Deleting a team deletes its saved queries.
+"""
 
 import csv
 import io
 import json
 import os
+import re
 import tempfile
 import threading
 import time
@@ -13,12 +19,16 @@ from pathlib import Path
 from uuid import uuid4
 
 from server.models import ServiceError
+from server.storage import SQL_STATE_BUCKET, SQL_STATE_PREFIX
 
-DEFAULT_BUCKET = "portal-sql-state"
-SAVED_PREFIX = "saved-queries"
 MAX_RUNS_PER_USER = 200
 MAX_TOTAL_RUNS = 2000
-MAX_CACHED_RESULTS = 100
+# DuckDB types a Parquet export keeps; others (nested, binary, intervals, 128-bit integers, which Parquet
+# would turn into doubles) are exported as text.
+EXPORT_TYPES = re.compile(
+    r"^(BOOLEAN|TINYINT|SMALLINT|INTEGER|BIGINT|UTINYINT|USMALLINT|UINTEGER|UBIGINT|FLOAT|DOUBLE"
+    r"|DECIMAL\(\d+,\s*\d+\)|DATE|TIME|TIMESTAMP|TIMESTAMP WITH TIME ZONE|UUID|VARCHAR)$"
+)
 
 
 def now_iso() -> str:
@@ -35,37 +45,43 @@ def serialize_csv(columns: list[dict], rows: list[list]) -> bytes:
 
 
 def serialize_parquet(columns: list[dict], rows: list[list]) -> bytes:
-    """Serialize query results to Parquet using DuckDB in-memory (no extra dependencies)."""
+    """Serialize query results to Parquet with DuckDB, keeping each column's type when every value converts."""
     import duckdb
 
     if not columns:
         columns = [{"name": "empty", "type": "VARCHAR"}]
+    names = [f'"{c["name"].replace(chr(34), chr(34) * 2)}"' for c in columns]
     with tempfile.TemporaryDirectory(prefix="iceberg-sql-export-") as tmp:
         out_path = Path(tmp) / "result.parquet"
         conn = duckdb.connect(":memory:")
         try:
-            col_defs = ", ".join(
-                f'"{c["name"].replace(chr(34), chr(34) * 2)}" VARCHAR' for c in columns
-            )
-            conn.execute(f"CREATE TABLE export_data ({col_defs})")
+            conn.execute(f"CREATE TABLE export_data ({', '.join(f'{n} VARCHAR' for n in names)})")
             if rows:
                 placeholders = ", ".join("?" for _ in columns)
-                normalized = [
-                    [None if v is None else (str(v) if not isinstance(v, str) else v) for v in r]
-                    for r in rows
-                ]
+                normalized = [[None if v is None else (v if isinstance(v, str) else str(v)) for v in r] for r in rows]
                 conn.executemany(f"INSERT INTO export_data VALUES ({placeholders})", normalized)
+            selected = []
+            for name, column in zip(names, columns, strict=True):
+                kind = str(column.get("type", "")).upper()
+                if kind != "VARCHAR" and EXPORT_TYPES.match(kind):
+                    failed = conn.execute(
+                        f"SELECT count(*) FROM export_data WHERE {name} IS NOT NULL AND TRY_CAST({name} AS {kind}) IS NULL"
+                    ).fetchone()[0]
+                    if not failed:
+                        selected.append(f"CAST({name} AS {kind}) AS {name}")
+                        continue
+                selected.append(name)
             escaped = str(out_path).replace("'", "''")
-            conn.execute(f"COPY export_data TO '{escaped}' (FORMAT PARQUET)")
+            conn.execute(f"COPY (SELECT {', '.join(selected)} FROM export_data) TO '{escaped}' (FORMAT PARQUET)")
         finally:
             conn.close()
         return out_path.read_bytes()
 
 
 class RustFsSavedQueryBackend:
-    """Team-shared saved queries stored as JSON objects in a private RustFS bucket."""
+    """The saved queries of each team and environment as one JSON object in a private RustFS bucket."""
 
-    def __init__(self, storage, bucket: str = DEFAULT_BUCKET):
+    def __init__(self, storage, bucket: str = SQL_STATE_BUCKET):
         self.storage = storage
         self.bucket = bucket
         self._bucket_ready = False
@@ -101,101 +117,64 @@ class RustFsSavedQueryBackend:
             self._bucket_ready = True
 
     @staticmethod
-    def _key(team: str, environment: str, query_id: str) -> str:
-        return f"{SAVED_PREFIX}/{team}/{environment}/{query_id}.json"
+    def _key(team: str, environment: str) -> str:
+        return f"{SQL_STATE_PREFIX}/{team}/{environment}.json"
 
-    def list(self, team: str, environment: str) -> list[dict]:
-        self._ensure_bucket()
-        prefix = f"{SAVED_PREFIX}/{team}/{environment}/"
-        items: list[dict] = []
-        token = None
-        while True:
-            kwargs = {"Bucket": self.bucket, "Prefix": prefix}
-            if token:
-                kwargs["ContinuationToken"] = token
-            resp = self.storage.call("list_objects_v2", **kwargs)
-            for obj in resp.get("Contents") or []:
-                key = obj.get("Key", "")
-                if not key.endswith(".json"):
-                    continue
-                try:
-                    raw = self.storage.call("get_object", Bucket=self.bucket, Key=key)["Body"].read()
-                    items.append(json.loads(raw.decode("utf-8")))
-                except (ServiceError, ValueError, KeyError):
-                    continue
-            if not resp.get("IsTruncated"):
-                break
-            token = resp.get("NextContinuationToken")
-        return items
-
-    def get(self, team: str, environment: str, query_id: str) -> dict | None:
+    def load(self, team: str, environment: str) -> list[dict]:
         self._ensure_bucket()
         try:
-            raw = self.storage.call("get_object", Bucket=self.bucket, Key=self._key(team, environment, query_id))[
-                "Body"
-            ].read()
-            return json.loads(raw.decode("utf-8"))
+            raw = self.storage.call("get_object", Bucket=self.bucket, Key=self._key(team, environment))["Body"].read()
         except ServiceError as exc:
             if exc.status == 404:
-                return None
+                return []
             raise
+        return json.loads(raw.decode("utf-8"))["queries"]
 
-    def put(self, record: dict) -> None:
+    def save(self, team: str, environment: str, queries: list[dict]) -> None:
         self._ensure_bucket()
         self.storage.call(
             "put_object",
             Bucket=self.bucket,
-            Key=self._key(record["team"], record["environment"], record["id"]),
-            Body=json.dumps(record).encode("utf-8"),
+            Key=self._key(team, environment),
+            Body=json.dumps({"queries": queries}).encode("utf-8"),
             ContentType="application/json",
         )
-
-    def delete(self, team: str, environment: str, query_id: str) -> None:
-        self._ensure_bucket()
-        try:
-            self.storage.call("delete_object", Bucket=self.bucket, Key=self._key(team, environment, query_id))
-        except ServiceError as exc:
-            if exc.status != 404:
-                raise
 
 
 class MemorySavedQueryBackend:
     """In-memory saved query backend for unit tests without RustFS."""
 
     def __init__(self):
-        self._items: dict[tuple[str, str, str], dict] = {}
+        self._items: dict[tuple[str, str], list[dict]] = {}
 
-    def list(self, team: str, environment: str) -> list[dict]:
-        return [dict(v) for (t, e, _), v in self._items.items() if t == team and e == environment]
+    def load(self, team: str, environment: str) -> list[dict]:
+        return json.loads(json.dumps(self._items.get((team, environment), [])))
 
-    def get(self, team: str, environment: str, query_id: str) -> dict | None:
-        item = self._items.get((team, environment, query_id))
-        return dict(item) if item else None
-
-    def put(self, record: dict) -> None:
-        self._items[(record["team"], record["environment"], record["id"])] = dict(record)
-
-    def delete(self, team: str, environment: str, query_id: str) -> None:
-        self._items.pop((team, environment, query_id), None)
+    def save(self, team: str, environment: str, queries: list[dict]) -> None:
+        self._items[(team, environment)] = json.loads(json.dumps(queries))
 
 
 class SqlStore:
     """Saved queries in RustFS (or memory in tests) + in-memory query history and result cache."""
 
-    def __init__(self, storage=None, *, bucket: str | None = None):
-        bucket_name = bucket or os.environ.get("SQL_STATE_BUCKET", DEFAULT_BUCKET)
+    def __init__(self, storage=None, *, cache_bytes: int | None = None):
         if storage is not None and hasattr(storage, "s3") and hasattr(storage, "call"):
-            self._saved = RustFsSavedQueryBackend(storage, bucket_name)
+            self._saved = RustFsSavedQueryBackend(storage)
         else:
             self._saved = MemorySavedQueryBackend()
+        self._saved_lock = threading.Lock()
         self._lock = threading.Lock()
         self._runs: OrderedDict[str, dict] = OrderedDict()
-        self._results: OrderedDict[str, tuple[float, list[dict], list[list]]] = OrderedDict()
+        # query id -> (expires, columns, rows, size in bytes); the total size stays within cache_bytes.
+        self._results: OrderedDict[str, tuple[float, list[dict], list[list], int]] = OrderedDict()
+        if cache_bytes is None:
+            cache_bytes = max(16, int(float(os.environ.get("SQL_RESULT_CACHE_MB") or 128))) * 1024 * 1024
+        self.cache_bytes = cache_bytes
 
     # --- Saved Queries ---
 
     def list_saved_queries(self, team: str, environment: str, *, search: str = "") -> list[dict]:
-        items = self._saved.list(team, environment)
+        items = self._saved.load(team, environment)
         if search:
             needle = search.strip().lower()
             items = [
@@ -207,7 +186,12 @@ class SqlStore:
         return sorted(items, key=lambda q: (q.get("updatedAt") or "", q.get("name") or ""), reverse=True)
 
     def get_saved_query(self, team: str, environment: str, query_id: str) -> dict | None:
-        return self._saved.get(team, environment, query_id)
+        return next((q for q in self._saved.load(team, environment) if q["id"] == query_id), None)
+
+    @staticmethod
+    def _check_name(queries: list[dict], name: str, query_id: str | None = None):
+        if any(q["id"] != query_id and q["name"].lower() == name.lower() for q in queries):
+            raise ServiceError(409, f"A saved query named '{name}' already exists in this environment.")
 
     def create_saved_query(
         self,
@@ -221,9 +205,6 @@ class SqlStore:
         author_id: str,
         author_name: str,
     ) -> dict:
-        existing = self._saved.list(team, environment)
-        if any(q["name"].lower() == name.lower() for q in existing):
-            raise ServiceError(409, f"A saved query named '{name}' already exists in this environment.")
         now = now_iso()
         record = {
             "id": f"sq-{uuid4().hex}",
@@ -239,7 +220,10 @@ class SqlStore:
             "createdAt": now,
             "updatedAt": now,
         }
-        self._saved.put(record)
+        with self._saved_lock:
+            queries = self._saved.load(team, environment)
+            self._check_name(queries, name)
+            self._saved.save(team, environment, [*queries, record])
         return record
 
     def update_saved_query(
@@ -254,37 +238,38 @@ class SqlStore:
         default_database: str | None = ...,
         author_name: str,
     ) -> dict | None:
-        existing = self._saved.get(team, environment, query_id)
-        if not existing:
-            return None
-        new_name = existing["name"] if name is None else name
-        if new_name.lower() != existing["name"].lower():
-            others = self._saved.list(team, environment)
-            if any(q["id"] != query_id and q["name"].lower() == new_name.lower() for q in others):
-                raise ServiceError(409, f"A saved query named '{new_name}' already exists in this environment.")
-        updated = {
-            **existing,
-            "name": new_name,
-            "description": existing["description"] if description is None else description,
-            "sql": existing["sql"] if sql_text is None else sql_text,
-            "defaultDatabase": existing["defaultDatabase"] if default_database is ... else default_database,
-            "updatedBy": author_name,
-            "updatedAt": now_iso(),
-        }
-        self._saved.put(updated)
+        with self._saved_lock:
+            queries = self._saved.load(team, environment)
+            existing = next((q for q in queries if q["id"] == query_id), None)
+            if not existing:
+                return None
+            new_name = existing["name"] if name is None else name
+            self._check_name(queries, new_name, query_id)
+            updated = {
+                **existing,
+                "name": new_name,
+                "description": existing["description"] if description is None else description,
+                "sql": existing["sql"] if sql_text is None else sql_text,
+                "defaultDatabase": existing["defaultDatabase"] if default_database is ... else default_database,
+                "updatedBy": author_name,
+                "updatedAt": now_iso(),
+            }
+            self._saved.save(team, environment, [updated if q["id"] == query_id else q for q in queries])
         return updated
 
     def delete_saved_query(self, team: str, environment: str, query_id: str) -> bool:
-        existing = self._saved.get(team, environment, query_id)
-        if not existing:
-            return False
-        self._saved.delete(team, environment, query_id)
+        with self._saved_lock:
+            queries = self._saved.load(team, environment)
+            kept = [q for q in queries if q["id"] != query_id]
+            if len(kept) == len(queries):
+                return False
+            self._saved.save(team, environment, kept)
         return True
 
     # --- In-Memory Query History & Result Cache ---
 
     def _evict_expired(self, now: float):
-        expired = [k for k, (exp, _, _) in self._results.items() if exp <= now]
+        expired = [k for k, entry in self._results.items() if entry[0] <= now]
         for k in expired:
             self._results.pop(k, None)
 
@@ -352,6 +337,7 @@ class SqlStore:
         statements: list[dict] | None = None,
         columns: list[dict] | None = None,
         rows: list[list] | None = None,
+        result_bytes: int = 0,
         result_ttl: int = 900,
     ) -> dict | None:
         now = time.monotonic()
@@ -375,10 +361,10 @@ class SqlStore:
                 }
             )
             self._evict_expired(now)
-            if columns is not None and rows is not None:
-                self._results[query_id] = (now + result_ttl, columns, rows)
+            if columns is not None and rows is not None and result_bytes <= self.cache_bytes:
+                self._results[query_id] = (now + result_ttl, columns, rows, result_bytes)
                 self._results.move_to_end(query_id)
-                while len(self._results) > MAX_CACHED_RESULTS:
+                while sum(entry[3] for entry in self._results.values()) > self.cache_bytes:
                     self._results.popitem(last=False)
             return dict(run)
 
@@ -407,5 +393,5 @@ class SqlStore:
             entry = self._results.get(query_id)
             if not entry:
                 return None
-            _, columns, rows = entry
+            _, columns, rows, _ = entry
             return columns, rows

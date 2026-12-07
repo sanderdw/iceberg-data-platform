@@ -13,13 +13,12 @@ from notebook import duckdb_connection as native
 def notebook_environment(monkeypatch):
     for key, value in {
         "ICEBERG_CATALOG_URI": "http://polaris:8181/api/catalog",
-        "ICEBERG_TOKEN_URI": "http://polaris:8181/api/catalog/v1/oauth/tokens",
         "ICEBERG_DATABASE": "team's warehouse",
-        "ICEBERG_CLIENT_ID": "reader",
-        "ICEBERG_CLIENT_SECRET": "private-client-secret",
         "ICEBERG_S3_ENDPOINT": "http://rustfs:9000",
     }.items():
         monkeypatch.setenv(key, value)
+    # The owner's token from the gateway (notebook.credentials); never a client secret.
+    monkeypatch.setattr(native, "access_token", lambda fresh=False: "private'token")
 
 
 @pytest.fixture
@@ -29,9 +28,7 @@ def connection_setup(monkeypatch):
 
     def handler(request):
         requests.append(request)
-        if request.url.path.endswith("/oauth/tokens"):
-            assert b"client_id=reader" in request.content
-            return httpx.Response(200, json={"access_token": "private'token"})
+        assert not request.url.path.endswith("/oauth/tokens")
         assert request.headers["Authorization"] == "Bearer private'token"
         if request.url.path.endswith("/config"):
             return httpx.Response(
@@ -121,22 +118,19 @@ def test_failed_credential_refresh_does_not_expose_provider_details(connection_s
     assert "private-storage-secret" not in str(error.value)
 
 
-def test_external_token_skips_client_secret_exchange(connection_setup, monkeypatch):
+def test_connection_only_reads_from_the_catalog(connection_setup):
     connection, requests = connection_setup
-    monkeypatch.setenv("ICEBERG_ACCESS_TOKEN", "private'token")
-    monkeypatch.delenv("ICEBERG_CLIENT_SECRET")
-    monkeypatch.delenv("ICEBERG_CLIENT_ID")
     assert native.connect_duckdb(("analytics",), "events") is connection
     assert all(request.method == "GET" for request in requests)
 
 
 def test_failed_connection_closes_and_does_not_expose_provider_sql(connection_setup):
     connection, _ = connection_setup
-    connection.execute.side_effect = native.duckdb.Error("SQL contains private-client-secret")
+    connection.execute.side_effect = native.duckdb.Error("SQL contains private'token")
     with pytest.raises(RuntimeError) as error:
         native.connect_duckdb(("analytics",), "events")
     connection.close.assert_called_once()
-    assert "private-client-secret" not in str(error.value)
+    assert "private'token" not in str(error.value)
     assert error.value.__suppress_context__
 
 
@@ -254,8 +248,6 @@ def renewal_setup(monkeypatch):
     def handler(request):
         requests.append(request)
         expires = str(int((clock["now"] + 3600) * 1000))
-        if request.url.path.endswith("/oauth/tokens"):
-            return httpx.Response(200, json={"access_token": "private'token"})
         if request.url.path.endswith("/config"):
             return httpx.Response(200, json={"overrides": {"prefix": "db"}, "endpoints": catalog["endpoints"]})
         if catalog["fail"]:

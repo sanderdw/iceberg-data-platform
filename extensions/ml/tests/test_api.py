@@ -3,12 +3,13 @@
 import asyncio
 import json
 import re
+from urllib.parse import parse_qs, urlsplit
 
 import httpx
 import pytest
 
 from ml.api import OPERATIONS
-from ml.auth import BrowserLogin
+from ml.auth import IDLE_SECONDS, BrowserLogin
 from ml.bridge_client import in_range
 from ml.config import ROOT, contract_range
 from ml.errors import MlError
@@ -135,12 +136,74 @@ def test_a_sign_in_belongs_to_the_browser_that_started_it(tmp_path):
     state = dict(part.split("=", 1) for part in url.split("?", 1)[1].split("&"))["state"]
     session, target = asyncio.run(login.finish(state, "code", binding))
     assert session in login.sessions and target == "/#/models"
-    # A session nobody came back to goes at the next sign-in.
-    login.sessions[session].expires = 0
+    # A session the browser left unused for 30 days goes at the next sign-in.
+    login.sessions[session].used -= IDLE_SECONDS
     url, binding = login.start("/")
     state = dict(part.split("=", 1) for part in url.split("?", 1)[1].split("&"))["state"]
     newer, _ = asyncio.run(login.finish(state, "code", binding))
     assert list(login.sessions) == [newer]
+
+
+def test_a_browser_session_lasts_until_keycloak_refuses_a_refresh(tmp_path):
+    """Like Snowflake OAuth: the sign-in asks for an offline refresh token, and the session lasts until Keycloak
+    refuses a refresh or the browser leaves it unused for 30 days. Keycloak being unavailable ends nothing."""
+    replies, calls = [], []
+
+    def keycloak(request):
+        calls.append(request)
+        reply = replies.pop(0) if replies else httpx.Response(200, json={"access_token": "alice",
+                                                                         "refresh_token": "r", "id_token": "id-alice"})
+        if isinstance(reply, Exception):
+            raise reply
+        return reply
+
+    login = BrowserLogin(settings(tmp_path), FakeVerifier(), httpx.AsyncClient(transport=httpx.MockTransport(keycloak)))
+
+    def sign_in():
+        url, binding = login.start("/")
+        query = parse_qs(urlsplit(url).query)
+        assert query["scope"] == ["openid profile offline_access"]
+        return asyncio.run(login.finish(query["state"][0], "code", binding))[0]
+
+    def refresh(session):
+        login.sessions[session].access_until = 0
+        return asyncio.run(login.caller(session))
+
+    session = sign_in()
+    # Keycloak failing or out of reach: a 503 the page tries again, and the session stays.
+    for outage in (httpx.Response(503), httpx.ConnectError("down")):
+        replies.append(outage)
+        with pytest.raises(MlError) as unavailable:
+            refresh(session)
+        assert (unavailable.value.status, unavailable.value.code) == (503, "unavailable")
+        assert session in login.sessions
+    assert refresh(session).name == "alice"
+    # Keycloak refused the refresh (its offline session ended): the person signs in again.
+    replies.append(httpx.Response(400, json={"error": "invalid_grant"}))
+    with pytest.raises(MlError) as refused:
+        refresh(session)
+    assert (refused.value.status, refused.value.code) == (401, "unauthorized") and session not in login.sessions
+    # A session the browser left unused for 30 days goes at the next lookup; one in use stays.
+    idle, kept = sign_in(), sign_in()
+    login.sessions[idle].used -= IDLE_SECONDS
+    assert asyncio.run(login.caller(kept)).name == "alice" and list(login.sessions) == [kept]
+    # Signing out revokes the refresh token, so Keycloak's offline session ends too.
+    calls.clear()
+    ended = urlsplit(asyncio.run(login.logout(kept)))
+    assert ended.path.endswith("/protocol/openid-connect/logout") and kept not in login.sessions
+    # With the ID token Keycloak signs out at once, without its "Do you want to log out?" page.
+    assert parse_qs(ended.query)["id_token_hint"] == ["id-alice"]
+    assert "id_token_hint" not in parse_qs(urlsplit(asyncio.run(login.logout("unknown"))).query)
+    assert [call.url.path.rsplit("/", 1)[-1] for call in calls] == ["revoke"]
+    revoked = parse_qs(calls[0].content.decode())
+    assert revoked["token"] == ["r"] and revoked["token_type_hint"] == ["refresh_token"]
+    assert revoked["client_id"] == [login.settings.client_id]
+    # Keycloak failing or out of reach never stops a sign-out.
+    for outage in (httpx.Response(503), httpx.ConnectError("down")):
+        session = sign_in()
+        replies.append(outage)
+        assert "/protocol/openid-connect/logout?" in asyncio.run(login.logout(session))
+        assert session not in login.sessions
 
 
 def test_the_login_route_sets_the_binding_cookie(stack):

@@ -38,7 +38,7 @@ Select one or more teams and a role per team. Every user needs at least one team
 
 ### Revoke a user
 
-**Revoke** removes the platform identity and its grants but keeps the Keycloak account. Active sessions are refused at their next check, and their notebooks stop within 30 seconds. If setup or revocation stops partway, use **Retry setup** or **Revoke** on that row.
+**Revoke** removes the platform identity and its grants but keeps the Keycloak account. Active sessions are refused at their next check, and notebooks the user runs in the [Notebooks extension](notebooks.md) get no new catalog token. If setup or revocation stops partway, use **Retry setup** or **Revoke** on that row.
 
 ### Rename, move or delete a database
 
@@ -90,7 +90,7 @@ Polaris stores [Apache Ossie](https://github.com/apache/ossie) semantic models b
 
 ## Infrastructure
 
-The **Infrastructure** page shows service health, per-container resources, PostgreSQL statistics, bucket totals and RustFS disk space. The data comes from the internal `monitor` collector. The page refreshes every 15 seconds, and buckets are scanned every five minutes. Probe history is kept in memory only. Set `MONITOR_PROJECTS` to choose which Compose projects are measured; on Kubernetes the collector lists the pods of the platform and notebooks namespaces, with CPU and memory from metrics-server. When you run the portal outside Compose, set `MONITOR_URL` to the collector's address.
+The **Infrastructure** page shows service health, per-container resources, PostgreSQL statistics, bucket totals and RustFS disk space. The data comes from the internal `monitor` collector. The page refreshes every 15 seconds, and buckets are scanned every five minutes. Probe history is kept in memory only. Set `MONITOR_PROJECTS` to choose which Compose projects are measured; on Kubernetes the collector lists the pods of the platform's namespace, with CPU and memory from metrics-server. Notebooks and extension runs are not part of the page. When you run the portal outside Compose, set `MONITOR_URL` to the collector's address.
 
 ## pgAdmin
 

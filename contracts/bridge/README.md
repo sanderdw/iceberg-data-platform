@@ -119,7 +119,7 @@ or given another meaning.
 | `no_teams` | 403 | The user is not a member of any team any more |
 | `not_a_member` | 403 | The user is not a member of the team in the path |
 | `forbidden_role` | 403 | The user is a member, but only a team administrator may do this |
-| `extension_not_enabled` | 403 | The team has not enabled this extension, so it may not read which extensions the team enabled |
+| `extension_not_enabled` | 403, 409 | The team has not enabled this extension: 403 when it asks which extensions the team enabled, 409 when it asks for a user's catalog token (`POST /teams/{team}/tokens`) in an environment where it is not enabled |
 | `forbidden` | 403 | Refused for another reason; `error` says which |
 | `not_found` | 404 | The path does not exist |
 | `unknown_automation_principal` | 404 | The automation principal does not exist, is being revoked, or belongs to another extension |

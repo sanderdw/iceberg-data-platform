@@ -36,12 +36,15 @@ The database is created for the active team and environment: `analytics`, in Dev
 ## 5. Create a table in the SQL workbench
 
 1. Open **SQL**. The workbench opens with your team's databases and received shares attached through DuckDB.
-2. Run this query to create a namespace and write an Iceberg table into `sandbox`:
+2. The workbench starts in **Read-only** mode. Choose **Write** next to the row limit.
+3. Run this query to create a namespace and write an Iceberg table into `sandbox`:
 
 ```sql
 CREATE SCHEMA IF NOT EXISTS sandbox.synthetic;
 
-CREATE OR REPLACE TABLE sandbox.synthetic.neighborhood_electricity AS
+DROP TABLE IF EXISTS sandbox.synthetic.neighborhood_electricity;
+
+CREATE TABLE sandbox.synthetic.neighborhood_electricity AS
 SELECT
     'substation-' || i AS substation,
     TIMESTAMP '2026-01-01 00:00:00' + INTERVAL (i) HOUR AS reading_at,
@@ -51,7 +54,7 @@ FROM range(1, 25) t(i);
 SELECT * FROM sandbox.synthetic.neighborhood_electricity ORDER BY reading_at LIMIT 10;
 ```
 
-The query ran in an isolated `sql-worker` container signed in as Alex. It could write because Alex's role in the team that owns `sandbox` includes writing. You can save the query to your team's shared library in RustFS with **Save**.
+The query ran in an isolated `sql-worker` container signed in as Alex. It could write because you chose **Write** and Alex's role in the team that owns `sandbox` includes writing. DuckDB can't replace an Iceberg table with `CREATE OR REPLACE TABLE`, so the query drops the table first; that also lets you run it again. Once you share a table, though, dropping and creating it again removes it from the share until you edit and save the share; see [data shares](data-shares.md). You can save the query to your team's shared library in RustFS with **Save**.
 
 ## 6. Find the table in the catalog
 

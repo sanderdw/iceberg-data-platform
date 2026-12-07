@@ -9,6 +9,7 @@ import secrets
 import sys
 import time
 import uuid
+from contextlib import suppress
 from pathlib import Path
 from urllib.parse import quote, urlsplit
 
@@ -19,6 +20,9 @@ from user_portal.sql_worker.catalog_proxy import CatalogProxy
 
 MAX_JS_INT = 2**53 - 1
 POLARIS_HEADERS = {"Polaris-Realm": "POLARIS"}
+# One value longer than this is cut, so a single huge cell cannot fill the result.
+MAX_TEXT_CHARS = 65_536
+FETCH_BATCH = 500
 
 
 def sql_literal(value: str) -> str:
@@ -31,8 +35,10 @@ def sql_ident(*parts: str) -> str:
 
 def plain_value(value):
     """Convert a DuckDB Python value into exact, safe JSON for the browser."""
-    if value is None or isinstance(value, (bool, str)):
+    if value is None or isinstance(value, bool):
         return value
+    if isinstance(value, str):
+        return value if len(value) <= MAX_TEXT_CHARS else value[:MAX_TEXT_CHARS] + "… [cut]"
     if isinstance(value, int):
         return value if abs(value) <= MAX_JS_INT else str(value)
     if isinstance(value, float):
@@ -49,10 +55,39 @@ def plain_value(value):
         return "0x" + bytes(value[:64]).hex()
     if isinstance(value, (list, dict)):
         try:
-            return json.dumps(value, default=str)
+            return plain_value(json.dumps(value, default=str))
         except (TypeError, ValueError):
             return str(value)[:1024]
     return str(value)[:1024]
+
+
+def referenced_names(statements: list[ParsedStatement]) -> set[str]:
+    """Every identifier the SQL mentions, lowercased: a shared database is bound only when it is named."""
+    import sqlglot
+    from sqlglot.tokens import TokenType
+
+    names = set()
+    for stmt in statements:
+        for token in sqlglot.tokenize(stmt.sql, read="duckdb"):
+            if token.token_type in (TokenType.VAR, TokenType.IDENTIFIER) or token.text.isidentifier():
+                names.add(token.text.lower())
+    return names
+
+
+def fetch_rows(cursor, row_limit: int, max_bytes: int) -> tuple[list[list], bool]:
+    """Up to `row_limit` rows and about `max_bytes` of JSON; the flag says whether rows were left out."""
+    rows, size = [], 0
+    while len(rows) < row_limit:
+        batch = cursor.fetchmany(min(FETCH_BATCH, row_limit - len(rows)))
+        if not batch:
+            return rows, False
+        for raw in batch:
+            row = [plain_value(v) for v in raw]
+            size += len(json.dumps(row, separators=(",", ":"), default=str))
+            if size > max_bytes:
+                return rows, True
+            rows.append(row)
+    return rows, bool(cursor.fetchmany(1))
 
 
 def duckdb_type_to_iceberg(dtype: str) -> str:
@@ -90,6 +125,15 @@ def polaris_base(catalog_uri: str, warehouse: str, token: str) -> str:
         cfg = resp.json()
         prefix = {**cfg.get("defaults", {}), **cfg.get("overrides", {})}.get("prefix", "")
         return f"{catalog_uri}/v1" + (f"/{quote(prefix, safe='/')}" if prefix else "")
+
+
+def polaris_reason(resp) -> str:
+    """Polaris's own error message, so a refused view statement says why."""
+    try:
+        message = resp.json()["error"]["message"]
+    except (ValueError, KeyError, TypeError):
+        return f"({resp.status_code})"
+    return f"({resp.status_code}): {str(message)[:300]}"
 
 
 def schema_signature(schema: dict) -> list[tuple]:
@@ -137,7 +181,7 @@ def create_or_replace_view(
             }
             resp = client.post(f"{base}/namespaces/{ns_enc}/views", json=payload)
             if resp.is_error:
-                raise RuntimeError(f"Polaris rejected CREATE VIEW ({resp.status_code}).")
+                raise RuntimeError(f"Polaris rejected CREATE VIEW {polaris_reason(resp)}.")
             return {"action": "created", "version": 1, "view": f"{'.'.join(namespace)}.{spec.name}"}
         if existing.status_code == 200:
             if not spec.replace:
@@ -145,7 +189,6 @@ def create_or_replace_view(
                     f"View {'.'.join(namespace)}.{spec.name} already exists. Use CREATE OR REPLACE VIEW."
                 )
             meta = existing.json()["metadata"]
-            next_ver = max(v["version-id"] for v in meta["versions"]) + 1
             matching = next(
                 (s["schema-id"] for s in meta["schemas"] if schema_signature(s) == schema_signature(schema)),
                 None,
@@ -157,18 +200,20 @@ def create_or_replace_view(
                 target_schema_id = max(s["schema-id"] for s in meta["schemas"]) + 1
                 schema["schema-id"] = target_schema_id
                 updates.append({"action": "add-schema", "schema": schema, "last-column-id": len(fields)})
-            updates.append({
-                "action": "add-view-version",
-                "view-version": {
-                    "version-id": next_ver,
-                    "schema-id": target_schema_id,
-                    "timestamp-ms": now_ms,
-                    "summary": {"engine-name": "duckdb", "engine-version": duckdb_version},
-                    "representations": [{"type": "sql", "sql": spec.portable_select_sql, "dialect": "duckdb"}],
-                    "default-namespace": namespace,
-                },
-            })
-            updates.append({"action": "set-current-view-version", "view-version-id": next_ver})
+            version = {
+                "schema-id": target_schema_id,
+                "summary": {"engine-name": "duckdb", "engine-version": duckdb_version},
+                "representations": [{"type": "sql", "sql": spec.portable_select_sql, "dialect": "duckdb"}],
+                "default-namespace": namespace,
+            }
+            # Iceberg keeps one copy of identical versions: replacing with an existing one makes it current again.
+            same = next((v["version-id"] for v in meta["versions"] if all(
+                v.get(k) == version[k] for k in ("schema-id", "representations", "default-namespace"))), None)
+            if same is None:
+                same = max(v["version-id"] for v in meta["versions"]) + 1
+                updates.append({"action": "add-view-version",
+                                "view-version": {"version-id": same, "timestamp-ms": now_ms, **version}})
+            updates.append({"action": "set-current-view-version", "view-version-id": same})
             resp = client.post(
                 view_url,
                 json={"requirements": [{"type": "assert-view-uuid", "uuid": meta["view-uuid"]}], "updates": updates},
@@ -176,8 +221,8 @@ def create_or_replace_view(
             if resp.status_code == 409:
                 raise RuntimeError("View changed concurrently in Polaris (409 conflict). Run the statement again.")
             if resp.is_error:
-                raise RuntimeError(f"Polaris rejected CREATE OR REPLACE VIEW ({resp.status_code}).")
-            return {"action": "replaced", "version": next_ver, "view": f"{'.'.join(namespace)}.{spec.name}"}
+                raise RuntimeError(f"Polaris rejected CREATE OR REPLACE VIEW {polaris_reason(resp)}.")
+            return {"action": "replaced", "version": same, "view": f"{'.'.join(namespace)}.{spec.name}"}
         raise RuntimeError(f"Polaris could not check view existence ({existing.status_code}).")
 
 
@@ -192,7 +237,7 @@ def drop_view(catalog_uri: str, warehouse: str, token: str, spec: ViewDropSpec, 
         if resp.status_code == 404:
             raise RuntimeError(f"View {'.'.join(namespace)}.{spec.name} does not exist.")
         if resp.is_error:
-            raise RuntimeError(f"Polaris rejected DROP VIEW ({resp.status_code}).")
+            raise RuntimeError(f"Polaris rejected DROP VIEW {polaris_reason(resp)}.")
         return {"action": "dropped", "view": f"{'.'.join(namespace)}.{spec.name}"}
 
 
@@ -203,10 +248,15 @@ def bind_shared_database(
     catalog_token: str,
     internal_s3: str,
 ):
-    """Attach explicitly shared tables from a non-listable shared database into an in-memory read-only catalog."""
-    alias = db_info["name"]
+    """Attach the explicitly shared tables and views of a received share into an in-memory read-only catalog.
+
+    The share's database is not listable, so each shared object is loaded on its own: tables through
+    their metadata and vended credentials, views through their DuckDB SQL (which can name only tables of
+    this share). A view whose SQL does not bind here is left out.
+    """
+    alias = db_info["sqlName"]
     warehouse = db_info["id"]
-    objects = [o for o in db_info.get("sharedObjects", []) if o.get("kind") == "table"]
+    objects = [o for o in db_info.get("sharedObjects", []) if o.get("kind") in ("table", "view")]
     if not objects:
         return
     base = polaris_base(catalog_uri, warehouse, catalog_token)
@@ -217,19 +267,35 @@ def bind_shared_database(
     }
     s3_int = urlsplit(internal_s3)
     conn.execute(f"ATTACH ':memory:' AS {sql_ident(alias)}")
+    views = []
     with httpx.Client(timeout=20, trust_env=False, headers=headers) as client:
         for idx, obj in enumerate(objects):
             ns = obj["namespace"]
             ns_schema = ".".join(ns)
             ns_enc = quote(chr(31).join(ns), safe="")
-            tbl = obj["name"]
-            resp = client.get(f"{base}/namespaces/{ns_enc}/tables/{quote(tbl, safe='')}")
+            name = obj["name"]
+            kind = "views" if obj["kind"] == "view" else "tables"
+            resp = client.get(f"{base}/namespaces/{ns_enc}/{kind}/{quote(name, safe='')}")
             if resp.is_error:
                 continue
             data = resp.json()
+            conn.execute(f"CREATE SCHEMA IF NOT EXISTS {sql_ident(alias, ns_schema)}")
+            if kind == "views":
+                version = next(
+                    (v for v in data["metadata"].get("versions", [])
+                     if v.get("version-id") == data["metadata"].get("current-version-id")),
+                    {},
+                )
+                sql = next(
+                    (r["sql"] for r in version.get("representations", [])
+                     if r.get("type") == "sql" and (r.get("dialect") or "").lower() == "duckdb"),
+                    None,
+                )
+                if sql:
+                    views.append((ns_schema, name, sql))
+                continue
             storage, meta = data["config"], data["metadata"]
             location = meta["location"].rstrip("/") + "/"
-            conn.execute(f"CREATE SCHEMA IF NOT EXISTS {sql_ident(alias, ns_schema)}")
             conn.execute(f"""
                 CREATE SECRET {sql_ident(f'shared_{alias}_{idx}')} (
                     TYPE s3,
@@ -249,12 +315,21 @@ def bind_shared_database(
                     {},
                 )
                 cols = ", ".join(f"NULL AS {sql_ident(f['name'])}" for f in schema.get("fields", [])) or "NULL AS empty"
-                conn.execute(f"CREATE VIEW {sql_ident(alias, ns_schema, tbl)} AS SELECT {cols} WHERE false")
+                conn.execute(f"CREATE VIEW {sql_ident(alias, ns_schema, name)} AS SELECT {cols} WHERE false")
             else:
                 conn.execute(
-                    f"CREATE VIEW {sql_ident(alias, ns_schema, tbl)} AS "
+                    f"CREATE VIEW {sql_ident(alias, ns_schema, name)} AS "
                     f"SELECT * FROM iceberg_scan({sql_literal(data['metadata-location'])})"
                 )
+    # Views are stored with portable namespace.table names; they bind against this share's tables.
+    import duckdb
+
+    for ns_schema, name, sql in views:
+        conn.execute(f"USE {sql_ident(alias, ns_schema)}")
+        # A view over objects outside the share is left out.
+        with suppress(duckdb.Error):
+            conn.execute(f"CREATE VIEW {sql_ident(alias, ns_schema, name)} AS {sql}")
+    conn.execute("USE memory")
 
 
 def sanitize_duckdb_error(exc: Exception, secrets_to_scrub: list[str]) -> str:
@@ -299,6 +374,7 @@ def run_job(job: dict) -> dict:
     shared_dbs = job.get("sharedDatabases") or []
     default_db = job.get("defaultDatabase")
     row_limit = int(job.get("limit", 1000))
+    max_bytes = int(job.get("maxBytes", 8 * 1024 * 1024))
     threads = int(job.get("threads", 2))
     memory = str(job.get("memory", "1GB"))
 
@@ -344,7 +420,7 @@ def run_job(job: dict) -> dict:
         owned_by_name: dict[str, str] = {}
         ro_clause = ", READ_ONLY" if mode != "write" else ""
         for db in owned_dbs:
-            alias = db["name"]
+            alias = db["sqlName"]
             owned_by_name[alias.lower()] = db["id"]
             conn.execute(
                 f"ATTACH {sql_literal(db['id'])} AS {sql_ident(alias)} ("
@@ -352,10 +428,13 @@ def run_job(job: dict) -> dict:
                 f"SUPPORT_NESTED_NAMESPACES true{ro_clause})"
             )
 
+        # Loading a share reads each of its tables, so only the shares this SQL names are bound.
+        named = referenced_names(statements) | {(default_db or "").lower()}
         for db in shared_dbs:
-            bind_shared_database(conn, catalog_uri, db, catalog_token, internal_s3)
+            if db["sqlName"].lower() in named:
+                bind_shared_database(conn, catalog_uri, db, catalog_token, internal_s3)
 
-        if default_db and any(d["name"] == default_db for d in [*owned_dbs, *shared_dbs]):
+        if default_db and any(d["sqlName"] == default_db for d in [*owned_dbs, *shared_dbs]):
             try:
                 conn.execute(f"USE {sql_ident(default_db)}")
             except duckdb.CatalogException:
@@ -407,9 +486,7 @@ def run_job(job: dict) -> dict:
             desc = cursor.description
             if desc:
                 cols = [{"name": d[0], "type": str(d[1])} for d in desc]
-                fetched = cursor.fetchmany(row_limit + 1)
-                truncated = len(fetched) > row_limit
-                rows = [[plain_value(v) for v in r] for r in fetched[:row_limit]]
+                rows, truncated = fetch_rows(cursor, row_limit, max_bytes)
                 if stmt.is_write and len(cols) == 1 and cols[0]["name"].lower() == "count" and len(rows) == 1:
                     count_val = rows[0][0]
                     if isinstance(count_val, int):
@@ -454,10 +531,12 @@ def run_job(job: dict) -> dict:
             "durationMs": duration_ms,
         }
     except (duckdb.Error, RuntimeError) as exc:
+        message = sanitize_duckdb_error(exc, secrets_to_scrub)
         return {
             "ok": False,
-            "error": sanitize_duckdb_error(exc, secrets_to_scrub),
-            "errorCode": "sql_error",
+            "error": message,
+            # The catalog refused the token itself, for instance roles bound again after a membership change.
+            "errorCode": "catalog_unauthorized" if "Unauthorized_401" in message else "sql_error",
             "durationMs": int((time.perf_counter() - started) * 1000),
         }
     except Exception as exc:  # noqa: BLE001
@@ -475,14 +554,16 @@ def run_job(job: dict) -> dict:
 if __name__ == "__main__":
     import resource
 
-    resource.setrlimit(resource.RLIMIT_AS, (8 * 1024**3, 8 * 1024**3))
-    resource.setrlimit(resource.RLIMIT_CPU, (300, 300))
     try:
         Path("/proc/self/oom_score_adj").write_text("1000")
     except OSError:
         pass
     try:
         payload = json.load(sys.stdin)
+        # CPU seconds: every thread busy for the whole timeout, plus start-up.
+        cpu = int(payload.get("timeout", 60)) * int(payload.get("threads", 2)) + 30
+        resource.setrlimit(resource.RLIMIT_AS, (8 * 1024**3, 8 * 1024**3))
+        resource.setrlimit(resource.RLIMIT_CPU, (cpu, cpu))
         result = run_job(payload)
         print(json.dumps(result, separators=(",", ":")))
     except Exception as exc:  # noqa: BLE001

@@ -44,8 +44,8 @@ const MODEL_FILE = `presentation/grid/semantic-models/${NAMESPACE}/${MODEL}.json
 const TEAM_ADMIN = 'mila', SHARE = {name: 'feeder-load-research', recipient: 'University of Example · grid research', description: 'Synthetic feeder load with its semantic model, for congestion research'};
 const TEAM_SHARE = {name: 'feeder-load', team: 'outage-response', description: 'Feeder load with the agreed overload metrics'}, RECIPIENT = 'noor';
 const LISTING = {name: 'feeder-load-catalog', contact: 'grid-planning@example.com', description: 'Feeder load with the agreed overload metrics, for every team to find'};
-// Example notebook 09 writes a second product with Polars into the same database, listed in the catalog as well.
-const POLARS = {notebook: '09 · Write an AI-ready grid forecast with Polars', namespace: 'ai_grid_forecast', model: 'mv_load_forecast', tables: 8};
+// Example notebook 09, run in the Notebooks extension, writes a second product with Polars into the same database, listed in the catalog as well.
+const POLARS = {namespace: 'ai_grid_forecast', model: 'mv_load_forecast', tables: 8};
 const POLARS_SHARE = {name: 'mv-load-forecast', team: 'outage-response', description: 'MV load forecast with the agreed congestion metrics'};
 const POLARS_QUESTION = 'Which substations get the most offtake congestion points?';
 const POLARS_LISTING = {name: 'mv-load-forecast-catalog', contact: 'grid-planning@example.com', description: 'Synthetic MV load forecast and congestion outlook, for every team to find'};
@@ -88,7 +88,7 @@ async function signIn(page, origin, username, password, remember) {
   await page.waitForURL(url => url.origin === origin);
 }
 
-// Signing out stops the notebook runtimes of that session, so reruns do not run out of notebook slots.
+// Ends the user portal session, as the sign-out button does.
 async function signOut(context) {
   const response = await context.request.delete(env.USER_ORIGIN + '/api/session', {data: {}, headers: {'X-Portal-Request': '1'}});
   if (!response.ok()) throw new Error(`Sign-out: ${response.status()}`);
@@ -115,20 +115,6 @@ async function seed(admin) {
     state.users[name] = created.identity.temporaryPassword; saveState();
   }
 }
-
-// Runs every cell of the notebook that is open in the editor and waits for its last result.
-async function runNotebook(page, label, done) {
-  await page.locator('#notebook-file').selectOption({label});
-  const frame = page.frameLocator('#frame-host iframe');
-  await frame.locator('.cm-content').first().waitFor({timeout: 120000});
-  await frame.locator('.cm-content').first().click();
-  await page.keyboard.press('Control+Shift+r');
-  await frame.getByText(done).first().waitFor({timeout: 180000});
-  // Text of a markdown cell shows up long before the queries below it have finished.
-  await expect(frame.locator('[data-status="queued"], [data-status="running"]')).toHaveCount(0, {timeout: 180000});
-  return frame;
-}
-const toHeading = (frame, name) => frame.getByRole('heading', {name}).first().evaluate(h => h.scrollIntoView({block: 'start'}));
 
 async function openNamespace(page, namespace) {
   await page.goto(env.USER_ORIGIN);
@@ -307,7 +293,7 @@ try {
   }
   const database = (await api(admin, 'GET', '/api/overview')).databases.find(d => d.name === DEMO_DATABASE && d.environment === 'development');
 
-  // Team workspace: the notebook first, so the catalog and the bucket have tables to show.
+  // Team workspace: an empty catalog first, before the data is loaded.
   const member = await newContext(), workspace = await member.newPage();
   workspace.setDefaultTimeout(30000);
   await signIn(workspace, env.USER_ORIGIN, DEMO_USER, state.users[DEMO_USER], chosen => { state.users[DEMO_USER] = chosen; });
@@ -337,27 +323,6 @@ try {
     run('uv', ['run', '.agents/skills/semantic-model/scripts/semantic_model.py', 'publish', database.id, NAMESPACE, MODEL_FILE, '--name', MODEL, '--questions', QUESTIONS_FILE]);
   }
 
-  // The starter notebook, started through the API on the feeder_load table: it lists the tables and previews it.
-  if (need(41)) {
-    const started = await member.request.post(`${env.USER_ORIGIN}/api/notebooks`, {data: {database: database.id, namespace: [NAMESPACE], table: TABLE}, headers: {'X-Portal-Request': '1'}});
-    if (!started.ok()) throw new Error(`Start notebook: ${started.status()}`);
-    await workspace.reload();
-    await workspace.locator('#workspace-screen').waitFor();
-    await toPage(workspace, 'Notebooks');
-    await workspace.locator('#notebook-databases button').filter({hasText: DEMO_DATABASE}).first().click();
-    const starter = workspace.frameLocator('#frame-host iframe');
-    await starter.locator('.cm-content').first().waitFor({timeout: 180000});
-    await starter.locator('.cm-content').first().click();
-    await workspace.keyboard.press('Control+Shift+r');
-    await starter.getByRole('heading', {name: 'Available objects'}).first().waitFor({timeout: 180000});
-    await expect(starter.locator('[data-status="queued"], [data-status="running"]')).toHaveCount(0, {timeout: 180000});
-    await toHeading(starter, 'Available objects');
-    await shot(workspace, '41-user-notebook-grid');
-    await workspace.locator('#close-notebook').click();
-    await workspace.locator('#editor').waitFor({state: 'hidden'});
-    await toPage(workspace, 'Catalog');
-  }
-
   // Every route of the user portal, callable in the browser with the same session.
   if (need(45)) {
     await workspace.goto(env.USER_ORIGIN + '/docs');
@@ -365,7 +330,7 @@ try {
     await shot(workspace, '45-user-api-docs');
   }
 
-  // Getting started: notebook, your own tools or an AI agent over MCP.
+  // Getting started: the portal, your own tools or an AI agent over MCP.
   if (need(48)) {
     await workspace.goto(env.USER_ORIGIN);
     await workspace.locator('.account-toggle').click();
@@ -374,7 +339,7 @@ try {
     await shot(workspace, '48-user-guide');
   }
 
-  // The same tables in the catalog browser, without a notebook.
+  // The tables in the catalog browser.
   await openNamespace(workspace, NAMESPACE);
   await shot(workspace, '15-user-catalog-namespace');
   await openTable(workspace, NAMESPACE, TABLE);
@@ -406,24 +371,10 @@ try {
     await shot(workspace, '49-user-model-metrics');
   }
 
-  // The deck's demo: example notebook 09 writes the MV load forecast with Polars 2 and stores its
-  // semantic model. 63 and 66 share a slide, so they are near-square halves like 58 and 59.
-  if (need(63, 66, 67, 68, 69)) {
-    const half = await browser.newContext({viewport: {width: 1600, height: 1620}, deviceScaleFactor: 2.5, colorScheme: 'dark', storageState: await member.storageState()});
-    const polars = await half.newPage();
-    polars.setDefaultTimeout(30000);
-    await polars.goto(env.USER_ORIGIN);
-    await polars.locator('#workspace-screen').waitFor();
-    await toPage(polars, 'Notebooks');
-    await polars.locator('#notebook-databases button').filter({hasText: DEMO_DATABASE}).first().click();
-    const notebook = await runNotebook(polars, POLARS.notebook, 'Ready to analyse');
-    await toHeading(notebook, '3. Derive the congestion outlook with expressions');
-    await shot(polars, '63-user-notebook-polars');
-    await toHeading(notebook, '4. Turn the contract into quality evidence');
-    await shot(polars, '66-user-notebook-polars-quality');
-    await polars.locator('#close-notebook').click();
-    await polars.locator('#editor').waitFor({state: 'hidden'});
-    await half.close();
+  // The deck's demo: example notebook 09 wrote the MV load forecast with Polars 2 and stored its semantic model.
+  if (need(67, 68, 69)) {
+    const forecast = await (await member.request.get(`${env.USER_ORIGIN}/api/contents?database=${database.id}`)).json();
+    if (!forecast.namespaces.some(ns => ns[0] === POLARS.namespace)) throw new Error(`Run example notebook 09 in the Notebooks extension on ${DEMO_DATABASE} first`);
     await openNamespace(workspace, POLARS.namespace);
     await openModel(workspace, POLARS.model);
     await shot(workspace, '68-user-model-overview-polars');
@@ -437,7 +388,7 @@ try {
   await signOut(member);
 
   // A team administrator shares the semantic model with an external party, without a portal administrator.
-  if (need(32, 33, 34, 35, 37, 38, 39, 40, 50)) {
+  if (need(32, 33, 34, 35, 37, 38, 39, 50)) {
     await sharing.goto(env.USER_ORIGIN);
     await sharing.locator('#workspace-screen').waitFor();
     await toPage(sharing, 'Data shares');
@@ -495,18 +446,6 @@ try {
       await openModel(received, MODEL);
       await showDiagram(received);
       await shot(received, '50-user-received-model-diagram');
-    }
-    if (need(40)) {
-      await toPage(received, 'Notebooks');
-      await received.locator('#notebook-databases button').filter({hasText: DEMO_DATABASE}).first().click();
-      const starter = received.frameLocator('#frame-host iframe');
-      await starter.locator('.cm-content').first().waitFor({timeout: 180000});
-      await starter.locator('.cm-content').first().click();
-      await received.keyboard.press('Control+Shift+r');
-      await starter.getByRole('heading', {name: 'Available objects'}).first().waitFor({timeout: 180000});
-      await expect(starter.locator('[data-status="queued"], [data-status="running"]')).toHaveCount(0, {timeout: 180000});
-      await toHeading(starter, 'Available objects');
-      await shot(received, '40-user-received-notebook');
     }
     await signOut(recipient);
     await recipient.close();

@@ -16,7 +16,6 @@ updates:
     directories:
       - /
       - /user_portal
-      - /user_portal/notebook
     ignore:
       # Python stays on 3.14; a new minor is a decision of its own.
       - dependency-name: python
@@ -26,6 +25,7 @@ updates:
   # Extensions are released on their own; their updates land before their next release.
   - package-ecosystem: uv
     directories:
+      - /extensions/notebooks
       - /extensions/dbt
       - /extensions/conversationalbi
       - /extensions/ingestion
@@ -51,6 +51,8 @@ updates:
       interval: weekly
   - package-ecosystem: docker
     directories:
+      - /extensions/notebooks
+      - /extensions/notebooks/runner
       - /extensions/dbt
       - /extensions/dbt/runner
       - /extensions/conversationalbi

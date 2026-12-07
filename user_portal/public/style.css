@@ -48,8 +48,8 @@ svg { width: 20px; height: 20px; flex-shrink: 0; fill: none; stroke: currentColo
 .workspace-context { display: flex; align-items: center; gap: 16px; margin-left: auto; }
 .context-field { display: flex; align-items: center; gap: 8px; font-size: var(--small); font-weight: 500; color: var(--text-secondary); white-space: nowrap; }
 /* Compact outlined selects, for the context bar. */
-.context-field select, .workbench-bar select { width: auto; max-width: 240px; min-height: 44px; padding: 0 36px 0 14px; border: 1px solid var(--border-visible); border-radius: 999px; background-color: var(--surface); background-position: right 14px center; color: var(--text-primary); font-size: var(--small); text-overflow: ellipsis; outline: none; }
-.context-field select:focus, .workbench-bar select:focus { border-color: var(--action); }
+.context-field select { width: auto; max-width: 240px; min-height: 44px; padding: 0 36px 0 14px; border: 1px solid var(--border-visible); border-radius: 999px; background-color: var(--surface); background-position: right 14px center; color: var(--text-primary); font-size: var(--small); text-overflow: ellipsis; outline: none; }
+.context-field select:focus { border-color: var(--action); }
 
 /* Panels and the two-column workbench: a list on the left, what is selected on the right. */
 .panel-heading { display: flex; align-items: center; justify-content: space-between; gap: 24px; padding-bottom: 16px; }
@@ -301,13 +301,6 @@ button.tile { width: 100%; text-align: left; }
   .object-row { gap: 12px; }
   .catalog-facts { grid-template-columns: minmax(0, 1fr); gap: 16px; }
   .preview-controls { align-items: stretch; flex-direction: column; }
-  /* Three rows: where you are, the file, the session. */
-  .workbench-bar { padding: 8px; }
-  .workbench-bar > div:first-child { flex-wrap: wrap; gap: 6px 8px; }
-  .workbench-bar select { flex: 1 1 96px; }
-  #editor-title { flex: 1 1 calc(100% - 14px); max-width: none; }
-  iframe { height: max(550px, 80vh); }
-  #frame-host { min-height: max(550px, 80vh); }
   .team-overview-grid { grid-template-columns: minmax(0, 1fr); gap: 32px; }
   .team-workspace-links { flex-direction: column; align-items: stretch; }
   .database-actions { justify-content: flex-start; }

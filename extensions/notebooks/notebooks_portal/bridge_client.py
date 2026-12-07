@@ -4,7 +4,6 @@ Every notebook runs with a short-lived, scoped personal Polaris token minted via
 (`POST /bridge/v1/teams/{team}/tokens`) against the signed-in person's Keycloak token.
 """
 
-import asyncio
 import hashlib
 import logging
 import time
@@ -46,11 +45,7 @@ class BridgeClient:
         self.http = http or httpx.AsyncClient(timeout=30, trust_env=False)
         self.base = settings.bridge_url + "/bridge/v1"
         self._discovery = None
-        self._service_token = None
-        self._service_until = 0.0
         self._me: dict[str, tuple[float, dict]] = {}
-        self._automation = None
-        self._lock = asyncio.Lock()
 
     async def close(self):
         await self.http.aclose()
@@ -95,29 +90,6 @@ class BridgeClient:
             self._discovery = discovery
         return self._discovery
 
-    async def service_token(self) -> str:
-        async with self._lock:
-            if self._service_token and self._service_until > time.monotonic():
-                return self._service_token
-            try:
-                response = await self.http.post(
-                    self.settings.internal_issuer + "/protocol/openid-connect/token",
-                    data={
-                        "grant_type": "client_credentials",
-                        "client_id": self.settings.client_id,
-                        "client_secret": self.settings.client_secret,
-                    },
-                )
-                response.raise_for_status()
-            except httpx.HTTPError as exc:
-                raise NotebooksError(
-                    503, "This extension could not sign in to the platform.", "bridge_unavailable"
-                ) from exc
-            issued = response.json()
-            self._service_token = issued["access_token"]
-            self._service_until = time.monotonic() + max(0, issued.get("expires_in", 60) - 30)
-            return self._service_token
-
     async def me(self, token: str, *, fresh: bool = False) -> dict:
         """The caller's teams, roles, owned databases and shared databases; cached for 30s unless `fresh`."""
         key = hashlib.sha256(token.encode()).hexdigest()
@@ -134,19 +106,20 @@ class BridgeClient:
         return (await self.request("GET", f"/teams/{team}/automation-principals", token))["automationPrincipals"]
 
     async def enable(self, token: str, team: str, environment: str) -> dict:
-        self._automation = None
         return await self.request(
             "POST", f"/teams/{team}/automation-principals", token, json={"environment": environment}
         )
 
     async def revoke(self, token: str, id: str) -> dict:
-        self._automation = None
         return await self.request("DELETE", f"/automation-principals/{id}", token)
 
     async def user_catalog_token(
         self, token: str, team: str, environment: str, access: str, purpose: str
     ) -> dict:
-        """Mint a short-lived scoped personal Polaris token for this user in one team and environment."""
+        """Mint a short-lived scoped personal Polaris token for this user in one team and environment.
+
+        The Bridge answers 409 `extension_not_enabled` when Notebooks is not enabled there, and 403
+        `forbidden_role` for write access with a read role; both pass through unchanged."""
         return await self.request(
             "POST",
             f"/teams/{team}/tokens",

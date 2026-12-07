@@ -80,34 +80,16 @@ def table_reference(namespace, table):
     return schema_reference(namespace) + '."' + table.replace('"', '""') + '"'
 
 
-def _sign_in(client):
-    """The notebook owner's current catalog token, or a client-credentials token in password mode."""
-    token = access_token()
-    if token:
-        return token
-    response = client.post(
-        os.environ["ICEBERG_TOKEN_URI"],
-        data={
-            "grant_type": "client_credentials",
-            "client_id": os.environ["ICEBERG_CLIENT_ID"],
-            "client_secret": os.environ["ICEBERG_CLIENT_SECRET"],
-            "scope": "PRINCIPAL_ROLE:ALL",
-        },
-    )
-    response.raise_for_status()
-    return response.json()["access_token"]
-
-
 def _proxy_token():
-    with httpx.Client(timeout=30, trust_env=False) as client:
-        return _sign_in(client)
+    """A new token for the catalog proxy, which keeps it until shortly before it expires itself."""
+    return access_token(fresh=True)
 
 
 def _catalog(client):
     """Authenticate this user and resolve the catalog's REST prefix."""
     endpoint = os.environ["ICEBERG_CATALOG_URI"].rstrip("/")
     warehouse = os.environ["ICEBERG_DATABASE"]
-    token = _sign_in(client)
+    token = access_token()
     client.headers.update({"Authorization": f"Bearer {token}"})
     response = client.get(f"{endpoint}/v1/config", params={"warehouse": warehouse})
     response.raise_for_status()

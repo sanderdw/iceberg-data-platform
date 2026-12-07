@@ -68,7 +68,9 @@ export function CatalogTree({
         <div className="tree-row db-row">
           <button type="button" className="tree-expand" onClick={() => toggle(dbKey)} aria-expanded={!isClosed}>
             <span className="tree-caret">{isClosed ? "▸" : "▾"}</span>
-            <span className="tree-db-name">{db.name}</span>
+            <span className="tree-db-name" title={db.label !== db.name ? `${db.label}, named ${db.name} in SQL` : undefined}>
+              {db.name}
+            </span>
             {db.shared && <span className="chip small-chip">Shared</span>}
           </button>
           {canWrite && !db.shared && (

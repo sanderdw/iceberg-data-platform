@@ -27,6 +27,8 @@ tls:
 
 notebooks:
   maxConcurrent: 8
+  # Running notebooks per person.
+  maxPerUser: 3
   examples: true
   memory: 2g
   memoryRequest: 512m

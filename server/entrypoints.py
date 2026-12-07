@@ -5,9 +5,8 @@ import os
 import tomllib
 from pathlib import Path
 
-# Health checks and proxied notebook traffic would drown the traces.
-# The sign-in callback carries its one-time code in the URL.
-UNTRACED = "health$,/auth/callback,//[^/]+/workspaces/"
+# Health checks would drown the traces. The sign-in callback carries its one-time code in the URL.
+UNTRACED = "health$,/auth/callback"
 
 
 def untraced(variable):
@@ -60,7 +59,7 @@ def otel(service, traces=True):
         tracer = TracerProvider(resource=resource)
         tracer.add_span_processor(BatchSpanProcessor(OTLPSpanExporter()))
         trace.set_tracer_provider(tracer)
-        # The proxy's calls to notebooks too; the instrumentation reads this variable only.
+        # Outgoing calls too; the instrumentation reads this variable only.
         os.environ["OTEL_PYTHON_HTTPX_EXCLUDED_URLS"] = untraced("OTEL_PYTHON_HTTPX_EXCLUDED_URLS")
         HTTPXClientInstrumentor().instrument()
         tracing = True
@@ -72,27 +71,7 @@ def traced(app):
 
         excluded = untraced("OTEL_PYTHON_FASTAPI_EXCLUDED_URLS")
         FastAPIInstrumentor.instrument_app(app, excluded_urls=excluded, exclude_spans=["receive", "send"])
-        app.add_middleware(QuietNotebooks)
     return app
-
-
-class QuietNotebooks:
-    """No spans for the HTTP calls of proxied notebook traffic either.
-
-    Each proxied request checks the user's access in Polaris again; untraced, those calls would be
-    root spans, several per notebook request.
-    """
-
-    def __init__(self, app):
-        self.app = app
-
-    async def __call__(self, scope, receive, send):
-        if scope["type"] in ("http", "websocket") and scope["path"].startswith("/workspaces/"):
-            from opentelemetry.instrumentation.utils import suppress_http_instrumentation
-
-            with suppress_http_instrumentation():
-                return await self.app(scope, receive, send)
-        return await self.app(scope, receive, send)
 
 
 def version():

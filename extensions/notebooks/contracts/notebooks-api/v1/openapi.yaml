@@ -6,7 +6,7 @@
     "version": "0.1.0"
   },
   "paths": {
-    "/api/v1/whoami": {
+    "/api/v1/me": {
       "get": {
         "summary": "Whoami",
         "operationId": "whoami",
@@ -16,13 +16,13 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/WhoamiResponse"
+                  "$ref": "#/components/schemas/Me"
                 }
               }
             }
           },
           "401": {
-            "description": "Unauthorized",
+            "description": "No, invalid or expired sign-in",
             "content": {
               "application/json": {
                 "schema": {
@@ -32,7 +32,7 @@
             }
           },
           "403": {
-            "description": "Forbidden",
+            "description": "Not allowed",
             "content": {
               "application/json": {
                 "schema": {
@@ -42,7 +42,7 @@
             }
           },
           "404": {
-            "description": "Not Found",
+            "description": "No such resource in your teams",
             "content": {
               "application/json": {
                 "schema": {
@@ -52,7 +52,7 @@
             }
           },
           "409": {
-            "description": "Conflict",
+            "description": "Not possible in the current state",
             "content": {
               "application/json": {
                 "schema": {
@@ -62,7 +62,47 @@
             }
           },
           "422": {
-            "description": "Unprocessable Content",
+            "description": "The request is not valid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many notebooks are running",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "The platform refused or failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Temporarily unavailable",
             "content": {
               "application/json": {
                 "schema": {
@@ -102,54 +142,94 @@
             }
           },
           "401": {
+            "description": "No, invalid or expired sign-in",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
                 }
               }
-            },
-            "description": "Unauthorized"
+            }
           },
           "403": {
+            "description": "Not allowed",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
                 }
               }
-            },
-            "description": "Forbidden"
+            }
           },
           "404": {
+            "description": "No such resource in your teams",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
                 }
               }
-            },
-            "description": "Not Found"
+            }
           },
           "409": {
+            "description": "Not possible in the current state",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
                 }
               }
-            },
-            "description": "Conflict"
+            }
           },
           "422": {
+            "description": "The request is not valid",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
                 }
               }
-            },
-            "description": "Unprocessable Content"
+            }
+          },
+          "429": {
+            "description": "Too many notebooks are running",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "The platform refused or failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Temporarily unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         }
       }
@@ -190,60 +270,100 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/EnvironmentEntry"
+                  "$ref": "#/components/schemas/Environment"
                 }
               }
             }
           },
           "401": {
+            "description": "No, invalid or expired sign-in",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
                 }
               }
-            },
-            "description": "Unauthorized"
+            }
           },
           "403": {
+            "description": "Not allowed",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
                 }
               }
-            },
-            "description": "Forbidden"
+            }
           },
           "404": {
+            "description": "No such resource in your teams",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
                 }
               }
-            },
-            "description": "Not Found"
+            }
           },
           "409": {
+            "description": "Not possible in the current state",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
                 }
               }
-            },
-            "description": "Conflict"
+            }
           },
           "422": {
+            "description": "The request is not valid",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
                 }
               }
-            },
-            "description": "Unprocessable Content"
+            }
+          },
+          "429": {
+            "description": "Too many notebooks are running",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "The platform refused or failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Temporarily unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         }
       },
@@ -282,60 +402,100 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/EnvironmentEntry"
+                  "$ref": "#/components/schemas/Environment"
                 }
               }
             }
           },
           "401": {
+            "description": "No, invalid or expired sign-in",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
                 }
               }
-            },
-            "description": "Unauthorized"
+            }
           },
           "403": {
+            "description": "Not allowed",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
                 }
               }
-            },
-            "description": "Forbidden"
+            }
           },
           "404": {
+            "description": "No such resource in your teams",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
                 }
               }
-            },
-            "description": "Not Found"
+            }
           },
           "409": {
+            "description": "Not possible in the current state",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
                 }
               }
-            },
-            "description": "Conflict"
+            }
           },
           "422": {
+            "description": "The request is not valid",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
                 }
               }
-            },
-            "description": "Unprocessable Content"
+            }
+          },
+          "429": {
+            "description": "Too many notebooks are running",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "The platform refused or failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Temporarily unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         }
       }
@@ -356,7 +516,7 @@
             }
           },
           "401": {
-            "description": "Unauthorized",
+            "description": "No, invalid or expired sign-in",
             "content": {
               "application/json": {
                 "schema": {
@@ -366,7 +526,7 @@
             }
           },
           "403": {
-            "description": "Forbidden",
+            "description": "Not allowed",
             "content": {
               "application/json": {
                 "schema": {
@@ -376,7 +536,7 @@
             }
           },
           "404": {
-            "description": "Not Found",
+            "description": "No such resource in your teams",
             "content": {
               "application/json": {
                 "schema": {
@@ -386,7 +546,7 @@
             }
           },
           "409": {
-            "description": "Conflict",
+            "description": "Not possible in the current state",
             "content": {
               "application/json": {
                 "schema": {
@@ -396,7 +556,47 @@
             }
           },
           "422": {
-            "description": "Unprocessable Content",
+            "description": "The request is not valid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many notebooks are running",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "The platform refused or failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Temporarily unavailable",
             "content": {
               "application/json": {
                 "schema": {
@@ -464,54 +664,94 @@
             }
           },
           "401": {
+            "description": "No, invalid or expired sign-in",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
                 }
               }
-            },
-            "description": "Unauthorized"
+            }
           },
           "403": {
+            "description": "Not allowed",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
                 }
               }
-            },
-            "description": "Forbidden"
+            }
           },
           "404": {
+            "description": "No such resource in your teams",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
                 }
               }
-            },
-            "description": "Not Found"
+            }
           },
           "409": {
+            "description": "Not possible in the current state",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
                 }
               }
-            },
-            "description": "Conflict"
+            }
           },
           "422": {
+            "description": "The request is not valid",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
                 }
               }
-            },
-            "description": "Unprocessable Content"
+            }
+          },
+          "429": {
+            "description": "Too many notebooks are running",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "The platform refused or failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Temporarily unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         }
       },
@@ -540,72 +780,114 @@
             }
           },
           "401": {
+            "description": "No, invalid or expired sign-in",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
                 }
               }
-            },
-            "description": "Unauthorized"
+            }
           },
           "403": {
+            "description": "Not allowed",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
                 }
               }
-            },
-            "description": "Forbidden"
+            }
           },
           "404": {
+            "description": "No such resource in your teams",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
                 }
               }
-            },
-            "description": "Not Found"
+            }
           },
           "409": {
+            "description": "Not possible in the current state",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
                 }
               }
-            },
-            "description": "Conflict"
+            }
           },
           "422": {
+            "description": "The request is not valid",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
                 }
               }
-            },
-            "description": "Unprocessable Content"
+            }
+          },
+          "429": {
+            "description": "Too many notebooks are running",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "The platform refused or failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Temporarily unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         }
       }
     },
-    "/api/v1/notebooks/{id}": {
+    "/api/v1/notebooks/{notebook}": {
       "delete": {
         "summary": "Stop Notebook",
         "operationId": "stopNotebook",
         "parameters": [
           {
-            "name": "id",
+            "name": "notebook",
             "in": "path",
             "required": true,
             "schema": {
               "type": "string",
               "pattern": "^[a-f0-9]{32}$",
-              "title": "Id"
-            }
+              "description": "Notebook id from listNotebooks.",
+              "title": "Notebook"
+            },
+            "description": "Notebook id from listNotebooks."
           }
         ],
         "responses": {
@@ -620,72 +902,114 @@
             }
           },
           "401": {
+            "description": "No, invalid or expired sign-in",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
                 }
               }
-            },
-            "description": "Unauthorized"
+            }
           },
           "403": {
+            "description": "Not allowed",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
                 }
               }
-            },
-            "description": "Forbidden"
+            }
           },
           "404": {
+            "description": "No such resource in your teams",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
                 }
               }
-            },
-            "description": "Not Found"
+            }
           },
           "409": {
+            "description": "Not possible in the current state",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
                 }
               }
-            },
-            "description": "Conflict"
+            }
           },
           "422": {
+            "description": "The request is not valid",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
                 }
               }
-            },
-            "description": "Unprocessable Content"
+            }
+          },
+          "429": {
+            "description": "Too many notebooks are running",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "The platform refused or failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Temporarily unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         }
       }
     },
-    "/api/v1/notebooks/{id}/files": {
+    "/api/v1/notebooks/{notebook}/files": {
       "get": {
         "summary": "List Notebook Files",
         "operationId": "listNotebookFiles",
         "parameters": [
           {
-            "name": "id",
+            "name": "notebook",
             "in": "path",
             "required": true,
             "schema": {
               "type": "string",
               "pattern": "^[a-f0-9]{32}$",
-              "title": "Id"
-            }
+              "description": "Notebook id from listNotebooks.",
+              "title": "Notebook"
+            },
+            "description": "Notebook id from listNotebooks."
           }
         ],
         "responses": {
@@ -700,54 +1024,94 @@
             }
           },
           "401": {
+            "description": "No, invalid or expired sign-in",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
                 }
               }
-            },
-            "description": "Unauthorized"
+            }
           },
           "403": {
+            "description": "Not allowed",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
                 }
               }
-            },
-            "description": "Forbidden"
+            }
           },
           "404": {
+            "description": "No such resource in your teams",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
                 }
               }
-            },
-            "description": "Not Found"
+            }
           },
           "409": {
+            "description": "Not possible in the current state",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
                 }
               }
-            },
-            "description": "Conflict"
+            }
           },
           "422": {
+            "description": "The request is not valid",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
                 }
               }
-            },
-            "description": "Unprocessable Content"
+            }
+          },
+          "429": {
+            "description": "Too many notebooks are running",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "The platform refused or failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Temporarily unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         }
       },
@@ -756,14 +1120,16 @@
         "operationId": "createNotebookFile",
         "parameters": [
           {
-            "name": "id",
+            "name": "notebook",
             "in": "path",
             "required": true,
             "schema": {
               "type": "string",
               "pattern": "^[a-f0-9]{32}$",
-              "title": "Id"
-            }
+              "description": "Notebook id from listNotebooks.",
+              "title": "Notebook"
+            },
+            "description": "Notebook id from listNotebooks."
           }
         ],
         "requestBody": {
@@ -788,72 +1154,114 @@
             }
           },
           "401": {
+            "description": "No, invalid or expired sign-in",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
                 }
               }
-            },
-            "description": "Unauthorized"
+            }
           },
           "403": {
+            "description": "Not allowed",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
                 }
               }
-            },
-            "description": "Forbidden"
+            }
           },
           "404": {
+            "description": "No such resource in your teams",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
                 }
               }
-            },
-            "description": "Not Found"
+            }
           },
           "409": {
+            "description": "Not possible in the current state",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
                 }
               }
-            },
-            "description": "Conflict"
+            }
           },
           "422": {
+            "description": "The request is not valid",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
                 }
               }
-            },
-            "description": "Unprocessable Content"
+            }
+          },
+          "429": {
+            "description": "Too many notebooks are running",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "The platform refused or failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Temporarily unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         }
       }
     },
-    "/api/v1/notebooks/{id}/examples/{example}": {
+    "/api/v1/notebooks/{notebook}/examples/{example}": {
       "post": {
         "summary": "Copy Example Notebook",
         "operationId": "copyExampleNotebook",
         "parameters": [
           {
-            "name": "id",
+            "name": "notebook",
             "in": "path",
             "required": true,
             "schema": {
               "type": "string",
               "pattern": "^[a-f0-9]{32}$",
-              "title": "Id"
-            }
+              "description": "Notebook id from listNotebooks.",
+              "title": "Notebook"
+            },
+            "description": "Notebook id from listNotebooks."
           },
           {
             "name": "example",
@@ -878,54 +1286,94 @@
             }
           },
           "401": {
+            "description": "No, invalid or expired sign-in",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
                 }
               }
-            },
-            "description": "Unauthorized"
+            }
           },
           "403": {
+            "description": "Not allowed",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
                 }
               }
-            },
-            "description": "Forbidden"
+            }
           },
           "404": {
+            "description": "No such resource in your teams",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
                 }
               }
-            },
-            "description": "Not Found"
+            }
           },
           "409": {
+            "description": "Not possible in the current state",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
                 }
               }
-            },
-            "description": "Conflict"
+            }
           },
           "422": {
+            "description": "The request is not valid",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
                 }
               }
-            },
-            "description": "Unprocessable Content"
+            }
+          },
+          "429": {
+            "description": "Too many notebooks are running",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "The platform refused or failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Temporarily unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         }
       }
@@ -933,6 +1381,30 @@
   },
   "components": {
     "schemas": {
+      "Apps": {
+        "properties": {
+          "workspace": {
+            "items": {
+              "$ref": "#/components/schemas/WorkspacePage"
+            },
+            "type": "array",
+            "title": "Workspace"
+          },
+          "extensions": {
+            "items": {
+              "$ref": "#/components/schemas/ExtensionLink"
+            },
+            "type": "array",
+            "title": "Extensions"
+          }
+        },
+        "type": "object",
+        "required": [
+          "workspace",
+          "extensions"
+        ],
+        "title": "Apps"
+      },
       "CreateFileInput": {
         "properties": {
           "name": {
@@ -1000,6 +1472,24 @@
         ],
         "title": "Database"
       },
+      "DatabaseName": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name"
+        ],
+        "title": "DatabaseName"
+      },
       "EnabledEnvironments": {
         "properties": {
           "team": {
@@ -1008,7 +1498,12 @@
           },
           "environments": {
             "items": {
-              "type": "string"
+              "type": "string",
+              "enum": [
+                "development",
+                "acceptance",
+                "production"
+              ]
             },
             "type": "array",
             "title": "Environments"
@@ -1021,31 +1516,12 @@
         ],
         "title": "EnabledEnvironments"
       },
-      "EnvironmentDatabase": {
+      "Environment": {
         "properties": {
-          "id": {
+          "team": {
             "type": "string",
-            "title": "Id"
+            "title": "Team"
           },
-          "name": {
-            "type": "string",
-            "title": "Name"
-          },
-          "status": {
-            "type": "string",
-            "title": "Status"
-          }
-        },
-        "type": "object",
-        "required": [
-          "id",
-          "name",
-          "status"
-        ],
-        "title": "EnvironmentDatabase"
-      },
-      "EnvironmentEntry": {
-        "properties": {
           "environment": {
             "type": "string",
             "enum": [
@@ -1059,17 +1535,6 @@
             "type": "boolean",
             "title": "Enabled"
           },
-          "enabledAt": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Enabledat"
-          },
           "enabledBy": {
             "anyOf": [
               {
@@ -1079,11 +1544,12 @@
                 "type": "null"
               }
             ],
-            "title": "Enabledby"
+            "title": "Enabledby",
+            "description": "Who enabled it; null when it is not enabled."
           },
           "databases": {
             "items": {
-              "$ref": "#/components/schemas/EnvironmentDatabase"
+              "$ref": "#/components/schemas/DatabaseName"
             },
             "type": "array",
             "title": "Databases"
@@ -1091,25 +1557,19 @@
         },
         "type": "object",
         "required": [
+          "team",
           "environment",
           "enabled",
+          "enabledBy",
           "databases"
         ],
-        "title": "EnvironmentEntry"
+        "title": "Environment"
       },
       "EnvironmentList": {
         "properties": {
-          "team": {
-            "type": "string",
-            "title": "Team"
-          },
-          "teamName": {
-            "type": "string",
-            "title": "Teamname"
-          },
           "environments": {
             "items": {
-              "$ref": "#/components/schemas/EnvironmentEntry"
+              "$ref": "#/components/schemas/Environment"
             },
             "type": "array",
             "title": "Environments"
@@ -1117,8 +1577,6 @@
         },
         "type": "object",
         "required": [
-          "team",
-          "teamName",
           "environments"
         ],
         "title": "EnvironmentList"
@@ -1187,28 +1645,117 @@
         ],
         "title": "ExampleList"
       },
-      "ExtensionInfo": {
+      "ExtensionLink": {
         "properties": {
           "id": {
             "type": "string",
             "title": "Id"
           },
-          "version": {
+          "title": {
             "type": "string",
-            "title": "Version"
+            "title": "Title"
           },
-          "bridgeContract": {
+          "purpose": {
             "type": "string",
-            "title": "Bridgecontract"
+            "title": "Purpose"
+          },
+          "origin": {
+            "type": "string",
+            "title": "Origin"
           }
         },
         "type": "object",
         "required": [
           "id",
-          "version",
-          "bridgeContract"
+          "title",
+          "purpose",
+          "origin"
         ],
-        "title": "ExtensionInfo"
+        "title": "ExtensionLink"
+      },
+      "Me": {
+        "properties": {
+          "user": {
+            "$ref": "#/components/schemas/User"
+          },
+          "memberships": {
+            "items": {
+              "$ref": "#/components/schemas/Membership"
+            },
+            "type": "array",
+            "title": "Memberships"
+          },
+          "databases": {
+            "items": {
+              "$ref": "#/components/schemas/Database"
+            },
+            "type": "array",
+            "title": "Databases"
+          },
+          "extension": {
+            "type": "string",
+            "title": "Extension"
+          },
+          "origin": {
+            "type": "string",
+            "title": "Origin"
+          },
+          "environments": {
+            "items": {
+              "type": "string",
+              "enum": [
+                "development",
+                "acceptance",
+                "production"
+              ]
+            },
+            "type": "array",
+            "title": "Environments"
+          },
+          "enabledEnvironments": {
+            "items": {
+              "$ref": "#/components/schemas/EnabledEnvironments"
+            },
+            "type": "array",
+            "title": "Enabledenvironments"
+          },
+          "userPortalUrl": {
+            "type": "string",
+            "title": "Userportalurl"
+          },
+          "apps": {
+            "$ref": "#/components/schemas/Apps"
+          },
+          "sharedDatabases": {
+            "items": {
+              "$ref": "#/components/schemas/SharedDatabase"
+            },
+            "type": "array",
+            "title": "Shareddatabases"
+          },
+          "examples": {
+            "items": {
+              "$ref": "#/components/schemas/ExampleItem"
+            },
+            "type": "array",
+            "title": "Examples"
+          }
+        },
+        "type": "object",
+        "required": [
+          "user",
+          "memberships",
+          "databases",
+          "extension",
+          "origin",
+          "environments",
+          "enabledEnvironments",
+          "userPortalUrl",
+          "apps",
+          "sharedDatabases",
+          "examples"
+        ],
+        "title": "Me"
       },
       "Membership": {
         "properties": {
@@ -1379,92 +1926,6 @@
         ],
         "title": "NotebookSession"
       },
-      "PlatformExtension": {
-        "properties": {
-          "id": {
-            "type": "string",
-            "title": "Id"
-          },
-          "origin": {
-            "type": "string",
-            "title": "Origin"
-          },
-          "title": {
-            "type": "string",
-            "title": "Title"
-          },
-          "purpose": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Purpose"
-          }
-        },
-        "type": "object",
-        "required": [
-          "id",
-          "origin",
-          "title"
-        ],
-        "title": "PlatformExtension"
-      },
-      "PlatformInfo": {
-        "properties": {
-          "userPortalUrl": {
-            "type": "string",
-            "title": "Userportalurl"
-          },
-          "userPortalPages": {
-            "items": {
-              "$ref": "#/components/schemas/PortalPage"
-            },
-            "type": "array",
-            "title": "Userportalpages"
-          },
-          "extensions": {
-            "items": {
-              "$ref": "#/components/schemas/PlatformExtension"
-            },
-            "type": "array",
-            "title": "Extensions"
-          }
-        },
-        "type": "object",
-        "required": [
-          "userPortalUrl",
-          "userPortalPages",
-          "extensions"
-        ],
-        "title": "PlatformInfo"
-      },
-      "PortalPage": {
-        "properties": {
-          "id": {
-            "type": "string",
-            "title": "Id"
-          },
-          "title": {
-            "type": "string",
-            "title": "Title"
-          },
-          "url": {
-            "type": "string",
-            "title": "Url"
-          }
-        },
-        "type": "object",
-        "required": [
-          "id",
-          "title",
-          "url"
-        ],
-        "title": "PortalPage"
-      },
       "SharedDatabase": {
         "properties": {
           "id": {
@@ -1486,17 +1947,6 @@
           "status": {
             "type": "string",
             "title": "Status"
-          },
-          "sharedWithTeam": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Sharedwithteam"
           },
           "ownerTeamName": {
             "anyOf": [
@@ -1530,7 +1980,10 @@
           "name",
           "team",
           "environment",
-          "status"
+          "status",
+          "ownerTeamName",
+          "recipientTeams",
+          "sharedObjects"
         ],
         "title": "SharedDatabase"
       },
@@ -1607,19 +2060,19 @@
       },
       "StoppedNotebook": {
         "properties": {
-          "stopped": {
+          "deleted": {
             "type": "boolean",
-            "title": "Stopped"
+            "title": "Deleted"
           },
-          "id": {
+          "notebook": {
             "type": "string",
-            "title": "Id"
+            "title": "Notebook"
           }
         },
         "type": "object",
         "required": [
-          "stopped",
-          "id"
+          "deleted",
+          "notebook"
         ],
         "title": "StoppedNotebook"
       },
@@ -1641,65 +2094,28 @@
         ],
         "title": "User"
       },
-      "WhoamiResponse": {
+      "WorkspacePage": {
         "properties": {
-          "user": {
-            "$ref": "#/components/schemas/User"
+          "id": {
+            "type": "string",
+            "title": "Id"
           },
-          "memberships": {
-            "items": {
-              "$ref": "#/components/schemas/Membership"
-            },
-            "type": "array",
-            "title": "Memberships"
+          "title": {
+            "type": "string",
+            "title": "Title"
           },
-          "databases": {
-            "items": {
-              "$ref": "#/components/schemas/Database"
-            },
-            "type": "array",
-            "title": "Databases"
-          },
-          "sharedDatabases": {
-            "items": {
-              "$ref": "#/components/schemas/SharedDatabase"
-            },
-            "type": "array",
-            "title": "Shareddatabases"
-          },
-          "enabledEnvironments": {
-            "items": {
-              "$ref": "#/components/schemas/EnabledEnvironments"
-            },
-            "type": "array",
-            "title": "Enabledenvironments"
-          },
-          "examples": {
-            "items": {
-              "$ref": "#/components/schemas/ExampleItem"
-            },
-            "type": "array",
-            "title": "Examples"
-          },
-          "extension": {
-            "$ref": "#/components/schemas/ExtensionInfo"
-          },
-          "platform": {
-            "$ref": "#/components/schemas/PlatformInfo"
+          "url": {
+            "type": "string",
+            "title": "Url"
           }
         },
         "type": "object",
         "required": [
-          "user",
-          "memberships",
-          "databases",
-          "sharedDatabases",
-          "enabledEnvironments",
-          "examples",
-          "extension",
-          "platform"
+          "id",
+          "title",
+          "url"
         ],
-        "title": "WhoamiResponse"
+        "title": "WorkspacePage"
       }
     }
   }

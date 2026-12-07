@@ -2,6 +2,9 @@
 
 Agents and scripts send a bearer token issued to `iceberg-<id>-mcp` (or `ext-<id>`). Browsers sign in
 through `ext-<id>` with the authorization code flow and PKCE; their tokens stay on the server.
+They ask for `offline_access`, like Snowflake OAuth: access tokens stay short, and the refresh token lives as
+long as Keycloak's offline session (at most 90 days, 30 days unused) rather than its 30-minute SSO session. The
+page refreshes silently until Keycloak refuses, then the person signs in again.
 Either way the token is only good for this extension and the Bridge: Polaris refuses it.
 """
 
@@ -30,6 +33,10 @@ LOGIN_SECONDS = 300
 # sign-in button instead of trying again.
 SILENT_COOKIE = "iceberg_ml_silent"
 SILENT_SECONDS = 60
+# The session cookie lasts as long as Keycloak's offline session can. The session ends sooner when Keycloak refuses
+# a refresh, or when the browser did not use it for IDLE_SECONDS (Keycloak's offline idle limit).
+SESSION_SECONDS = 90 * 24 * 3600
+IDLE_SECONDS = 30 * 24 * 3600
 LOG = logging.getLogger(__name__)
 
 
@@ -52,7 +59,10 @@ class Session:
     access_token: str = field(repr=False)
     refresh_token: str = field(repr=False)
     access_until: float
-    expires: float
+    # The browser's last use, in time.monotonic().
+    used: float
+    # Proves the sign-in to Keycloak at sign-out, so Keycloak ends its session without asking for confirmation.
+    id_token: str = field(default="", repr=False)
 
 
 class TokenVerifier:
@@ -100,7 +110,10 @@ def pkce():
 
 
 class BrowserLogin:
-    """Authorization code with PKCE; sessions and refresh tokens stay in this process."""
+    """Authorization code with PKCE; sessions and refresh tokens stay in this process.
+
+    A session has no fixed end: it lasts until Keycloak refuses to refresh it (the offline session ended, the user
+    was disabled or signed out of it) or the browser left it unused for IDLE_SECONDS."""
 
     def __init__(self, settings, verifier, http=None):
         self.settings = settings
@@ -132,7 +145,7 @@ class BrowserLogin:
                                "binding": hashlib.sha256(binding.encode()).hexdigest(), "silent": silent}
         query = urlencode({
             "client_id": self.settings.client_id, "response_type": "code", "redirect_uri": self.redirect_uri,
-            "scope": "openid profile", "state": state, "code_challenge": challenge,
+            "scope": "openid profile offline_access", "state": state, "code_challenge": challenge,
             "code_challenge_method": "S256", **({"prompt": "none"} if silent else {}),
         })
         return self.settings.issuer + "/protocol/openid-connect/auth?" + query, binding
@@ -150,8 +163,13 @@ class BrowserLogin:
                 data={**data, "client_id": self.settings.client_id, "client_secret": self.settings.client_secret},
             )
             response.raise_for_status()
+        except httpx.HTTPStatusError as exc:
+            if exc.response.status_code in (400, 401):
+                # Keycloak refused the grant: the session was ended, the user disabled or the code reused.
+                raise MlError(401, "Sign-in failed. Try again.", "unauthorized") from exc
+            raise MlError(503, "Sign-in is unavailable. Try again shortly.", "unavailable") from exc
         except httpx.HTTPError as exc:
-            raise MlError(401, "Sign-in failed. Try again.", "unauthorized") from exc
+            raise MlError(503, "Sign-in is unavailable. Try again shortly.", "unavailable") from exc
         return response.json()
 
     async def finish(self, state, code, binding=""):
@@ -165,38 +183,61 @@ class BrowserLogin:
                                    "redirect_uri": self.redirect_uri, "code_verifier": pending["verifier"]})
         caller = await self.verifier.verify(issued["access_token"])
         now = time.monotonic()
-        # Sessions nobody came back to stay until the next sign-in, never longer.
-        for expired in [k for k, s in self.sessions.items() if s.expires <= now]:
-            del self.sessions[expired]
+        self.prune(now)
         session_id = secrets.token_urlsafe(32)
         self.sessions[session_id] = Session(
             issued["access_token"], issued.get("refresh_token", ""),
-            now + max(0, caller.expires_at - time.time() - 5), now + 28800,
+            now + max(0, caller.expires_at - time.time() - 5), now, issued.get("id_token", ""),
         )
         return session_id, pending["return_to"]
 
+    def prune(self, now):
+        """Sessions the browser left unused for IDLE_SECONDS end, as Keycloak's offline session would."""
+        for idle in [k for k, s in self.sessions.items() if s.used <= now - IDLE_SECONDS]:
+            del self.sessions[idle]
+
     async def caller(self, session_id):
-        session = self.sessions.get(session_id or "")
         now = time.monotonic()
-        if not session or session.expires <= now:
-            self.sessions.pop(session_id or "", None)
+        self.prune(now)
+        session = self.sessions.get(session_id or "")
+        if not session:
             raise MlError(401, "Sign in to continue.", "unauthorized")
+        session.used = now
         if session.access_until <= now + 30:
             if not session.refresh_token:
+                self.sessions.pop(session_id, None)
                 raise MlError(401, "Your sign-in expired. Sign in again.", "unauthorized")
             try:
                 issued = await self.token({"grant_type": "refresh_token", "refresh_token": session.refresh_token})
-            except MlError:
-                self.sessions.pop(session_id, None)
+                caller = await self.verifier.verify(issued["access_token"])
+            except MlError as exc:
+                # Only a refusal or an invalid token ends the session; with Keycloak unavailable (503) the next
+                # request tries again.
+                if exc.status in (401, 403):
+                    self.sessions.pop(session_id, None)
                 raise
-            caller = await self.verifier.verify(issued["access_token"])
             session.access_token = issued["access_token"]
             session.refresh_token = issued.get("refresh_token", session.refresh_token)
+            session.id_token = issued.get("id_token", session.id_token)
             session.access_until = time.monotonic() + max(0, caller.expires_at - time.time() - 5)
             return caller
         return await self.verifier.verify(session.access_token)
 
-    def logout(self, session_id):
-        self.sessions.pop(session_id or "", None)
+    async def logout(self, session_id):
+        """Ends the session, and revokes its refresh token so Keycloak's offline session ends too. The revocation
+        is best effort: a failure is logged, and the person is signed out here either way."""
+        session = self.sessions.pop(session_id or "", None)
+        if session and session.refresh_token:
+            try:
+                response = await self.http.post(
+                    self.settings.internal_issuer + "/protocol/openid-connect/revoke",
+                    data={"token": session.refresh_token, "token_type_hint": "refresh_token",
+                          "client_id": self.settings.client_id, "client_secret": self.settings.client_secret},
+                    timeout=5,
+                )
+                response.raise_for_status()
+            except httpx.HTTPError as exc:
+                LOG.warning("Could not revoke the refresh token at sign-out: %s", type(exc).__name__)
         return self.settings.issuer + "/protocol/openid-connect/logout?" + urlencode(
-            {"client_id": self.settings.client_id, "post_logout_redirect_uri": self.settings.origin + "/"})
+            {"client_id": self.settings.client_id, "post_logout_redirect_uri": self.settings.origin + "/",
+             **({"id_token_hint": session.id_token} if session and session.id_token else {})})

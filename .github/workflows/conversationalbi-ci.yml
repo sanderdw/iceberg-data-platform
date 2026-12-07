@@ -14,7 +14,8 @@ on:
       - 'scripts/bridge_compat.py'
       - 'server/polaris.py'
       - 'scripts/flights_seed.py'
-      - 'user_portal/notebook/flights.py'
+      - 'test/semantic_flights.py'
+      - 'test/flights_model.yaml'
       - '.github/workflows/conversationalbi-ci.yml'
   pull_request:
     paths: *paths

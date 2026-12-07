@@ -30,7 +30,7 @@ COPY user_portal/client ./user_portal/client
 COPY public/fonts ./user_portal/public/fonts
 COPY public/favicon.svg ./user_portal/public/favicon.svg
 COPY public/docs.js ./user_portal/public/docs.js
-COPY public/design-system.css public/apps-menu.js public/apps-menu.css public/account-menu.js public/account-menu.css ./user_portal/public/
+COPY public/design-system.css public/apps-menu.js public/apps-menu.css public/account-menu.js public/account-menu.css public/sign-in.css ./user_portal/public/
 USER 10001:10001
 EXPOSE 3002
 CMD ["/app/.venv/bin/python", "-m", "user_portal"]

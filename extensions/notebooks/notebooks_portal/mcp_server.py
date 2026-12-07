@@ -44,21 +44,25 @@ prefer the core user portal's SQL tools instead of launching a notebook containe
 Environment = Literal["development", "acceptance", "production"]
 TeamId = Annotated[str, Field(pattern=r"^team-[a-f0-9]{32}$", description="Team id from whoami.")]
 DatabaseId = Annotated[str, Field(pattern=r"^db-[a-f0-9]{32}$", description="Database id from whoami.")]
-NotebookId = Annotated[str, Field(pattern=r"^[a-f0-9]{32}$", description="Notebook session id from list_notebooks.")]
+NotebookId = Annotated[str, Field(pattern=r"^[a-f0-9]{32}$", description="Notebook id from list_notebooks.")]
 ExampleId = Annotated[
     str, Field(pattern=r"^[a-z0-9][a-z0-9_.-]{0,80}\.py$", description="Example id from list_examples.")
 ]
 
 
 class Verifier:
-    def __init__(self, verifier):
+    """Verifies MCP bearer tokens and remembers each owner's newest one for notebook renewal."""
+
+    def __init__(self, verifier, credentials):
         self.verifier = verifier
+        self.credentials = credentials
 
     async def verify_token(self, token):
         try:
             caller = await self.verifier.verify(token)
         except NotebooksError:
             return None
+        self.credentials.seen(caller)
         return AccessToken(
             token=token,
             client_id=caller.client,
@@ -82,12 +86,12 @@ def current() -> Caller:
     )
 
 
-def create_mcp(settings, services, verifier):
+def create_mcp(settings, services, verifier, credentials):
     mcp = MCPServer(
         "iceberg-notebooks",
         title="Notebooks (marimo)",
         instructions=INSTRUCTIONS,
-        token_verifier=Verifier(verifier),
+        token_verifier=Verifier(verifier, credentials),
         auth=AuthSettings(
             issuer_url=settings.issuer,
             resource_server_url=settings.origin + "/mcp",
@@ -141,7 +145,10 @@ def create_mcp(settings, services, verifier):
         namespace: list[str] | None = None,
         table: str = "",
     ) -> dict[str, Any]:
-        """Start an isolated marimo notebook for a database using your scoped personal catalog token."""
+        """Start an isolated marimo notebook for a database using your scoped personal catalog token.
+
+        It keeps running while you have a Notebooks browser session or a valid token from this client;
+        at most a few run per person."""
         return await call(
             services.start_notebook,
             team=team,
@@ -152,26 +159,26 @@ def create_mcp(settings, services, verifier):
         )
 
     @mcp.tool(annotations=DESTRUCTIVE)
-    async def stop_notebook(id: NotebookId) -> dict[str, Any]:
+    async def stop_notebook(notebook: NotebookId) -> dict[str, Any]:
         """Stop one of your running marimo notebook sessions."""
-        return await call(services.stop_notebook, id)
+        return await call(services.stop_notebook, notebook)
 
     @mcp.tool(annotations=READ)
-    async def list_notebook_files(id: NotebookId) -> dict[str, Any]:
+    async def list_notebook_files(notebook: NotebookId) -> dict[str, Any]:
         """List marimo files in the team's shared folder for an active notebook session."""
-        return await call(services.list_files, id)
+        return await call(services.list_files, notebook)
 
     @mcp.tool(annotations=WRITE)
     async def create_notebook_file(
-        id: NotebookId, name: Annotated[str, Field(min_length=1, max_length=64)]
+        notebook: NotebookId, name: Annotated[str, Field(min_length=1, max_length=64)]
     ) -> dict[str, Any]:
         """Create a new marimo notebook from the starter template in the team's shared folder."""
-        return await call(services.create_file, id, name)
+        return await call(services.create_file, notebook, name)
 
     @mcp.tool(annotations=WRITE)
-    async def copy_example_notebook(id: NotebookId, example: ExampleId) -> dict[str, Any]:
+    async def copy_example_notebook(notebook: NotebookId, example: ExampleId) -> dict[str, Any]:
         """Copy one of the platform example notebooks and its data files into the team's examples folder."""
-        return await call(services.copy_example, id, example)
+        return await call(services.copy_example, notebook, example)
 
     return mcp
 
