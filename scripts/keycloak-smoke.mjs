@@ -92,12 +92,13 @@ try {
   await reader.context.addCookies(oldCookies);
   assert.equal((await reader.context.request.get(usersURL + '/api/workspace')).status(), 401);
   console.log('PASS: local logout invalidates replayed session cookies');
-  await reader.page.goto((await logout.json()).logoutUrl);
-  await reader.page.locator('#kc-logout').click();
+  const logoutUrl = new URL((await logout.json()).logoutUrl);
+  assert.ok(logoutUrl.searchParams.get('id_token_hint'), 'Sign-out must name the session, so Keycloak asks no confirmation');
+  await reader.page.goto(logoutUrl.href);
   await reader.page.waitForURL(usersURL + '/');
   await reader.page.goto(usersURL + '/auth/login');
   await reader.page.locator('#username').waitFor({state: 'visible'});
-  console.log('PASS: confirmed Keycloak logout ends SSO and requires a new login');
+  console.log('PASS: Keycloak logout without a confirmation page ends SSO and requires a new login');
 } finally {
   for (const context of contexts) {
     await context.request.delete(usersURL + '/api/session', {headers, data: {}}).catch(() => {});

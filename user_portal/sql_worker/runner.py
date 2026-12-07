@@ -412,7 +412,10 @@ def run_job(job: dict) -> dict:
     conn = duckdb.connect(config=settings)
     try:
         conn.execute("SET TimeZone = 'UTC'")
-        if owned_dbs or shared_dbs:
+        # Loading a share reads each of its tables, so only the shares this SQL names are bound.
+        named = referenced_names(statements) | {(default_db or "").lower()}
+        bound_shares = [db for db in shared_dbs if db["sqlName"].lower() in named]
+        if owned_dbs or bound_shares:
             conn.execute("LOAD httpfs; LOAD avro; LOAD iceberg;")
             conn.execute("SET iceberg_use_metadata_log = false")
             conn.execute(f"CREATE SECRET polaris_proxy (TYPE iceberg, TOKEN {sql_literal(proxy_secret)})")
@@ -428,11 +431,8 @@ def run_job(job: dict) -> dict:
                 f"SUPPORT_NESTED_NAMESPACES true{ro_clause})"
             )
 
-        # Loading a share reads each of its tables, so only the shares this SQL names are bound.
-        named = referenced_names(statements) | {(default_db or "").lower()}
-        for db in shared_dbs:
-            if db["sqlName"].lower() in named:
-                bind_shared_database(conn, catalog_uri, db, catalog_token, internal_s3)
+        for db in bound_shares:
+            bind_shared_database(conn, catalog_uri, db, catalog_token, internal_s3)
 
         if default_db and any(d["sqlName"] == default_db for d in [*owned_dbs, *shared_dbs]):
             try:
