@@ -7,13 +7,15 @@ const teams = [
   {id: 'research', name: 'Research', description: '', role: 'writer'},
 ];
 let team = 'analytics', environment = 'development', failMembers = false, delayedMembers = null, keycloak = false, catalogUri = 'http://team.test/api/catalog';
+// Nothing may scroll sideways.
+const noOverflow = async (page, label) => { const wide = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth); if (wide > 0) throw new Error(`Horizontal overflow of ${wide}px in ${label}`); };
 const members = {
   analytics: [{id: 'alice', name: 'alice', role: 'reader'}, {id: 'bob', name: '<img src=x onerror=alert(1)>', role: 'admin'}],
   research: [{id: 'alice', name: 'alice', role: 'writer'}],
 };
 const database = {id: 'energy-dev', name: 'Energy', team: 'analytics', environment: 'development'};
 const databases = [database];
-const workspace = () => ({user: {id: 'alice', name: 'alice'}, teams, activeTeam: team, activeRole: teams.find(t => t.id === team).role, activeEnvironment: environment, environments: ['development', 'acceptance', 'production'], databases: databases.filter(db => db.team === team && db.environment === environment), deletingDatabases: [], notebooks: [], catalogUri});
+const workspace = () => ({user: {id: 'alice', name: 'alice'}, teams, activeTeam: team, activeRole: teams.find(t => t.id === team).role, activeEnvironment: environment, environments: ['development', 'acceptance', 'production'], databases: databases.filter(db => db.team === team && db.environment === environment), deletingDatabases: [], catalogUri, sqlLimits: {maxRows: 10000, defaultTimeout: 30, maxTimeout: 300}});
 const browser = await chromium.launch({headless: true, executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE || undefined});
 try {
   const page = await browser.newPage({viewport: {width: 1440, height: 1050}}), errors = [];
@@ -47,7 +49,10 @@ try {
     if (path === '/api/details') return route.fulfill({json: {kind: 'database', database}});
     if (path === '/api/received-shares') return route.fulfill({json: []});
     if (path === '/api/shares') return route.fulfill({json: {shares: [], limits: {shares: 20, objects: 50}}});
-    const asset = path === '/' ? 'user_portal/public/index.html' : path.startsWith('/fonts/') || path === '/favicon.svg' ? `public${path}` : `user_portal/public${path}`;
+    if (path === '/api/sql/catalog/tree') return route.fulfill({json: {databases: []}});
+    if (path === '/api/sql/queries') return route.fulfill({json: {queries: []}});
+    if (path === '/api/sql/saved-queries') return route.fulfill({json: {savedQueries: []}});
+    const asset = path === '/' ? 'user_portal/public/index.html' : path.startsWith('/fonts/') || /^\/(favicon\.svg|design-system\.css|(apps|account)-menu\.(js|css))$/.test(path) ? `public${path}` : `user_portal/public${path}`;
     const contentType = path.endsWith('.js') ? 'text/javascript' : path.endsWith('.css') ? 'text/css' : path.endsWith('.ttf') ? 'font/ttf' : path.endsWith('.svg') ? 'image/svg+xml' : 'text/html';
     return route.fulfill({body: await readFile(asset), contentType});
   });
@@ -58,7 +63,7 @@ try {
   await expect(page.locator('#team-members')).toContainText('alice (you)');
   await expect(page.locator('#team-members')).toContainText(members.analytics[1].name);
   await expect(page.locator('#team-members img')).toHaveCount(0);
-  await expect(page.locator('#team-summary')).toContainText('Your active notebooks0');
+  await expect(page.locator('#team-summary')).toContainText('Team databases1');
   await expect(page.locator('#team-summary')).toContainText('Your roleRead');
   await expect(page.locator('#team-databases')).toContainText('Energy');
   await page.getByRole('button', {name: 'Manage databases', exact: true}).click();
@@ -72,7 +77,7 @@ try {
   await page.locator('#workspace-nav [data-page=team]').click();
   await mkdir('test-results/team', {recursive: true});
   await page.screenshot({path: 'test-results/team/overview-dark.png', fullPage: true});
-  await page.locator('#team-databases').getByRole('button', {name: 'Browse →', exact: true}).click();
+  await page.locator('#team-databases').getByRole('button', {name: /^Energy/}).click();
   await expect(page.locator('#catalog-page')).toBeVisible();
   await expect(page.locator('.catalog-summary')).toContainText('Energy');
   await page.goBack();
@@ -80,7 +85,7 @@ try {
   await page.reload();
   await expect(page.locator('#team-members')).toContainText('alice (you)');
   await expect(page.locator('#workspace-nav [data-page=team]')).toHaveAttribute('aria-current', 'page');
-  for (const [label, name] of [['Go to notebooks →', 'notebooks'], ['View data shares →', 'shares'], ['Browse catalog →', 'catalog']]) {
+  for (const [label, name] of [['Open SQL →', 'sql'], ['View data shares →', 'shares'], ['Browse catalog →', 'catalog']]) {
     await page.getByRole('button', {name: label, exact: true}).click();
     await expect(page.locator(`#${name}-page`)).toBeVisible();
     await page.locator('#workspace-nav [data-page=team]').click();
@@ -91,7 +96,7 @@ try {
   await expect(page.locator('#guide-agent pre')).toHaveCount(0);
   keycloak = true;
   await page.reload();
-  await expect(page.locator('#guide-nav')).toHaveAttribute('aria-current', 'page');
+  await expect(page.locator('.account-menu .account-item[aria-current=page]')).toHaveText('Getting started');
   await expect(page.locator('#guide-computer a[href="/iceberg_connect.py"]')).toBeVisible();
   // DuckDB CLI only: install for the chosen operating system, sign in, then read-only and writable attach.
   await expect(page.locator('#guide-computer pre')).toHaveCount(4);
@@ -104,11 +109,12 @@ try {
   await expect(page.locator('#guide-computer pre')).toHaveCount(4);
   await expect(page.locator('#guide-computer pre').nth(2)).toHaveText('uv run iceberg_connect.py shell energy-dev');
   await expect(page.locator('#guide-computer pre').nth(3)).toHaveText('uv run iceberg_connect.py shell energy-dev --write');
-  // One recipe per coding agent: Codex, GitHub Copilot in VS Code and Claude Code.
+  // One command sets up a folder for coding agents; the address and client ID are there for any other agent.
   await expect(page.locator('#guide-agent pre')).toHaveCount(3);
-  await expect(page.locator('#guide-agent pre').nth(0)).toHaveText('[mcp_servers.iceberg-user]\nurl = "http://team.test/mcp"\nscopes = ["openid", "profile", "offline_access"]\n\n[mcp_servers.iceberg-user.oauth]\nclient_id = "iceberg-mcp"');
-  await expect(page.locator('#guide-agent pre').nth(1)).toContainText('"clientId": "iceberg-mcp"');
-  await expect(page.locator('#guide-agent pre').nth(2)).toHaveText('claude mcp add --transport http --client-id iceberg-mcp --callback-port 3010 iceberg-user http://team.test/mcp');
+  await expect(page.locator('#guide-agent pre').nth(0)).toHaveText('uv run http://team.test/iceberg_connect.py init iceberg');
+  await expect(page.locator('#guide-agent pre').nth(1)).toHaveText('http://team.test/mcp');
+  await expect(page.locator('#guide-agent pre').nth(2)).toHaveText('iceberg-user-mcp');
+  await expect(page.locator('#guide-agent a', {hasText: 'How to connect your agent'})).toHaveAttribute('href', 'https://sanderdw.github.io/iceberg-data-platform/ai-agents/');
   await expect(page.locator('#guide-agent .guide-prompts li')).toHaveCount(2);
   await page.getByLabel('Environment', {exact: true}).selectOption('production');
   await expect(page.locator('#guide-computer pre').nth(2)).toHaveText('uv run iceberg_connect.py shell <database>');
@@ -160,14 +166,14 @@ try {
   await page.getByLabel('Active team', {exact: true}).selectOption('analytics');
   await page.getByLabel('Environment', {exact: true}).selectOption('development');
   await expect(page.locator('#team-databases')).toContainText('Energy');
-  await page.getByRole('button', {name: 'Switch to light mode', exact: true}).click();
+  await page.locator('.account-toggle').click(); await page.getByRole('button', {name: 'Switch to light mode', exact: true}).click(); await page.keyboard.press('Escape');
   await page.screenshot({path: 'test-results/team/overview-light.png', fullPage: true});
   await page.setViewportSize({width: 390, height: 844});
   await expect(page.locator('#team-members')).toContainText('bob');
   expect(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)).toBe(false);
   await page.screenshot({path: 'test-results/team/overview-mobile.png', fullPage: true});
-  await page.locator('#guide-nav').click();
-  await expect(page.locator('#guide-agent')).toContainText('iceberg-user');
+  await page.locator('.account-toggle').click(); await page.getByRole('button', {name: 'Getting started', exact: true}).click();
+  await expect(page.locator('#guide-agent')).toContainText('iceberg-user-mcp');
   expect(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)).toBe(false);
   await page.screenshot({path: 'test-results/team/guide-mobile-light.png', fullPage: true});
   await page.locator('#workspace-nav [data-page=team]').click();
@@ -203,8 +209,34 @@ try {
   await page.screenshot({path: 'test-results/team/databases-mobile.png', fullPage: true});
   await page.setViewportSize({width: 1440, height: 1050});
   await page.screenshot({path: 'test-results/team/databases-light.png', fullPage: true});
-  await page.getByRole('button', {name: 'Switch to dark mode', exact: true}).click();
+  await page.locator('.account-toggle').click(); await page.getByRole('button', {name: 'Switch to dark mode', exact: true}).click(); await page.keyboard.press('Escape');
   await page.screenshot({path: 'test-results/team/databases-dark.png', fullPage: true});
+  // The compact layout: on a laptop a 60px header on one row and a 52px context bar with the page title, its
+  // description and the Team and Environment selects; on no page does anything scroll sideways.
+  for (const [width, height] of [[1280, 800], [390, 844]]) {
+    await page.setViewportSize({width, height});
+    for (const name of ['team', 'databases', 'catalog', 'sql', 'shares', 'guide']) {
+      if (name === 'guide') { await page.locator('.account-toggle').click(); await page.getByRole('button', {name: 'Getting started', exact: true}).click(); }
+      else await page.locator(`header [data-page=${name}]`).click();
+      await expect(page.locator(`#${name}-page`)).toBeVisible();
+      await noOverflow(page, `${name} at ${width}×${height}`);
+      if (width !== 1280) continue;
+      const bars = await page.evaluate(() => {
+        const box = selector => { const {top, bottom} = document.querySelector(selector).getBoundingClientRect(); return {top, bottom}; };
+        return {header: box('header'), stacked: document.querySelector('header').classList.contains('stacked'), context: box('.workspace-heading'), title: box('.workspace-heading h1'), description: box('#page-description'), team: box('#team'), environment: box('#environment')};
+      });
+      // The header stays on one row and the context bar holds the title, description and pickers.
+      expect(bars.stacked).toBe(false);
+      expect(bars.context.top).toBeGreaterThanOrEqual(bars.header.bottom);
+      for (const part of [bars.title, bars.description, bars.team, bars.environment]) {
+        expect(part.top).toBeGreaterThanOrEqual(bars.context.top);
+        expect(part.bottom).toBeLessThanOrEqual(bars.context.bottom);
+      }
+    }
+  }
+  await page.setViewportSize({width: 1440, height: 1050});
+  expect(await page.locator('.workspace-heading label').evaluateAll(labels => labels.map(label => label.firstChild.textContent))).toEqual(['Team', 'Environment']);
+  await expect(page.locator('.workspace-heading .eyebrow')).toHaveCount(0);
   expect(errors).toEqual([]);
-  console.log('PASS: team summary, scoped members, safe text, context switching, stale responses, refresh/recovery, workspace links, route restoration, getting started guide, database lifecycle, dark/light/mobile layouts');
+  console.log('PASS: team summary, scoped members, safe text, context switching, stale responses, refresh/recovery, workspace links, route restoration, getting started guide, database lifecycle, dark/light/mobile layouts, compact header and context bar, no sideways scrolling at 1280×800 and 390×844');
 } finally { await browser.close(); }

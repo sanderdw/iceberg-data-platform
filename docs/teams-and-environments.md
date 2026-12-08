@@ -18,7 +18,7 @@ One bucket per database keeps the storage boundary the same as the access bounda
 
 Each database is in one environment: Development, Acceptance or Production. A team can have databases with the same name in each, so a pipeline or notebook runs unchanged from development to production.
 
-Environments also scope what runs for a team. Notebook files are shared per team and environment, and an extension acts through one service account per team and environment. A team Administrator enables each extension per environment, so a team can let pipelines write in development long before it lets them touch production.
+Environments also scope what runs for a team. An extension acts through one service account per team and environment; [Notebooks](notebooks.md) instead acts as you, with notebook files shared per team and environment and a token for one team and environment. A team Administrator enables each extension per environment, so a team can let pipelines write in development long before it lets them touch production.
 
 ## A role holds for the whole team
 
@@ -26,14 +26,14 @@ A member has one role per team: Read, Read & write or Administrator. That role a
 
 A person can be in several teams, with a different role in each: Read & write in `analytics` and Read in `operations`, for example. Access is the union of all of them.
 
-The **Active team** and **Environment** in the user portal only choose what you see. Your credentials stay valid for all of your teams, so a notebook or tool on your computer can reach every database you have access to.
+**Team** and **Environment** in the user portal choose what you see and which databases a SQL workbench query reaches. Your own credentials stay valid for all of your teams, so a tool on your computer can reach every database you have access to.
 
 ## Platform administration is separate
 
-Platform administrators create teams and users on the administration portal. That is a separate Keycloak role, and no team role grants it. A team Administrator in turn creates the team's databases in the user portal as the team needs them, and manages its data shares, but never the platform.
+Platform administrators create teams and users on the administration portal. That is a separate Keycloak role, and no team role grants it; a team Administrator can sign in there to look, never to change. A team Administrator in turn creates the team's databases in the user portal as the team needs them, and manages its data shares, but never the platform.
 
 ## Everyone signs in the same way
 
-People, notebooks, your own tools and AI agents all sign in through Keycloak and act as the user, with the same grants. Polaris checks those grants on every request. Extensions act through the team's service account, which only a team Administrator can enable. See the [security model](security.md).
+People, notebooks, your own tools and AI agents all sign in through Keycloak and act as the user, with the same grants. Polaris checks those grants on every request. Extensions act through the team's service account, or as you for one team and environment in the case of Notebooks, and only where a team Administrator enabled them. See the [security model](security.md).
 
 How these records are stored in Polaris is described in the [resource model](develop/resource-model.md).

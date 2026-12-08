@@ -17,7 +17,7 @@ import json
 import logging
 import tarfile
 import time
-from contextlib import AsyncExitStack
+from contextlib import AsyncExitStack, suppress
 from pathlib import Path
 
 import httpx
@@ -167,7 +167,10 @@ class RunManager:
         if phase == "waiting" and id in self.tasks:
             self.tasks[id].cancel()
         elif phase == "running":
-            await self.http.delete(f"/runs/{id}")
+            try:
+                await self.http.delete(f"/runs/{id}")
+            except httpx.HTTPError as exc:
+                raise IngestionError(503, "The run launcher is unavailable. Try again shortly.", "unavailable") from exc
 
     async def wait(self, id, timeout):
         task = self.tasks.get(id)
@@ -208,6 +211,7 @@ class RunManager:
             "storageEndpoint": discovery["storage"]["internalEndpoint"], "sourceType": pipeline["source_type"],
             "source": pipeline["source"], "resources": pipeline["resources"],
             "allowPrivate": self.settings.allow_private, "fullRefresh": bool(run["full_refresh"]),
+            "maxDownload": self.settings.max_download,
         }
 
     async def launch(self, run, pipeline, principal):
@@ -237,9 +241,17 @@ class RunManager:
         launched = {}
         while time.monotonic() < deadline:
             await asyncio.sleep(1.5)
-            launched = (await self.http.get(f"/runs/{id}")).json()
+            try:
+                launched = (await self.http.get(f"/runs/{id}")).json()
+            except (httpx.HTTPError, ValueError):
+                # A launcher restart or a slow answer: the run's container goes on, so keep asking until the deadline.
+                continue
             if launched.get("state") == "finished":
                 break
+        if launched.get("state") != "finished":
+            # Out of time, or the launcher lost track of it: make sure its container stops.
+            with suppress(httpx.HTTPError):
+                await self.http.delete(f"/runs/{id}")
         summary = await asyncio.to_thread(summarize, self.artifacts / id)
         summary = {**summary, "principal": principal["id"], "timedOut": launched.get("timedOut")}
         if id in self.stopping:
@@ -248,6 +260,9 @@ class RunManager:
             status, error = "error", f"The run exceeded its time limit of {limit // 60} minutes."
         elif launched.get("exitCode") == 0:
             status, error = "success", ""
+        elif launched.get("exitCode") == 137:  # SIGKILL; not stopped and not timed out, so out of memory
+            status, error = "error", ("The run ran out of memory and was stopped. A platform administrator can "
+                                      "raise RUN_MEMORY (runs.memory on Kubernetes).")
         else:
             status, error = "failed", summary.get("error") or "dlt reported an error. Read the run log."
         if status == "success":
@@ -274,12 +289,13 @@ class RunManager:
         if response.status_code not in (200, 404):
             LOG.warning("The artifacts of %s could not be removed (%s).", id, response.status_code)
 
-    async def logs(self, id, tail=2000):
+    async def logs(self, id, limit=500):
+        """The last `limit` lines of a run's log."""
         path = self.artifacts / id / "out" / "run.log"
         if path.exists():
-            lines = path.read_text(errors="replace").splitlines()[-tail:]
+            lines = path.read_text(errors="replace").splitlines()[-limit:]
         else:
-            response = await self.http.get(f"/runs/{id}/logs", params={"tail": tail})
+            response = await self.http.get(f"/runs/{id}/logs", params={"tail": limit})
             lines = response.text.splitlines() if response.status_code == 200 else []
         # The runner already masks its secrets; this second pass uses the values stored now.
         run = self.store.run(id)

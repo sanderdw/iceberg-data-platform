@@ -1,0 +1,86 @@
+# The Notebooks extension: isolated per-user marimo sessions using Extension Bridge v1 (`user-tokens`).
+name: iceberg-notebooks
+
+x-hardened: &hardened
+  read_only: true
+  tmpfs:
+    - /tmp
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  restart: unless-stopped
+
+x-otel-env: &otel-env
+  OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
+  OTEL_EXPORTER_OTLP_HEADERS: ${OTEL_EXPORTER_OTLP_HEADERS:-}
+  OTEL_RESOURCE_ATTRIBUTES: ${OTEL_RESOURCE_ATTRIBUTES:-}
+
+services:
+  nb-gateway:
+    build: .
+    image: iceberg-notebooks:0.1.0
+    <<: *hardened
+    labels:
+      io.iceberg-platform.extension: notebooks
+      io.iceberg-platform.role: gateway
+    env_file: [.env.bridge]
+    environment:
+      <<: *otel-env
+      NOTEBOOKS_PORT: 3016
+      NOTEBOOKS_HOST: 0.0.0.0
+      LAUNCHER_URL: http://nb-launcher:3026
+      LAUNCHER_TOKEN: ${LAUNCHER_TOKEN:?Run uv run python -m scripts.setup first}
+      MAX_NOTEBOOKS: ${MAX_NOTEBOOKS:-8}
+      NOTEBOOKS_MAX_PER_USER: ${NOTEBOOKS_MAX_PER_USER:-3}
+      NOTEBOOK_EXAMPLES: ${NOTEBOOK_EXAMPLES:-true}
+      HOME: /tmp
+    ports:
+      - "127.0.0.1:${NOTEBOOKS_PORT:-3016}:3016"
+    networks: [platform, launch]
+    depends_on:
+      nb-launcher:
+        condition: service_healthy
+    healthcheck:
+      test: [CMD, /app/.venv/bin/python, -c, "import urllib.request; urllib.request.urlopen('http://localhost:3016/api/health')"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+
+  # The only container with the Docker socket. It starts hardened marimo containers on per-session networks.
+  nb-launcher:
+    image: iceberg-notebooks:0.1.0
+    <<: *hardened
+    command: ["/app/.venv/bin/uvicorn", "launcher.app:create_app", "--factory", "--host", "0.0.0.0", "--port", "3026", "--no-access-log"]
+    user: "0:0"
+    labels:
+      io.iceberg-platform.extension: notebooks
+    environment:
+      LAUNCHER_TOKEN: ${LAUNCHER_TOKEN:?Run uv run python -m scripts.setup first}
+      RUNNER_IMAGE: ${RUNNER_IMAGE:-iceberg-notebooks-runner:0.1.0}
+      BRIDGE_EXTENSION_ID: notebooks
+      NOTEBOOK_STACK_NAME: ${NOTEBOOK_STACK_NAME:-iceberg-notebooks}
+      NOTEBOOK_MEMORY: ${NOTEBOOK_MEMORY:-2g}
+      MAX_NOTEBOOKS: ${MAX_NOTEBOOKS:-8}
+      GATEWAY_PORT: 3016
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    networks: [launch]
+    healthcheck:
+      test: [CMD, /app/.venv/bin/python, -c, "import urllib.request; urllib.request.urlopen('http://localhost:3026/health')"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+
+  # The isolated marimo image every notebook session uses: built or pulled with --profile images.
+  runner-image:
+    image: iceberg-notebooks-runner:0.1.0
+    build:
+      context: .
+      dockerfile: runner/Dockerfile
+    profiles: [images]
+
+networks:
+  platform:
+    external: true
+    name: ${PLATFORM_NETWORK:-iceberg-platform_default}
+  launch:
+    internal: true

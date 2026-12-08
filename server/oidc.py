@@ -5,6 +5,7 @@ Refresh tokens remain server-side and renew access without interrupting the brow
 """
 
 import asyncio
+import html
 import logging
 import os
 import secrets
@@ -37,6 +38,8 @@ class OIDCSession:
     access_until: float
     refresh_until: float
     expires: float
+    # Proves the sign-in to Keycloak at sign-out, so Keycloak ends its session without asking for confirmation.
+    id_token: str = field(default="", repr=False)
     lock: asyncio.Lock = field(default_factory=asyncio.Lock, repr=False)
 
 
@@ -56,11 +59,12 @@ class OIDC:
         if not self.secure and urlsplit(self.origin).hostname != "localhost":
             raise RuntimeError("HTTP OIDC is restricted to localhost")
         self.cookie = "iceberg_oidc_transaction_" + self.client_id
+        self.switch_cookie = "iceberg_oidc_switch_" + self.client_id
         self.pending = {}
+        # Refused sign-ins, so "Sign in with another account" can end that Keycloak session; five minutes each.
+        self.refused = {}
         protocol = "/protocol/openid-connect"
-        self.logout_url = self.issuer + protocol + "/logout?" + urlencode({
-            "client_id": self.client_id, "post_logout_redirect_uri": self.origin + "/",
-        })
+        self.end_session = self.issuer + protocol + "/logout"
         # Browser and container addresses differ, but issuer validation is exact.
         self.client = OAuth().register(
             "keycloak", client_id=self.client_id, client_secret=env["OIDC_CLIENT_SECRET"],
@@ -93,8 +97,15 @@ class OIDC:
         return OIDCSession(
             claims, token["access_token"], refresh, now + lifetime,
             now + max(0, token.get("refresh_expires_in", SESSION_MAX_AGE) - 5),
-            now + (SESSION_MAX_AGE if refresh else lifetime),
+            now + (SESSION_MAX_AGE if refresh else lifetime), token.get("id_token", ""),
         )
+
+    def logout_url(self, id_token=""):
+        """Keycloak's end-session address. With the ID token Keycloak signs out at once; without it, it asks first."""
+        return self.end_session + "?" + urlencode({
+            "client_id": self.client_id, "post_logout_redirect_uri": self.origin + "/",
+            **({"id_token_hint": id_token} if id_token else {}),
+        })
 
     async def renew(self, session):
         async with session.lock:
@@ -131,9 +142,31 @@ class OIDC:
             session.access_token = token["access_token"]
             session.access_until = time.monotonic() + lifetime
             session.refresh_token = token.get("refresh_token", session.refresh_token)
+            session.id_token = token.get("id_token", session.id_token)
             session.refresh_until = time.monotonic() + max(0, token.get("refresh_expires_in", SESSION_MAX_AGE) - 5)
 
-    def install(self, app, accept):
+    def page(self, product, status, title, text, actions, note=""):
+        """The sign-in result, in the portal's design system. Every text is escaped by the caller or here."""
+        buttons = "".join(
+            f'<a class="button{" primary" if i == 0 else ""}" href="{html.escape(href)}">{html.escape(label)}</a>'
+            for i, (label, href) in enumerate(actions)
+        )
+        return HTMLResponse(
+            '<!doctype html><html lang="en" data-theme="dark"><head><meta charset="utf-8">'
+            '<meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#000000">'
+            f"<title>Iceberg · {html.escape(title)}</title>"
+            '<link rel="icon" href="/favicon.svg"><link rel="stylesheet" href="/design-system.css">'
+            '<link rel="stylesheet" href="/sign-in.css"><script src="/account-menu.js"></script></head>'
+            '<body><main class="sign-in-status"><section class="card" aria-labelledby="sign-in-title">'
+            f'<span class="eyebrow">Iceberg · {html.escape(product)}</span>'
+            f'<h1 class="page-title" id="sign-in-title">{html.escape(title)}</h1><p class="lead">{text}</p>'
+            f'<div class="sign-in-actions">{buttons}</div>'
+            + (f'<p class="sign-in-note">{html.escape(note)}</p>' if note else "")
+            + "</section></main></body></html>",
+            status_code=status,
+        )
+
+    def install(self, app, accept, product="Portal"):
         @app.get("/auth/login", include_in_schema=False)
         async def login(request: Request):
             now = time.monotonic()
@@ -164,9 +197,10 @@ class OIDC:
         @app.get("/auth/callback", include_in_schema=False)
         async def callback(request: Request):
             transaction = self.pending.pop(request.cookies.get(self.cookie), None)
+            identity, token = {}, {}
             try:
                 if not transaction or transaction[0] <= time.monotonic():
-                    raise ValueError("Expired transaction")
+                    raise TimeoutError("Expired transaction")
                 request.scope["session"] = transaction[1]
                 request.state.oidc_return_to = transaction[3]
                 token = await self.client.authorize_access_token(request, leeway=0)
@@ -178,19 +212,56 @@ class OIDC:
                 if lifetime <= 0:
                     raise ValueError("Expired token")
                 response = await accept(request, claims, token["access_token"], lifetime, self.session(token, claims, lifetime))
+            except ServiceError as exc:
+                # Keycloak signed someone in whom this portal refuses: say who and why, and offer another account.
+                logging.getLogger(__name__).warning("OIDC portal authorization: %s", str(exc))
+                response = self.refuse(product, identity, token, str(exc))
             except Exception as exc:  # noqa: BLE001 - Provider failures must never disclose tokens.
                 logging.getLogger(__name__).warning("OIDC sign-in failed: %s", type(exc).__name__)
-                if isinstance(exc, ServiceError):
-                    logging.getLogger(__name__).warning("OIDC portal authorization: %s", str(exc))
                 # Never echo provider exceptions: they can contain tokens or user details.
-                response = HTMLResponse(
-                    '<h1>Sign-in failed</h1><p>Your account may not have access, or the sign-in expired.</p>'
-                    '<p><a href="/auth/login?prompt=login">Try again</a> · <a href="/">Return to portal</a></p>',
-                    status_code=403,
-                )
+                if isinstance(exc, TimeoutError):
+                    response = self.page(
+                        product, 403, "The sign-in expired",
+                        "It took longer than five minutes, or the sign-in was opened twice. Start it again.",
+                        [("Sign in again", "/auth/login?prompt=login"), ("Back", "/")],
+                    )
+                else:
+                    response = self.page(
+                        product, 403, "Sign-in didn't complete",
+                        "Keycloak's answer could not be accepted. Try again; if it keeps failing, ask your "
+                        "platform administrator.",
+                        [("Try again", "/auth/login?prompt=login"), ("Back", "/")],
+                    )
             response.delete_cookie(self.cookie, path="/auth", httponly=True,
                                    secure=self.secure, samesite="lax")
             return response
+
+        @app.get("/auth/switch", include_in_schema=False)
+        async def switch(request: Request):
+            """Sign out of Keycloak after a refused sign-in, so the next sign-in asks for an account again."""
+            entry = self.refused.pop(request.cookies.get(self.switch_cookie, ""), None)
+            id_token = entry[1] if entry and entry[0] > time.monotonic() else ""
+            response = RedirectResponse(self.logout_url(id_token), status_code=303)
+            response.delete_cookie(self.switch_cookie, path="/auth", httponly=True, secure=self.secure, samesite="lax")
+            return response
+
+    def refuse(self, product, identity, token, reason):
+        now = time.monotonic()
+        self.refused = {k: v for k, v in self.refused.items() if v[0] > now}
+        while len(self.refused) >= PENDING_TOTAL:
+            del self.refused[next(iter(self.refused))]
+        key = secrets.token_urlsafe(32)
+        self.refused[key] = (now + 300, token.get("id_token", ""))
+        name = identity.get("preferred_username") or identity.get("email") or "an account"
+        response = self.page(
+            product, 403, "This account has no access",
+            f"Keycloak signed you in as <strong>{html.escape(name)}</strong>. {html.escape(reason)}",
+            [("Sign in with another account", "/auth/switch")],
+            "This signs you out of Keycloak in this browser, so other Iceberg apps ask for your sign-in again too.",
+        )
+        response.set_cookie(self.switch_cookie, key, max_age=300, httponly=True, secure=self.secure,
+                            samesite="lax", path="/auth")
+        return response
 
     @staticmethod
     def redirect(target="/"):

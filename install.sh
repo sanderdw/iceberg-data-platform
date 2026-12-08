@@ -9,7 +9,8 @@ main() {
         1)
             if [ "$1" = --help ]; then
                 printf 'Usage: sh install.sh [--dir DIRECTORY]\nDefault: ~/iceberg-data-platform (or ICEBERG_INSTALL_DIR)\nRequires Linux or macOS, Docker with Compose v2, curl and tar.\n'
-                printf '\nExtensions (optional): ICEBERG_EXTENSIONS=conversationalbi,dbt,ingestion,replication,maintenance,evaluations,pgadmin names the ones to add. In\na terminal the installer asks; ICEBERG_EXTENSIONS=none skips the questions.\n'
+                printf '\nExtensions (optional): ICEBERG_EXTENSIONS=conversationalbi,dbt,ingestion,replication,maintenance,evaluations,ml,notebooks,pgadmin names the ones to add. In\na terminal the installer asks; ICEBERG_EXTENSIONS=none skips the questions.\n'
+                printf 'OpenMetadata needs your own OpenMetadata server and a bot token, so it has its own installer:\nsee https://sanderdw.github.io/iceberg-data-platform/openmetadata/\n'
                 printf '\nConversational BI also starts with LLM_MODEL and its key, for example\nLLM_MODEL=anthropic:claude-sonnet-5-5 ANTHROPIC_API_KEY=...\nVariables: %s\n' "$cbi_variables"
                 return
             fi
@@ -46,7 +47,8 @@ main() {
     cbi=false
     cbi_registered=false
     case ",${ICEBERG_EXTENSIONS:-}," in *,conversationalbi,*) cbi=true ;; esac
-    [ -z "${LLM_MODEL:-}" ] || cbi=true
+    # An LLM in the environment means Conversational BI, unless ICEBERG_EXTENSIONS names the extensions itself.
+    [ -n "${ICEBERG_EXTENSIONS+set}" ] || [ -z "${LLM_MODEL:-}" ] || cbi=true
     if [ -f "$install_dir/conversationalbi/.env.bridge" ] && [ -f "$install_dir/.env" ] &&
         grep -Eq '^PLATFORM_EXTENSIONS=(.*,)?conversationalbi=' "$install_dir/.env"; then
         cbi=true
@@ -136,6 +138,38 @@ main() {
     if [ "$eval" = true ] && [ "$cbi" = false ]; then
         fail 'Evaluations checks Conversational BI: add conversationalbi to ICEBERG_EXTENSIONS as well.'
     fi
+    # And Machine Learning, which trains and explains models with an agent; it needs an LLM like Conversational BI.
+    ml=false
+    ml_registered=false
+    case ",${ICEBERG_EXTENSIONS:-}," in *,ml,*) ml=true ;; esac
+    if [ -f "$install_dir/ml/.env.bridge" ] && [ -f "$install_dir/.env" ] &&
+        grep -Eq '^PLATFORM_EXTENSIONS=(.*,)?ml=' "$install_dir/.env"; then
+        ml=true
+        ml_registered=true
+    fi
+    if [ "$ml" = false ] && [ -z "${ICEBERG_EXTENSIONS+set}" ] && has_tty; then
+        printf 'Add Machine Learning, where an agent interviews you, trains and explains a model on your tables
+and writes its predictions? It uses an LLM, and its launcher uses the Docker socket. [y/N] ' >/dev/tty
+        answer=
+        read -r answer </dev/tty || answer=
+        case $answer in [Yy]*) ml=true ;; esac
+    fi
+    # And Notebooks (marimo), isolated per-user Python notebooks signing in as the user via Bridge user-tokens.
+    nb=false
+    nb_registered=false
+    case ",${ICEBERG_EXTENSIONS:-}," in *,notebooks,*) nb=true ;; esac
+    if [ -f "$install_dir/notebooks/.env.bridge" ] && [ -f "$install_dir/.env" ] &&
+        grep -Eq '^PLATFORM_EXTENSIONS=(.*,)?notebooks=' "$install_dir/.env"; then
+        nb=true
+        nb_registered=true
+    fi
+    if [ "$nb" = false ] && [ -z "${ICEBERG_EXTENSIONS+set}" ] && has_tty; then
+        printf 'Add Notebooks (marimo), for isolated Python notebooks with PyIceberg, DuckDB, Polars and dlt?
+Its launcher uses the Docker socket to start each session in an isolated container. [y/N] ' >/dev/tty
+        answer=
+        read -r answer </dev/tty || answer=
+        case $answer in [Yy]*) nb=true ;; esac
+    fi
     # pgAdmin only shows the Polaris metadata database, to learn from.
     pgadmin=false
     case ",${ICEBERG_EXTENSIONS:-}," in *,pgadmin,*) pgadmin=true ;; esac
@@ -183,7 +217,8 @@ main() {
         conversationalbi/compose.yaml conversationalbi/scripts/setup.py dbt/compose.yaml dbt/scripts/setup.py \
         dbt/iceberg_dbt.py ingestion/compose.yaml ingestion/scripts/setup.py replication/compose.yaml \
         replication/scripts/setup.py maintenance/compose.yaml maintenance/scripts/setup.py evaluations/compose.yaml \
-        evaluations/scripts/setup.py; do
+        evaluations/scripts/setup.py ml/compose.yaml ml/scripts/setup.py notebooks/compose.yaml \
+        notebooks/scripts/setup.py; do
         [ -f "$bundle_dir/$file" ] || fail "Installation bundle is missing $file"
     done
 
@@ -191,7 +226,8 @@ main() {
     install_dir=$(cd "$install_dir" && pwd)
     # Back up generated configuration when rerunning; never replace .env.
     for file in compose.yaml compose.users.yaml compose.lan.yaml compose.users.lan.yaml conversationalbi/compose.yaml \
-        dbt/compose.yaml ingestion/compose.yaml replication/compose.yaml maintenance/compose.yaml evaluations/compose.yaml; do
+        dbt/compose.yaml ingestion/compose.yaml replication/compose.yaml maintenance/compose.yaml evaluations/compose.yaml \
+        ml/compose.yaml notebooks/compose.yaml; do
         if [ -f "$install_dir/$file" ]; then
             cp "$install_dir/$file" "$install_dir/$file.bak"
         fi
@@ -262,10 +298,26 @@ main() {
         printf 'Preparing Evaluations in %s/evaluations...\n' "$install_dir"
         setup_run "$setup_image" /install/evaluations/scripts/setup.py >/dev/null
     fi
+    if [ "$ml" = true ]; then
+        if [ "$ml_registered" = false ]; then
+            setup_run "$setup_image" /install/scripts/setup.py --extension ml \
+                --origin http://localhost:3015 --handshake /install/ml/.env.bridge >/dev/null
+        fi
+        printf 'Preparing Machine Learning in %s/ml...\n' "$install_dir"
+        ml_setup
+    fi
+    if [ "$nb" = true ]; then
+        if [ "$nb_registered" = false ]; then
+            setup_run "$setup_image" /install/scripts/setup.py --extension notebooks \
+                --origin http://localhost:3016 --handshake /install/notebooks/.env.bridge >/dev/null
+        fi
+        printf 'Preparing Notebooks (marimo) in %s/notebooks...\n' "$install_dir"
+        setup_run "$setup_image" /install/notebooks/scripts/setup.py >/dev/null
+    fi
 
-    printf 'Pulling images (the notebook image may take a few minutes)...\n'
+    printf 'Pulling images...\n'
     admin_compose pull
-    users_compose --profile images pull
+    users_compose pull
     [ "$cbi" = false ] || cbi_compose pull
     # The images profile adds the runner image, which the launcher starts for every run.
     [ "$dbt" = false ] || dbt_compose --profile images pull
@@ -273,6 +325,8 @@ main() {
     [ "$rep" = false ] || rep_compose --profile images pull
     [ "$mnt" = false ] || mnt_compose --profile images pull
     [ "$eval" = false ] || eval_compose pull
+    [ "$ml" = false ] || ml_compose --profile images pull
+    [ "$nb" = false ] || nb_compose --profile images pull
     printf 'Starting administration and data services...\n'
     admin_compose up -d --no-build --wait --wait-timeout 300
     printf 'Starting the user portal...\n'
@@ -300,6 +354,14 @@ main() {
     if [ "$eval" = true ]; then
         printf 'Starting Evaluations...\n'
         eval_compose up -d --no-build --wait --wait-timeout 300
+    fi
+    if [ "$ml" = true ]; then
+        printf 'Starting Machine Learning...\n'
+        ml_compose up -d --no-build --wait --wait-timeout 300
+    fi
+    if [ "$nb" = true ]; then
+        printf 'Starting Notebooks (marimo)...\n'
+        nb_compose up -d --no-build --wait --wait-timeout 300
     fi
     shown_dir=$install_dir
     if [ -n "${HOME:-}" ] && [ "$HOME" != / ]; then
@@ -339,7 +401,7 @@ main() {
         dbt_origin=$(file_value "$install_dir/dbt/.env.bridge" EXTENSION_ORIGIN)
         printf '\n%s. Build pipelines with dbt\n   %s\n' "$step" "$dbt_origin"
         printf '   A team administrator enables it once per environment: ask your agent (enable_environment)\n'
-        printf '   Agent    claude mcp add --transport http --client-id ext-dbt-mcp --callback-port 3010 iceberg-dbt %s/mcp\n' "${dbt_origin%/}"
+        printf '   MCP      %s/mcp, client ID iceberg-dbt-mcp\n' "${dbt_origin%/}"
         printf '   Skill    dbt-platform: ask your agent, for example "Build a pipeline for my sales data"\n'
         printf '   Terminal cd %s && uv run iceberg_dbt.py login (dbt commands that run on the platform)\n' "$cd_dir"
         stop="docker compose -f dbt/compose.yaml down && $stop"
@@ -350,7 +412,7 @@ main() {
         ing_origin=$(file_value "$install_dir/ingestion/.env.bridge" EXTENSION_ORIGIN)
         printf '\n%s. Load data with Ingestion (dlt)\n   %s\n' "$step" "$ing_origin"
         printf '   A team administrator enables it once per environment: Enable, on the page\n'
-        printf '   Agent    claude mcp add --transport http --client-id ext-ingestion-mcp --callback-port 3010 iceberg-ingestion %s/mcp\n' "${ing_origin%/}"
+        printf '   MCP      %s/mcp, client ID iceberg-ingestion-mcp\n' "${ing_origin%/}"
         printf '   Skill    ingestion: ask your agent, for example "Load the orders table from our PostgreSQL"\n'
         stop="docker compose -f ingestion/compose.yaml down && $stop"
         start="$start && docker compose -f ingestion/compose.yaml up -d --wait"
@@ -360,7 +422,7 @@ main() {
         rep_origin=$(file_value "$install_dir/replication/.env.bridge" EXTENSION_ORIGIN)
         printf '\n%s. Keep databases in step with Replication (OLake, beta)\n   %s\n' "$step" "$rep_origin"
         printf '   A team administrator enables it once per environment: Enable, on the page\n'
-        printf '   Agent    claude mcp add --transport http --client-id ext-replication-mcp --callback-port 3010 iceberg-replication %s/mcp\n' "${rep_origin%/}"
+        printf '   MCP      %s/mcp, client ID iceberg-replication-mcp\n' "${rep_origin%/}"
         printf '   Skill    replication: ask your agent, for example "Replicate the orders tables of our PostgreSQL"\n'
         stop="docker compose -f replication/compose.yaml down && $stop"
         start="$start && docker compose -f replication/compose.yaml up -d --wait"
@@ -370,7 +432,7 @@ main() {
         mnt_origin=$(file_value "$install_dir/maintenance/.env.bridge" EXTENSION_ORIGIN)
         printf '\n%s. Keep tables healthy with Maintenance (beta)\n   %s\n' "$step" "$mnt_origin"
         printf '   A team administrator enables it once per environment: Enable, on the page\n'
-        printf '   Agent    claude mcp add --transport http --client-id ext-maintenance-mcp --callback-port 3010 iceberg-maintenance %s/mcp\n' "${mnt_origin%/}"
+        printf '   MCP      %s/mcp, client ID iceberg-maintenance-mcp\n' "${mnt_origin%/}"
         printf '   Skill    maintenance: ask your agent, for example "Which of our tables need maintenance?"\n'
         stop="docker compose -f maintenance/compose.yaml down && $stop"
         start="$start && docker compose -f maintenance/compose.yaml up -d --wait"
@@ -380,10 +442,32 @@ main() {
         eval_origin=$(file_value "$install_dir/evaluations/.env.bridge" EXTENSION_ORIGIN)
         printf '\n%s. Check the agent'"'"'s answers with Evaluations\n   %s\n' "$step" "$eval_origin"
         printf '   A team administrator enables it once per environment, next to Conversational BI\n'
-        printf '   Agent    claude mcp add --transport http --client-id ext-evaluations-mcp --callback-port 3010 iceberg-evaluations %s/mcp\n' "${eval_origin%/}"
+        printf '   MCP      %s/mcp, client ID iceberg-evaluations-mcp\n' "${eval_origin%/}"
         printf '   Skill    agent-evaluations: ask your agent, for example "Check how well the agent answers our flight questions"\n'
         stop="docker compose -f evaluations/compose.yaml down && $stop"
         start="$start && docker compose -f evaluations/compose.yaml up -d --wait"
+        step=$((step + 1))
+    fi
+    if [ "$ml" = true ]; then
+        ml_origin=$(file_value "$install_dir/ml/.env.bridge" EXTENSION_ORIGIN)
+        ml_model=$(file_value "$install_dir/ml/llm.env" LLM_MODEL)
+        printf '\n%s. Train and explain models with Machine Learning\n   %s\n' "$step" "$ml_origin"
+        printf '   A team administrator enables it once per environment: Settings, in the header\n'
+        printf '   Model    %s\n' "${ml_model:-not set: add LLM_MODEL and its key to ml/llm.env}"
+        printf '   MCP      %s/mcp, client ID iceberg-ml-mcp\n' "${ml_origin%/}"
+        printf '   Skill    machine-learning: ask your agent, for example "Can we predict which customers will cancel?"\n'
+        stop="docker compose -f ml/compose.yaml down && $stop"
+        start="$start && docker compose -f ml/compose.yaml up -d --wait"
+        step=$((step + 1))
+    fi
+    if [ "$nb" = true ]; then
+        nb_origin=$(file_value "$install_dir/notebooks/.env.bridge" EXTENSION_ORIGIN)
+        printf '\n%s. Explore data in marimo Notebooks\n   %s\n' "$step" "$nb_origin"
+        printf '   A team administrator enables it once per environment: Settings, in the header\n'
+        printf '   MCP      %s/mcp, client ID iceberg-notebooks-mcp\n' "${nb_origin%/}"
+        printf '   Skill    notebooks: ask your agent to launch a notebook or copy an example\n'
+        stop="docker compose -f notebooks/compose.yaml down && $stop"
+        start="$start && docker compose -f notebooks/compose.yaml up -d --wait"
     fi
     printf '\nInstalled in %s\n' "$shown_dir"
     printf '   Stop     cd %s && %sdocker compose -f compose.users.yaml down && docker compose down\n' "$cd_dir" "$stop"
@@ -445,6 +529,21 @@ cbi_setup() {
     fi
 }
 
+# Machine Learning's setup takes the same variables, and in a terminal offers Conversational BI's LLM.
+ml_variables='LLM_MODEL ML_ALLOW_TEST_MODEL GOOGLE_API_KEY ANTHROPIC_API_KEY OPENAI_API_KEY OPENAI_BASE_URL AWS_BEARER_TOKEN_BEDROCK AWS_REGION OPENROUTER_API_KEY'
+
+ml_setup() {
+    set -- run --rm --user "$(id -u):$(id -g)" --mount "type=bind,src=$install_dir,dst=/install" --entrypoint python
+    for name in $ml_variables; do
+        set -- "$@" -e "$name"
+    done
+    if has_tty; then
+        docker "$@" -i -t "$setup_image" /install/ml/scripts/setup.py </dev/tty
+    else
+        docker "$@" "$setup_image" /install/ml/scripts/setup.py
+    fi
+}
+
 fail() {
     printf 'Installation failed: %s\n' "$*" >&2
     exit 1
@@ -480,6 +579,14 @@ mnt_compose() {
 
 eval_compose() {
     docker compose --env-file "$install_dir/evaluations/.env" -f "$install_dir/evaluations/compose.yaml" "$@"
+}
+
+ml_compose() {
+    docker compose --env-file "$install_dir/ml/.env" -f "$install_dir/ml/compose.yaml" "$@"
+}
+
+nb_compose() {
+    docker compose --env-file "$install_dir/notebooks/.env" -f "$install_dir/notebooks/compose.yaml" "$@"
 }
 
 # Keep execution last so a truncated download cannot start a partial install.

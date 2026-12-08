@@ -13,17 +13,11 @@ from opentelemetry.proto.collector.trace.v1.trace_service_pb2 import ExportTrace
 
 ROOT = Path(__file__).resolve().parent.parent
 
-# A notebook route and an ordinary route that both call out; sync handlers run in the threadpool.
-PROXY = ("import httpx; from fastapi import FastAPI; from fastapi.testclient import TestClient; "
-         "from server.entrypoints import logs, traced; logs('iceberg-users'); app = FastAPI(); "
-         "app.get('/workspaces/{id}/x')(lambda id: httpx.get('{endpoint}/authorize-notebook').status_code); "
-         "app.get('/api/teams')(lambda: httpx.get('{endpoint}/authorize-api').status_code); "
-         "client = TestClient(traced(app)); client.get('/workspaces/w1/x'); client.get('/api/teams')")
 EMIT = ("import httpx; from server.entrypoints import logs; logs('iceberg-bridge'); "
         "from server.bridge import audit; "
         "audit('listing.read', {'iceberg.share.id': 'share-1', 'iceberg.extension': 'openmetadata'}, "
         "'listing read: %s extension=%s', 'share-1', 'openmetadata'); "
-        "httpx.get('{endpoint}/ping'); httpx.get('{endpoint}/workspaces/w1/')")
+        "httpx.get('{endpoint}/ping'); httpx.get('{endpoint}/health')")
 
 
 def run(code, **env):
@@ -110,32 +104,8 @@ def test_otlp_export_carries_the_audit_fields_and_traces():
     spans = [s for rs in traces.resource_spans for ss in rs.scope_spans for s in ss.spans]
     urls = [a.value.string_value for s in spans for a in s.attributes if a.key in ("http.url", "url.full")]
     assert any(url.endswith("/ping") for url in urls)
-    # Proxied notebook traffic stays out.
-    assert not any("/workspaces/" in url for url in urls)
-
-
-def collect(code):
-    Collector.received.clear()
-    server = HTTPServer(("127.0.0.1", 0), Collector)
-    threading.Thread(target=server.serve_forever, daemon=True).start()
-    endpoint = f"http://127.0.0.1:{server.server_port}"
-    try:
-        run(code.replace("{endpoint}", endpoint), OTEL_EXPORTER_OTLP_ENDPOINT=endpoint)
-    finally:
-        server.shutdown()
-    traces = ExportTraceServiceRequest()
-    for path, _, body in Collector.received:
-        if path == "/v1/traces":
-            traces.MergeFromString(body)
-    return [s for rs in traces.resource_spans for ss in rs.scope_spans for s in ss.spans]
-
-
-def test_proxied_notebook_requests_make_no_spans_at_all():
-    spans = collect(PROXY)
-    urls = [a.value.string_value for s in spans for a in s.attributes if a.key in ("http.url", "url.full")]
-    assert any(url.endswith("/authorize-api") for url in urls)
-    assert not any(url.endswith("/authorize-notebook") for url in urls)
-    assert not any("/workspaces/" in url for url in urls)
+    # Health checks stay out.
+    assert not any(url.endswith("/health") for url in urls)
 
 
 def test_audit_names_the_user_by_id_and_sign_in_name():

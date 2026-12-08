@@ -19,7 +19,7 @@ x-otel-env: &otel-env
 services:
   ing-gateway:
     build: .
-    image: iceberg-ingestion:0.1.4
+    image: iceberg-ingestion:0.2.0
     <<: *hardened
     labels:
       io.iceberg-platform.extension: ingestion
@@ -34,6 +34,7 @@ services:
       ING_RUN_RETENTION: ${ING_RUN_RETENTION:-30}
       ING_RUN_TIMEOUT_SECONDS: ${ING_RUN_TIMEOUT_SECONDS:-43200}
       ING_ALLOW_PRIVATE_SOURCES: ${ING_ALLOW_PRIVATE_SOURCES:-false}
+      ING_MAX_DOWNLOAD_GB: ${ING_MAX_DOWNLOAD_GB:-4}
     ports:
       - "127.0.0.1:${ING_PORT:-3008}:3008"
     volumes:
@@ -53,7 +54,7 @@ services:
   # isolation: a private network holding only the platform's catalog and storage, and a separate
   # network to reach the sources.
   ing-launcher:
-    image: iceberg-ingestion:0.1.4
+    image: iceberg-ingestion:0.2.0
     <<: *hardened
     command: ["/app/.venv/bin/uvicorn", "launcher.app:create_app", "--factory", "--host", "0.0.0.0", "--port", "3018", "--no-access-log"]
     user: "0:0"
@@ -61,7 +62,7 @@ services:
       io.iceberg-platform.extension: ingestion
     environment:
       LAUNCHER_TOKEN: ${LAUNCHER_TOKEN:?Run uv run python -m scripts.setup first}
-      RUNNER_IMAGE: ${RUNNER_IMAGE:-iceberg-ingestion-runner:0.1.4}
+      RUNNER_IMAGE: ${RUNNER_IMAGE:-iceberg-ingestion-runner:0.2.0}
       ARTIFACTS_DIR: /artifacts
       BRIDGE_EXTENSION_ID: ingestion
       RUN_MEMORY: ${RUN_MEMORY:-2g}
@@ -79,7 +80,7 @@ services:
 
   # The isolated image every run uses: built or pulled with --profile images, never started here.
   runner-image:
-    image: iceberg-ingestion-runner:0.1.4
+    image: iceberg-ingestion-runner:0.2.0
     build:
       context: .
       dockerfile: runner/Dockerfile

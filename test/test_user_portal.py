@@ -1,21 +1,22 @@
 """Authorization boundaries of the standalone user gateway."""
 
 import asyncio
+import re
 import time
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock
 
 import httpx
 import pytest
 from fastapi.testclient import TestClient
-from starlette.websockets import WebSocketDisconnect
 
+from server import extensions
 from server.models import DatabaseInput, ServiceError, TeamInput, UserInput
 from test.conftest import SEMANTIC_MODEL, MemoryPolaris, members
 from user_portal import app as user_app
 from user_portal.app import COOKIE, create_app
 from user_portal.directory import UserDirectory
-from user_portal.runtime import Workspace, filespace_key
 
 HEADERS = {"X-Portal-Request": "1"}
 
@@ -52,56 +53,6 @@ TABLE_METADATA = {
     "sort-orders": [{"order-id": 0, "fields": []}],
     "default-sort-order-id": 0,
 }
-
-
-class FakeRuntime:
-    def __init__(self):
-        self.workspaces = {}
-        self.recovered = False
-
-    def recover(self):
-        self.recovered = True
-
-    def start(self, session, database, namespace, table, *, database_name=None, shared_objects=None):
-        self.shared_objects = shared_objects
-        id = f"notebook-{len(self.workspaces)}"
-        w = Workspace(
-            id,
-            session.id,
-            session.user_id,
-            session.team,
-            database,
-            filespace_key(session.team, session.environment),
-            None,
-            None,
-            "http://notebook:2718",
-            "hidden-runtime-token",
-            session.environment,
-        )
-        self.workspaces[id] = w
-        return w
-
-    def get(self, id, session):
-        w = self.workspaces.get(id)
-        if (
-            not w
-            or w.session_id != session.id
-            or w.team != session.team
-            or w.environment != session.environment
-        ):
-            raise ServiceError(404, "Not found")
-        return w
-
-    def stop(self, id):
-        del self.workspaces[id]
-
-    def stop_session(self, id):
-        for w in list(self.workspaces.values()):
-            if w.session_id == id:
-                self.stop(w.id)
-
-    def close(self):
-        self.workspaces.clear()
 
 
 @pytest.fixture
@@ -179,13 +130,11 @@ def users():
 
     directory.http.close()
     directory.http = httpx.Client(transport=httpx.MockTransport(wire))
-    runtime = FakeRuntime()
-    app = create_app(directory, runtime)
+    app = create_app(directory)
     with TestClient(app) as client:
         yield SimpleNamespace(
             client=client,
             app=app,
-            runtime=runtime,
             directory=directory,
             provider=p,
             teams=teams,
@@ -259,7 +208,7 @@ def test_preview_authorization_limits_snapshot_and_revocation(users, monkeypatch
     c = users.client
     login(c)
     payload = {"database": users.databases[0], "namespace": ["analytics"], "table": "events"}
-    run = Mock(return_value={"columns": ["id"], "rows": [["1"]], "snapshotId": SNAPSHOT, "limit": 100})
+    run = Mock(return_value={"columns": [{"name": "id", "type": "INTEGER"}], "rows": [["1"]], "snapshotId": SNAPSHOT, "limit": 100})
     monkeypatch.setattr("user_portal.app.run_preview", run)
     assert c.post("/api/preview", json=payload).status_code == 403
     for override in (
@@ -323,16 +272,46 @@ def test_team_overview_members_are_scoped_and_have_no_credentials(users, role):
     assert result == {"team": users.teams[0], "members": [
         {"id": users.account["id"], "name": "alice", "role": role},
         {"id": bob["id"], "name": "bob", "role": "admin"},
-    ]}
+    ], "extensions": []}
     c.patch("/api/team", json={"team": users.teams[1]}, headers=HEADERS)
     assert c.get("/api/team").json() == {"team": users.teams[1], "members": [
         {"id": users.account["id"], "name": "alice", "role": "writer"},
         {"id": bob["id"], "name": "bob", "role": "reader"},
-    ]}
+    ], "extensions": []}
     p.update_memberships(bob["id"], {users.teams[0]: "admin"})
     assert len(c.get("/api/team").json()["members"]) == 1
     p.update_memberships(users.account["id"], {users.teams[0]: role})
     assert c.get("/api/team").status_code == 403
+
+
+def test_team_overview_shows_where_extensions_are_enabled_without_principal_ids(users, monkeypatch):
+    """Read-only, for every member: per registered extension and environment whether it is on, and by whom."""
+    c, p, (first, second, _) = users.client, users.provider, users.teams
+    monkeypatch.setenv("PLATFORM_EXTENSIONS", "ingestion=http://localhost:3008,evaluations=http://localhost:3012,"
+                       "openmetadata=http://localhost:3011,unknown=http://localhost:3020")
+    creator = {"id": "creator", "name": "carol"}
+    enabled, _ = p.create_automation(first, "production", "ingestion", creator)
+    p.create_automation(second, "development", "evaluations", creator)
+    revoking, _ = p.create_automation(first, "development", "evaluations", creator)
+    p.resources["principals"][revoking["id"]]["properties"]["portal.deleting"] = "true"
+    login(c)
+    result = c.get("/api/team").json()
+    off = lambda env: {"environment": env, "enabled": False, "enabledBy": None}
+    assert result["extensions"] == [
+        {"id": "ingestion", "title": "Ingestion", "origin": "http://localhost:3008",
+         "url": f"http://localhost:3008/#/settings/environments?team={first}",
+         "environments": [off("development"), off("acceptance"),
+                          {"environment": "production", "enabled": True, "enabledBy": "carol"}]},
+        {"id": "evaluations", "title": "Evaluations", "origin": "http://localhost:3012",
+         "url": f"http://localhost:3012/#/settings/environments?team={first}",
+         "environments": [off("development"), off("acceptance"), off("production")]},
+    ]
+    assert enabled["id"] not in str(result) and "ext-" not in str(result)
+    # An extension without a per-team switch shows up once it acts for the team.
+    p.create_automation(first, "acceptance", "openmetadata", creator)
+    listed = {e["id"]: e for e in c.get("/api/team").json()["extensions"]}
+    assert list(listed) == ["ingestion", "evaluations", "openmetadata"]
+    assert listed["openmetadata"]["environments"][1] == {"environment": "acceptance", "enabled": True, "enabledBy": "carol"}
 
 
 def test_team_switch_and_database_access(users):
@@ -438,57 +417,24 @@ def test_csrf_and_invalid_inputs(users):
         == 403
     )
     login(c)
-    assert c.post("/api/notebooks", json={"database": users.databases[2]}, headers=HEADERS).status_code == 403
+    assert c.get("/api/contents", params={"database": users.databases[2]}).status_code == 403
     assert (
         c.get("/api/contents", params={"database": users.databases[0], "namespace": ".."}).status_code == 422
     )
     assert (
         c.post(
-            "/api/notebooks",
-            json={"database": users.databases[0], "namespace": ["analytics"], "table": "missing"},
-            headers=HEADERS,
-        ).status_code
-        == 404
-    )
-    assert (
-        c.post(
-            "/api/notebooks", content="a" * 8193, headers={**HEADERS, "Content-Type": "application/json"}
+            "/api/databases", content="a" * 8193, headers={**HEADERS, "Content-Type": "application/json"}
         ).status_code
         == 413
     )
 
 
-def test_notebooks_are_owned_by_session_and_stop_on_team_switch(users):
+def test_revoked_membership_switches_team_and_denies_old_database(users):
     c = users.client
     login(c)
-    result = c.post("/api/notebooks", json={"database": users.databases[0]}, headers=HEADERS)
-    assert result.status_code == 201
-    workspace = result.json()
-    assert "hidden-runtime-token" not in str(workspace)
-    assert "upstream" not in workspace
-    owner_cookie = c.cookies.get(COOKIE)
-    c.cookies.clear()
-    assert c.get(workspace["url"]).status_code == 401
-    login(c)  # Same user, different session still cannot take over runtime.
-    assert (
-        c.request("DELETE", "/api/notebooks/" + workspace["id"], json={}, headers=HEADERS).status_code == 404
-    )
-    assert c.get(workspace["url"]).status_code == 404
-    c.cookies.clear()
-    c.cookies.set(COOKIE, owner_cookie)
-    assert c.patch("/api/team", json={"team": users.teams[1]}, headers=HEADERS).status_code == 200
-    assert not users.runtime.workspaces
-    assert c.get(workspace["url"]).status_code == 404
-
-
-def test_revoked_membership_stops_runtime(users):
-    c = users.client
-    login(c)
-    assert c.post("/api/notebooks", json={"database": users.databases[0]}, headers=HEADERS).status_code == 201
     users.provider.update_memberships(users.account["id"], {users.teams[1]: "reader"})
     state = c.get("/api/workspace").json()
     assert state["activeTeam"] == users.teams[1]
-    assert not users.runtime.workspaces
     assert c.get("/api/contents", params={"database": users.databases[0]}).status_code == 403
 
 
@@ -496,10 +442,9 @@ def sweep(users):
     asyncio.run(users.app.state.sweep_once())
 
 
-def test_sweep_keeps_sessions_through_an_outage_and_stops_notebooks_after_three_passes(users, monkeypatch):
+def test_sweep_keeps_sessions_through_an_outage(users, monkeypatch):
     c = users.client
     login(c)
-    assert c.post("/api/notebooks", json={"database": users.databases[0]}, headers=HEADERS).status_code == 201
 
     def outage(session):
         raise ServiceError(503, "Polaris is unavailable.")
@@ -507,22 +452,15 @@ def test_sweep_keeps_sessions_through_an_outage_and_stops_notebooks_after_three_
     profile = users.directory.profile
     monkeypatch.setattr(users.directory, "profile", outage)
     sweep(users)
-    sweep(users)
-    assert users.runtime.workspaces
-    sweep(users)
-    assert not users.runtime.workspaces
     monkeypatch.setattr(users.directory, "profile", profile)
-    sweep(users)
     assert c.get("/api/workspace").status_code == 200
 
 
-def test_sweep_closes_a_revoked_session_at_once_and_survives_a_failed_pass(users, monkeypatch):
+def test_sweep_closes_a_revoked_session_at_once(users, monkeypatch):
     c = users.client
     login(c)
-    c.post("/api/notebooks", json={"database": users.databases[0]}, headers=HEADERS)
     monkeypatch.setattr(users.directory, "profile", Mock(side_effect=ServiceError(403, "No access.")))
     sweep(users)
-    assert not users.runtime.workspaces
     assert c.get("/api/workspace").status_code == 401
 
 
@@ -550,61 +488,22 @@ def test_sweep_task_survives_a_pass_that_fails_unexpectedly(users, monkeypatch):
 
     def broken():
         passes.append(1)
-        raise RuntimeError("Docker connection lost")
+        raise RuntimeError("Transient error")
 
     monkeypatch.setattr(user_app, "SWEEP_SECONDS", 0.01)
     monkeypatch.setattr(users.directory.metadata, "expire_shares", broken)
-    with TestClient(create_app(users.directory, FakeRuntime())):
+    with TestClient(create_app(users.directory)):
         deadline = time.monotonic() + 5
         while len(passes) < 3 and time.monotonic() < deadline:
             time.sleep(0.01)
     assert len(passes) >= 3
 
 
-def test_logout_removes_runtime_and_cookie(users):
+def test_logout_removes_session_and_cookie(users):
     c = users.client
     login(c)
-    c.post("/api/notebooks", json={"database": users.databases[0]}, headers=HEADERS)
     assert c.request("DELETE", "/api/session", json={}, headers=HEADERS).status_code == 200
-    assert not users.runtime.workspaces
     assert c.get("/api/workspace").status_code == 401
-
-
-def test_websocket_requires_cookie_owner_and_same_origin(users):
-    c = users.client
-    for headers in ({}, {"Origin": "http://testserver"}):
-        with (
-            pytest.raises(WebSocketDisconnect),
-            c.websocket_connect("/workspaces/unknown/ws", headers=headers),
-        ):
-            pytest.fail("Anonymous websocket accepted")
-    login(c)
-    with (
-        pytest.raises(WebSocketDisconnect),
-        c.websocket_connect("/workspaces/unknown/ws", headers={"Origin": "http://evil.example"}),
-    ):
-        pytest.fail("Cross-origin websocket accepted")
-
-
-def test_proxy_strips_both_portals_cookies_and_injects_runtime_token(users):
-    c = users.client
-    login(c)
-    workspace = c.post("/api/notebooks", json={"database": users.databases[0]}, headers=HEADERS).json()
-    c.cookies.set("portal_session", "administrator-cookie")
-    captured = []
-
-    def upstream(request):
-        captured.append(request)
-        return httpx.Response(200, content=b"notebook html", headers={"Set-Cookie": "untrusted=bad"})
-
-    # Replace proxy transport; no real runtime required for this HTTP boundary test.
-    users.app.state.proxy_client = httpx.AsyncClient(transport=httpx.MockTransport(upstream))
-    response = c.get(workspace["url"], headers={"Authorization": "Bearer incoming-user-value"})
-    assert response.status_code == 200
-    assert captured[0].headers.get("cookie") is None
-    assert captured[0].headers["authorization"] == "Bearer hidden-runtime-token"
-    assert "set-cookie" not in response.headers
-    assert c.post(workspace["url"], json={}).status_code == 403
 
 
 def test_expired_token_refreshes_using_users_own_secret(users):
@@ -618,16 +517,14 @@ def test_expired_token_refreshes_using_users_own_secret(users):
 def test_database_move_and_deleted_user_revoke_live_access(users):
     c = users.client
     login(c)
-    notebook = c.post("/api/notebooks", json={"database": users.databases[0]}, headers=HEADERS).json()
     users.provider.move_database(users.databases[0], users.teams[2])
-    assert c.get(notebook["url"]).status_code == 403
+    assert c.get("/api/contents", params={"database": users.databases[0]}).status_code == 403
     assert c.get("/api/workspace").json()["databases"] == []
-    assert not users.runtime.workspaces
     users.provider.delete_user(users.account["id"])
     assert c.get("/api/workspace").status_code == 401
 
 
-def test_team_environment_filespaces_are_shared_and_execution_stays_independent(users):
+def test_environment_switching_scopes_databases(users):
     p, c = users.provider, users.client
     owner = users.teams[0]
     development = p.create_database(DatabaseInput(name="db1", team=owner))
@@ -635,7 +532,6 @@ def test_team_environment_filespaces_are_shared_and_execution_stays_independent(
     for name, role in [("sander", "writer"), ("alex", "reader")]:
         account = p.create_user(UserInput(name=name, memberships=members([owner], role)))["user"]
         p.resources["principals"][account["id"]]["clientId"] = account["id"]
-    cookies, notebooks = {}, {}
     for name in ("sander", "alex"):
         c.cookies.clear()
         assert (
@@ -644,34 +540,14 @@ def test_team_environment_filespaces_are_shared_and_execution_stays_independent(
             ).status_code
             == 200
         )
-        cookies[name] = c.cookies.get(COOKIE)
         state = c.get("/api/workspace").json()
         assert state["environments"] == ["development", "acceptance", "production"]
-        assert len(state["filespaces"]) == 2  # data_0 adds no extra Development filespace.
-        assert {f["environment"] for f in state["filespaces"]} == {"development", "production"}
-        assert (
-            c.post("/api/notebooks", json={"database": production["id"]}, headers=HEADERS).status_code == 403
-        )
-        notebooks[name] = c.post(
-            "/api/notebooks", json={"database": development["id"]}, headers=HEADERS
-        ).json()
-    assert notebooks["sander"]["filespace"] == notebooks["alex"]["filespace"]
-    assert notebooks["sander"]["id"] != notebooks["alex"]["id"]
-    assert c.get(notebooks["sander"]["url"]).status_code == 404
+        assert c.get("/api/contents", params={"database": production["id"]}).status_code == 403
     assert c.patch("/api/environment", json={"environment": "staging"}, headers=HEADERS).status_code == 422
     switched = c.patch("/api/environment", json={"environment": "production"}, headers=HEADERS)
     assert switched.status_code == 200
     assert [d["id"] for d in switched.json()["databases"]] == [production["id"]]
-    assert notebooks["sander"]["id"] in users.runtime.workspaces
-    assert notebooks["alex"]["id"] not in users.runtime.workspaces
-    prod = c.post("/api/notebooks", json={"database": production["id"]}, headers=HEADERS).json()
-    assert prod["filespace"] != notebooks["sander"]["filespace"]
     assert c.get("/api/contents", params={"database": development["id"]}).status_code == 403
-    assert c.request("DELETE", "/api/session", json={}, headers=HEADERS).status_code == 200
-    assert notebooks["sander"]["id"] in users.runtime.workspaces
-    c.cookies.clear()
-    c.cookies.set(COOKIE, cookies["sander"])
-    assert c.get("/api/workspace").json()["notebooks"][0]["id"] == notebooks["sander"]["id"]
     empty = c.patch("/api/environment", json={"environment": "acceptance"}, headers=HEADERS).json()
     assert empty["activeEnvironment"] == "acceptance" and empty["databases"] == []
 
@@ -863,7 +739,7 @@ def test_internal_shares_are_visible_only_to_recipient_team_and_environment(user
     assert not any(id in grant for grant in users.provider.grants)
 
 
-def test_shared_catalog_and_notebooks_without_owned_databases(users):
+def test_shared_catalog_without_owned_databases(users):
     from server.models import ShareInput
 
     c, provider = users.client, users.provider
@@ -885,7 +761,6 @@ def test_shared_catalog_and_notebooks_without_owned_databases(users):
     assert owner not in {t['id'] for t in workspace['teams']}
     detail = c.get('/api/details', params={'database': db, 'kind': 'database'}).json()
     assert detail['database']['ownerTeamName'] == owner_team['name']
-    assert len(workspace['filespaces']) == 1
     root = c.get('/api/contents', params={'database': db}).json()
     assert root['namespaces'] == [['analytics']]
     contents = c.get('/api/contents', params={'database': db, 'namespace': 'analytics'}).json()
@@ -894,10 +769,6 @@ def test_shared_catalog_and_notebooks_without_owned_databases(users):
     assert c.get('/api/details', params={'database': db, 'kind': 'namespace', 'namespace': 'analytics'}).status_code == 200
     assert c.get('/api/details', params={'database': db, 'kind': 'table', 'namespace': 'analytics', 'name': 'events'}).status_code == 200
     assert c.get('/api/details', params={'database': db, 'kind': 'table', 'namespace': 'analytics', 'name': 'private'}).status_code == 403
-    opened = c.post('/api/notebooks', json={'database': db, 'namespace': ['analytics'], 'table': 'events'}, headers=JSON)
-    assert opened.status_code == 201, opened.text
-    assert opened.json()['team'] == recipient
-    assert users.runtime.shared_objects[0]['name'] == 'events'
     # Recipient administrators still cannot manage the source database or outgoing shares.
     promote(users, {recipient: 'admin'})
     assert c.get('/api/shares', params={'database': db}).status_code == 403
@@ -906,12 +777,10 @@ def test_shared_catalog_and_notebooks_without_owned_databases(users):
     c.patch('/api/environment', json={'environment': 'production'}, headers=JSON)
     assert c.get('/api/workspace').json()['databases'] == []
     c.patch('/api/environment', json={'environment': 'development'}, headers=JSON)
-    c.post('/api/notebooks', json={'database': db}, headers=JSON)
     provider.delete_share(share['id'])
     workspace = c.get('/api/workspace').json()
-    assert workspace['databases'] == [] and workspace['notebooks'] == []
+    assert workspace['databases'] == []
     assert c.get('/api/contents', params={'database': db}).status_code == 403
-    assert c.post('/api/notebooks', json={'database': db}, headers=JSON).status_code == 403
 
 
 def test_a_share_is_listed_only_with_a_data_catalog_extension(users, monkeypatch):
@@ -926,7 +795,8 @@ def test_a_share_is_listed_only_with_a_data_catalog_extension(users, monkeypatch
     monkeypatch.setenv("PLATFORM_EXTENSIONS", "openmetadata=http://localhost:3011")
     monkeypatch.setenv("PLATFORM_LISTING_EXTENSIONS", "openmetadata")
     assert c.get("/api/workspace").json()["extensions"] == [
-        {"id": "openmetadata", "origin": "http://localhost:3011", "listing": True}]
+        {"id": "openmetadata", "origin": "http://localhost:3011", "listing": True, "title": "OpenMetadata",
+         "purpose": "Your data products in OpenMetadata"}]
     created = c.post("/api/shares", json=body, headers=JSON)
     assert created.status_code == 201, created.text
     share = created.json()["share"]
@@ -936,3 +806,22 @@ def test_a_share_is_listed_only_with_a_data_catalog_extension(users, monkeypatch
     # Without the extension a listing can still be edited otherwise, and revoked.
     assert c.patch(f"/api/shares/{share['id']}", json={"description": "Orders"}, headers=JSON).status_code == 200
     assert c.delete(f"/api/shares/{share['id']}", headers=JSON).status_code == 200
+
+
+def test_the_user_portal_serves_the_platforms_header_menus(users):
+    """The design system and the Apps and account menus are the administration portal's copies of contracts/."""
+    root = Path(__file__).resolve().parent.parent
+    page = users.client.get("/").text
+    for menu in ("apps-menu", "account-menu"):
+        for name in (f"{menu}.js", f"{menu}.css"):
+            assert users.client.get(f"/{name}").content == (root / "contracts/bridge/v1" / menu / name).read_bytes()
+            assert f'"/{name}"' in page
+    design_system = (root / "contracts/design-system/v1/design-system.css").read_bytes()
+    assert users.client.get("/design-system.css").content == design_system
+    assert page.index('"/design-system.css"') < page.index('"/apps-menu.css"') < page.index('"/style.css"')
+
+
+def test_the_apps_menu_lists_the_pages_in_the_order_of_the_navigation():
+    html = (Path(user_app.__file__).parent / "public" / "index.html").read_text(encoding="utf-8")
+    navigation = html[html.index('<nav id="workspace-nav"'):html.index("</nav>")]
+    assert re.findall(r'data-page="([a-z]+)"[^>]*>([^<]+)<', navigation) == extensions.PORTAL_PAGES

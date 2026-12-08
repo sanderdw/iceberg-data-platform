@@ -1,29 +1,29 @@
 [project]
 name = "iceberg-dbt"
-version = "0.1.4"
+version = "0.2.0"
 description = "dbt v2 pipelines for the Iceberg Data Platform: an API and MCP server for agents, and pipeline visualization"
 readme = "README.md"
 license = "Apache-2.0"
 license-files = ["LICENSE", "NOTICE"]
 requires-python = ">=3.14"
 dependencies = [
-  "fastapi==0.162.4",
-  "uvicorn[standard]>=0.53.0",
-  "httpx>=0.28.1",
-  "joserfc>=1.7.7",
+  "fastapi==0.165.0",
+  "uvicorn[standard]>=0.55.0",
+  "httpx>=0.29.0",
+  "joserfc>=1.8.0",
   "mcp>=2.3.0,<3",
-  "croniter>=6.2.4",
-  "duckdb==2.0.0",
+  "croniter>=7.0.0",
+  "duckdb==2.0.1",
 ]
 
 [dependency-groups]
 # OpenTelemetry export, used only when OTEL_EXPORTER_OTLP_ENDPOINT is set.
 otel = [
-  "opentelemetry-sdk>=1.45.1",
-  "opentelemetry-exporter-otlp-proto-http>=1.45.1",
-  "opentelemetry-instrumentation-fastapi>=0.66b1",
-  "opentelemetry-instrumentation-httpx>=0.66b1",
-  "opentelemetry-instrumentation-logging>=0.66b1",
+  "opentelemetry-sdk>=1.45.3",
+  "opentelemetry-exporter-otlp-proto-http>=1.45.3",
+  "opentelemetry-instrumentation-fastapi>=0.66b3",
+  "opentelemetry-instrumentation-httpx>=0.66b3",
+  "opentelemetry-instrumentation-logging>=0.66b3",
 ]
 # The launcher is the only component with the Docker socket.
 launcher = ["docker==7.2.0"]
@@ -31,16 +31,16 @@ launcher = ["docker==7.2.0"]
 # PyYAML for the project's semantic models.
 runner = [
   "dbt-oss==2.0.11",
-  "duckdb==2.0.0",
+  "duckdb==2.0.1",
   "pyiceberg>=0.12.0",
-  "pyyaml>=6.0.2",
+  "pyyaml>=6.0.4",
 ]
-dev = [{include-group = "otel"}, {include-group = "launcher"}, "pytest>=9.1.1", "ruff>=0.17.3", "pyiceberg>=0.12.0",
-       "pyyaml>=6.0.2"]
+dev = [{include-group = "otel"}, {include-group = "launcher"}, "pytest>=9.2.0", "ruff>=0.17.6", "pyiceberg>=0.12.0",
+       "pyyaml>=6.0.4"]
 
 [tool.iceberg-dbt]
 # Bridge contract versions this release supports (contracts/bridge/COMPATIBILITY.md in the core).
-bridge-contract = ">=0.1,<0.2"
+bridge-contract = ">=1.0,<2"
 
 [tool.uv]
 package = false

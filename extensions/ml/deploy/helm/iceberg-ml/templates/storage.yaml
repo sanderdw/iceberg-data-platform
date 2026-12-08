@@ -1,0 +1,20 @@
+{{- range $name, $size := dict "ml-state" .Values.storage.state "ml-artifacts" .Values.storage.artifacts }}
+---
+# Plans, runs, model reports and run artifacts (SQLite and files); kept when the chart is uninstalled.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "ml.labels" $ | nindent 4 }}
+  annotations:
+    helm.sh/resource-policy: keep
+spec:
+  accessModes: [ReadWriteOnce]
+  {{- with $.Values.storageClass }}
+  storageClassName: {{ . }}
+  {{- end }}
+  resources:
+    requests:
+      storage: {{ $size }}
+{{- end }}

@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#000000">
+<link rel="preload" href="/fonts/space-grotesk.ttf" as="font" type="font/ttf" crossorigin><link rel="preload" href="/fonts/doto.ttf" as="font" type="font/ttf" crossorigin>
+<title>Notebooks · Iceberg Data Platform</title>
+<link rel="icon" href="/favicon.svg">
+<link rel="stylesheet" href="/design-system.css">
+<link rel="stylesheet" href="/apps-menu.css">
+<link rel="stylesheet" href="/account-menu.css">
+<link rel="stylesheet" href="/settings.css">
+<link rel="stylesheet" href="/style.css">
+<script src="/apps-menu.js" defer></script>
+<script src="/settings.js" defer></script>
+<script src="/account-menu.js"></script>
+<script src="/app.js" defer></script>
+</head>
+<body>
+<header class="header">
+  <a class="brand" href="#/"><img src="/favicon.svg" alt="">iceberg<span>Notebooks</span></a>
+  <nav id="crumbs" aria-label="Location"></nav>
+  <div class="header-actions">
+    <span id="read-only" class="read-only-badge" title="You have the read role in each of your teams." hidden>Read-only</span>
+    <div id="settings-link" hidden></div>
+    <div id="apps" hidden></div>
+    <div id="account"></div>
+  </div>
+</header>
+
+<main id="loading" class="initial"><p class="loading" role="status">Loading…</p></main>
+
+<main id="signin" hidden>
+  <section class="login">
+    <p class="eyebrow">Python &amp; marimo</p>
+    <h1>Notebooks</h1>
+    <p>Explore Iceberg tables with PyIceberg, DuckDB, Polars and dlt in isolated marimo notebooks that sign in as you.</p>
+    <a class="button primary wide" id="signin-link" href="/auth/login">Sign in with Keycloak <span aria-hidden="true">↗</span></a>
+    <p class="hint">Use your linked Keycloak account.</p>
+  </section>
+  <aside class="intro">
+    <p class="eyebrow">Your identity, one scope</p>
+    <h2>Isolated per session.</h2>
+    <p>Each notebook runs in its own container with a short-lived personal catalog token scoped to one team and environment.</p>
+    <ol class="steps">
+      <li><span aria-hidden="true">1</span>Enable Notebooks for a team environment</li>
+      <li><span aria-hidden="true">2</span>Open any owned or shared database</li>
+      <li><span aria-hidden="true">3</span>Run example notebooks or create your own</li>
+    </ol>
+  </aside>
+</main>
+
+<main id="page" hidden>
+  <div id="notice" class="alert" role="status"></div>
+  <div id="alert" class="alert error" role="alert"></div>
+  <div id="content"></div>
+</main>
+
+<dialog id="dialog" aria-labelledby="dialog-title"></dialog>
+</body>
+</html>

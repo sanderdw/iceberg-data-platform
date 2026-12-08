@@ -13,6 +13,8 @@ import tomllib
 from pathlib import Path
 from urllib.parse import unquote
 
+from server import agent_workspace
+
 ROOT = Path(__file__).resolve().parent.parent
 ROOT_FILES = (
     ".dockerignore",
@@ -45,12 +47,12 @@ ROOT_FILES = (
 )
 SOURCE_DIRS = ("server", "public", "user_portal", "scripts", "test", "docs", "contracts", "deploy", ".github", ".agents")
 # Agent skills ship in the installation bundle at the same paths.
-SKILLS_DIR = ".agents/skills"
+SKILLS_DIR = agent_workspace.SKILLS_DIR
 # Extensionless files accepted in source directories.
-PLAIN_NAMES = {"Dockerfile", "Caddyfile", ".helmignore", "values.schema.json"}
+PLAIN_NAMES = {"Dockerfile", "Caddyfile", ".helmignore", "values.schema.json", "package.json", "package-lock.json", "tsconfig.json"}
 BINARY_SUFFIXES = {".png", ".ttf"}
-SUFFIXES = {".py", ".js", ".mjs", ".html", ".css", ".svg", ".txt", ".md", ".yaml", ".yml", ".tpl"} | BINARY_SUFFIXES
-IGNORED = {"__pycache__", ".pytest_cache", ".ruff_cache", ".venv"}
+SUFFIXES = {".py", ".js", ".mjs", ".ts", ".tsx", ".html", ".css", ".svg", ".txt", ".md", ".yaml", ".yml", ".tpl"} | BINARY_SUFFIXES
+IGNORED = {"__pycache__", ".pytest_cache", ".ruff_cache", ".venv", "node_modules"}
 # Git-ignored personal notes; never scanned or released.
 LOCAL_DIRS = ("docs/local_only/",)
 # Tracked in git but not part of the core source release: the presentation is published by the
@@ -59,7 +61,8 @@ LOCAL_DIRS = ("docs/local_only/",)
 TRACKED_UNRELEASED = ("presentation/", "extensions/", "dev/", ".claude/skills/release/",
                       ".github/workflows/conversationalbi-", ".github/workflows/dbt-",
                       ".github/workflows/evaluations-",
-                      ".github/workflows/ingestion-", ".github/workflows/maintenance-",
+                      ".github/workflows/ingestion-", ".github/workflows/maintenance-", ".github/workflows/ml-",
+                      ".github/workflows/notebooks-",
                       ".github/workflows/openmetadata-", ".github/workflows/replication-")
 
 
@@ -241,12 +244,13 @@ REP = "extensions/replication"
 REP_SKILL = "skills/replication/SKILL.md"
 
 
-def launcher_compose(root, directory, image, image_tag=None):
+def launcher_compose(root, directory, image, image_tag=None, extra=()):
     """An extension with a gateway, a launcher and a runner image, on its published images.
 
     The gateway and launcher share one image; the launcher starts runs from the runner image, which
     the installer pulls through the `images` profile. Like Conversational BI, a strict text rewrite.
     The runner's build section is either a context with a dockerfile path or its own directory.
+    `extra` names further images with a build section of their own, such as a chat runtime.
     """
     version = tomllib.loads((root / directory / "pyproject.toml").read_text())["project"]["version"]
     if image_tag is not None and not re.fullmatch(r"[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,127}", image_tag):
@@ -257,13 +261,14 @@ def launcher_compose(root, directory, image, image_tag=None):
         (f"    image: {image}:{version}\n", f"    image: ghcr.io/sanderdw/{image}:{tag}\n", 2),
         (f"    image: {image}-runner:{version}\n", f"    image: ghcr.io/sanderdw/{image}-runner:{tag}\n", 1),
         (f"${{RUNNER_IMAGE:-{image}-runner:{version}}}", f"${{RUNNER_IMAGE:-ghcr.io/sanderdw/{image}-runner:{tag}}}", 1),
+        *((f"    image: {name}:{version}\n", f"    image: ghcr.io/sanderdw/{name}:{tag}\n", 1) for name in extra),
     ):
         if text.count(local) != count:
             raise ValueError(f"{directory}/compose.yaml must use {local.strip()} {count} time(s)")
         text = text.replace(local, published)
     text, simple = re.subn(r"(?m)^    build: \S+\n", "", text)
     text, runner = re.subn(r"(?m)^    build:\n(?:      \S.*\n)+", "", text)
-    if (simple, runner) != (1, 1) or "build:" in text:
+    if (simple, runner) != (1 + len(extra), 1) or "build:" in text:
         raise ValueError(f"Unexpected build sections in {directory}/compose.yaml")
     return version, text.encode()
 
@@ -301,6 +306,29 @@ def maintenance_bundle(root=ROOT, image_tag=None):
     return version, {"maintenance/compose.yaml": compose,
                      "maintenance/scripts/setup.py": (root / MNT / "scripts/setup.py").read_bytes(),
                      f"{SKILLS_DIR}/maintenance/SKILL.md": (root / MNT / MNT_SKILL).read_bytes()}
+
+
+ML = "extensions/ml"
+ML_SKILL = "skills/ml/SKILL.md"
+NB = "extensions/notebooks"
+NB_SKILL = "skills/notebooks/SKILL.md"
+
+
+def ml_bundle(root=ROOT, image_tag=None):
+    """The Machine Learning extension for the installer: its compose file on the published images (gateway and
+    launcher, chat runtime, runner), its setup and skill."""
+    version, compose = launcher_compose(root, ML, "iceberg-ml", image_tag, extra=("iceberg-ml-runtime",))
+    return version, {"ml/compose.yaml": compose,
+                     "ml/scripts/setup.py": (root / ML / "scripts/setup.py").read_bytes(),
+                     f"{SKILLS_DIR}/machine-learning/SKILL.md": (root / ML / ML_SKILL).read_bytes()}
+
+
+def notebooks_bundle(root=ROOT, image_tag=None):
+    """The Notebooks (marimo) extension for the installer: compose file on published images, setup and skill."""
+    version, compose = launcher_compose(root, NB, "iceberg-notebooks", image_tag)
+    return version, {"notebooks/compose.yaml": compose,
+                     "notebooks/scripts/setup.py": (root / NB / "scripts/setup.py").read_bytes(),
+                     f"{SKILLS_DIR}/notebooks/SKILL.md": (root / NB / NB_SKILL).read_bytes()}
 
 
 EVAL = "extensions/evaluations"
@@ -348,7 +376,7 @@ def build_install(root=ROOT, output=None, *, release_tag="latest", image_tag="la
     output = output or root / "dist"
     output.mkdir(parents=True, exist_ok=True)
     registry = "ghcr.io/sanderdw/iceberg-data-platform"
-    image_names = {"portal": "portal", "monitor": "portal", "users": "users", "notebook-image": "notebook",
+    image_names = {"portal": "portal", "monitor": "portal", "users": "users", "sql-worker": "users",
                    "keycloak-bootstrap": "portal", "bridge": "portal"}
     contents = {name: installer_source(root, name, release_tag, image_tag) for name in ("install.sh", "install.ps1")}
     for filename in ("compose.yaml", "compose.users.yaml"):
@@ -367,8 +395,6 @@ def build_install(root=ROOT, output=None, *, release_tag="latest", image_tag="la
             service.pop("build", None)
             if name in image_names:
                 service["image"] = f"{registry}-{image_names[name]}:{image_tag}"
-            if name == "users":
-                service["environment"]["NOTEBOOK_IMAGE"] = f"{registry}-notebook:{image_tag}"
         # JSON is valid YAML; keep Compose's normalized model without another dependency.
         contents[filename] = (json.dumps(model, indent=2) + "\n").encode()
     for filename in (".env.example", "scripts/setup.py", "pgadmin/servers.json", "compose.lan.yaml",
@@ -377,7 +403,8 @@ def build_install(root=ROOT, output=None, *, release_tag="latest", image_tag="la
     # Connect your own tools; its defaults match a local installation.
     contents["iceberg_connect.py"] = (root / "user_portal/client/iceberg_connect.py").read_bytes()
     # Orientation for coding agents started in the installation directory; Claude Code reads CLAUDE.md only.
-    contents["AGENTS.md"] = (root / "user_portal/client/AGENTS.md").read_bytes()
+    contents["AGENTS.md"] = agent_workspace.agents_md(
+        (root / "user_portal/client/AGENTS.md").read_text(), "installation").encode()
     contents["CLAUDE.md"] = b"@AGENTS.md\n"
     # Extensions, installed only when asked for: pinned to their own releases, or to this preview's build.
     contents.update(conversationalbi_bundle(root, extension_image_tag)[1])
@@ -386,6 +413,8 @@ def build_install(root=ROOT, output=None, *, release_tag="latest", image_tag="la
     contents.update(replication_bundle(root, extension_image_tag)[1])
     contents.update(maintenance_bundle(root, extension_image_tag)[1])
     contents.update(evaluations_bundle(root, extension_image_tag)[1])
+    contents.update(ml_bundle(root, extension_image_tag)[1])
+    contents.update(notebooks_bundle(root, extension_image_tag)[1])
     # Getting-started skills for coding agents, opened in the installation directory.
     for path in files:
         relative = path.relative_to(root).as_posix()
@@ -395,18 +424,17 @@ def build_install(root=ROOT, output=None, *, release_tag="latest", image_tag="la
         if name.startswith(SKILLS_DIR + "/") and name.endswith("/SKILL.md"):
             # Claude Code reads .claude/skills only; point it to the same skill.
             skill = name.split("/")[-2]
-            frontmatter = data.decode().split("---\n", 2)[1]
-            contents[f".claude/skills/{skill}/SKILL.md"] = (
-                f"---\n{frontmatter}---\n\nRead `{SKILLS_DIR}/{skill}/SKILL.md` and follow it. "
-                f"Paths in that skill are relative to `{SKILLS_DIR}/{skill}/`.\n"
-            ).encode()
+            contents[f".claude/skills/{skill}/SKILL.md"] = agent_workspace.claude_pointer(skill, data.decode()).encode()
     # HEADERS: OTEL_EXPORTER_OTLP_HEADERS holds an observability backend's API key.
     found = [*local_secrets(root.glob(".env*"), words=("HEADERS",)),
              *local_secrets([*(root / CBI).glob(".env*"), root / CBI / "llm.env"], words=("KEY", "TOKEN", "HEADERS")),
              *local_secrets((root / DBT).glob(".env*"), words=("TOKEN", "HEADERS")),
              *local_secrets((root / ING).glob(".env*"), words=("TOKEN", "HEADERS")),
              *local_secrets((root / MNT).glob(".env*"), words=("TOKEN", "HEADERS")),
-             *local_secrets([*(root / EVAL).glob(".env*"), root / EVAL / "llm.env"], words=("KEY", "TOKEN", "HEADERS"))]
+             *local_secrets((root / REP).glob(".env*"), words=("TOKEN", "HEADERS")),
+             *local_secrets([*(root / EVAL).glob(".env*"), root / EVAL / "llm.env"], words=("KEY", "TOKEN", "HEADERS")),
+             *local_secrets([*(root / ML).glob(".env*"), root / ML / "llm.env"], words=("KEY", "TOKEN", "HEADERS")),
+             *local_secrets((root / NB).glob(".env*"), words=("TOKEN", "HEADERS"))]
     for filename, data in contents.items():
         if any(secret.encode() in data for secret in found):
             raise ValueError(f"Local credential found in bundled {filename}; value suppressed")

@@ -14,6 +14,7 @@ def render():
 
     with tempfile.TemporaryDirectory() as state:
         env = {"OIDC_ISSUER": "http://localhost:8080/realms/iceberg", "BRIDGE_CLIENT_ID": "ext-maintenance",
+               "BRIDGE_MCP_CLIENT_ID": "iceberg-maintenance-mcp",
                "BRIDGE_CLIENT_SECRET": "unused", "MNT_STATE_DIR": state, "LAUNCHER_TOKEN": "unused"}
         app = create_app(Settings.from_env({**os.environ, **env}))
         return json.dumps(app.openapi(), indent=2) + "\n"

@@ -6,8 +6,9 @@ from tests.conftest import TOKEN, settings
 
 def test_without_openmetadata_settings_nothing_runs():
     with TestClient(create_app(settings(om_token=""))) as client:
-        assert client.get("/api/health").json() == {"status": "ok"}
-        assert client.get("/api/status").json() == {"version": "0.1.4", "state": "not_configured"}
+        assert client.get("/api/health").json() == {"status": "ok", "sync": "not_configured", "lastErrorCode": None,
+                                                    "version": "0.1.5"}
+        assert client.get("/api/status").json() == {"version": "0.1.5", "state": "not_configured"}
 
 
 def test_status_shows_counts_never_secrets():
@@ -30,3 +31,13 @@ def test_the_portal_link_opens_openmetadata_or_the_status():
     assert web_url(" https://metadata.example.com/ ") == "https://metadata.example.com"
     with pytest.raises(ValueError):
         web_url("javascript:alert(1)")
+
+
+def test_health_names_a_failing_sync_but_stays_up():
+    app = create_app(settings(), start=False)
+    with TestClient(app) as client:
+        app.state.syncer.status.update(state="error", lastErrorCode="incompatible_contract")
+        response = client.get("/api/health")
+    assert response.status_code == 200
+    assert response.json() == {"status": "ok", "sync": "error", "lastErrorCode": "incompatible_contract",
+                               "version": "0.1.5"}

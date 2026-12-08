@@ -1,6 +1,6 @@
 # Publishing a release
 
-The `Release` workflow publishes three container images (`ghcr.io/sanderdw/iceberg-data-platform-{portal,users,notebook}`), the Helm chart (`oci://ghcr.io/sanderdw/charts/iceberg-data-platform`) and the source and installation archives. Local tooling only prepares artifacts. A coding agent can run a whole release with the [`release` skill](https://github.com/sanderdw/iceberg-data-platform/blob/main/.claude/skills/release/SKILL.md).
+The `Release` workflow publishes two core container images (`ghcr.io/sanderdw/iceberg-data-platform-{portal,users}`; `sql-worker` reuses `users`), the Helm chart (`oci://ghcr.io/sanderdw/charts/iceberg-data-platform`) and the source and installation archives. Local tooling only prepares artifacts. A coding agent can run a whole release with the [`release` skill](https://github.com/sanderdw/iceberg-data-platform/blob/main/.claude/skills/release/SKILL.md).
 
 | Channel | Published by | Release | Image tags | Installer |
 | --- | --- | --- | --- | --- |
@@ -15,7 +15,7 @@ A branch publishes on demand, either through **Actions → Release → Run workf
 
 The workflow runs the full CI suite and builds AMD64 and ARM64 images. Only then does it publish the exact prerelease and update the `SLUG-preview` installers. A failed run leaves the previous preview in place.
 
-A preview also builds the Conversational BI, dbt, Ingestion (dlt), Replication (OLake), Maintenance and Evaluations images from the same commit, tagged `:SLUG-RUN_ID-ATTEMPT`, so its installer can add all six extensions without their own releases. The platform installer doesn't add OpenMetadata, so a core preview doesn't build its image; an [OpenMetadata preview](#release-an-extension) publishes its own installer.
+A preview also builds the Notebooks, Conversational BI, dbt, Ingestion (dlt), Replication (OLake), Maintenance, Evaluations and Machine Learning images from the same commit, tagged `:SLUG-RUN_ID-ATTEMPT`, so its installer can add all eight extensions without their own releases. The platform installer doesn't add OpenMetadata, so a core preview doesn't build its image; an [OpenMetadata preview](#release-an-extension) publishes its own installer.
 
 `SLUG` is the branch name in lowercase, with characters other than letters, digits, `.`, `_` and `-` replaced by `-`, up to 60 characters. Branch names that start with `v` plus a digit are rejected. The workflow keeps the five newest builds per branch. Delete the `SLUG-preview` release after merging.
 
@@ -37,12 +37,14 @@ uv run python -m scripts.release --build --install --release-tag BRANCH-123-1 --
    ```
 
 3. Merge into `main`, wait for CI, then [release each extension](#release-an-extension) whose version changed. The installation bundle installs the extensions from their own releases, so a stable core release requires, for each one, the tag `<id>-v<version>` of the version in its `pyproject.toml`, unchanged bundled files since that tag, and public images:
+   - Notebooks (marimo): `notebooks-v<version>`, with `compose.yaml`, `scripts/setup.py` and `skills/` in `extensions/notebooks`.
    - Conversational BI: `conversationalbi-v<version>`, with `compose.yaml` and `scripts/setup.py` in `extensions/conversationalbi`.
    - dbt: `dbt-v<version>`, with `compose.yaml`, `scripts/setup.py` and `skills/` in `extensions/dbt`.
    - Ingestion (dlt): `ingestion-v<version>`, with `compose.yaml`, `scripts/setup.py` and `skills/` in `extensions/ingestion`.
    - Replication (OLake): `replication-v<version>`, with `compose.yaml`, `scripts/setup.py` and `skills/` in `extensions/replication`.
    - Maintenance: `maintenance-v<version>`, with `compose.yaml`, `scripts/setup.py` and `skills/` in `extensions/maintenance`.
-   - Evaluations: `evaluations-v<version>`, with `compose.yaml`, `scripts/setup.py` and `skills/` in `extensions/evaluations`. It needs a platform with Bridge contract 0.1.3 and Conversational BI with the evaluation API: release that Conversational BI first.
+   - Evaluations: `evaluations-v<version>`, with `compose.yaml`, `scripts/setup.py` and `skills/` in `extensions/evaluations`. It needs a platform with Bridge contract 1.0 and Conversational BI with the evaluation API: release that Conversational BI first.
+   - Machine Learning: `ml-v<version>`, with `compose.yaml`, `scripts/setup.py` and `skills/` in `extensions/ml`.
 
    A branch preview skips this check, because it builds the extension images itself. OpenMetadata isn't in the installation bundle; it has its own installer, so this check doesn't cover it. Release it before the core when its version changed, so the core's release notes can point to it.
 4. Tag the core commit on `main`:
@@ -103,9 +105,9 @@ The Ingestion extension works the same way:
    git push origin ingestion-vX.Y.Z
    ```
 
-The **Ingestion release** workflow runs its CI, builds `ghcr.io/sanderdw/iceberg-ingestion` and `iceberg-ingestion-runner` for AMD64 and ARM64, checks that both are public and publishes the release with its source archive and its Helm chart, which it also pushes to `oci://ghcr.io/sanderdw/charts/iceberg-ingestion`. On the first publication, set both packages to **Public** and rerun the failed job. Its branch previews are named `ingestion-SLUG-RUN_ID-ATTEMPT`.
+The **Ingestion extension release** workflow runs its CI, builds `ghcr.io/sanderdw/iceberg-ingestion` and `iceberg-ingestion-runner` for AMD64 and ARM64, checks that both are public and publishes the release with its source archive and its Helm chart, which it also pushes to `oci://ghcr.io/sanderdw/charts/iceberg-ingestion`. On the first publication, set both packages to **Public** and rerun the failed job. Its branch previews are named `ingestion-SLUG-RUN_ID-ATTEMPT`.
 
-The Replication extension works the same way, with `replication/config.py`, the `iceberg-replication` image tags, `deploy/helm/iceberg-replication/Chart.yaml` and the tag `replication-vX.Y.Z`. Its runner image is built on OLake's image, so an OLake update is a Dependabot pull request for `extensions/replication/runner`. The **Replication release** workflow builds `ghcr.io/sanderdw/iceberg-replication` and `iceberg-replication-runner`; set both to **Public** on the first publication.
+The Replication extension works the same way, with `replication/config.py`, the `iceberg-replication` image tags, `deploy/helm/iceberg-replication/Chart.yaml` and the tag `replication-vX.Y.Z`. Its runner image is built on OLake's image, so an OLake update is a Dependabot pull request for `extensions/replication/runner`. The **Replication extension release** workflow builds `ghcr.io/sanderdw/iceberg-replication` and `iceberg-replication-runner`; set both to **Public** on the first publication.
 
 The Maintenance extension works the same way, with a Go runner:
 
@@ -119,7 +121,11 @@ The Maintenance extension works the same way, with a Go runner:
 
 The **Maintenance extension release** workflow runs its CI, including the Go tests, builds `ghcr.io/sanderdw/iceberg-maintenance` and `iceberg-maintenance-runner` for AMD64 and ARM64, checks that both are public and publishes the release, marked as a prerelease while the extension is a beta, with its source archive and its Helm chart, which it also pushes to `oci://ghcr.io/sanderdw/charts/iceberg-maintenance`. On the first publication, set both packages and the chart to **Public** and rerun the failed job. Its branch previews are named `maintenance-SLUG-RUN_ID-ATTEMPT`.
 
-The Evaluations extension works the same way, with one image: update the version in `pyproject.toml`, `uv.lock`, `evaluations/config.py`, the image tag in `compose.yaml`, the API contract (`uv run python -m scripts.api_contract`) and `deploy/helm/iceberg-evaluations/Chart.yaml`, date its `CHANGELOG.md` section, then tag `evaluations-vX.Y.Z`. The **Evaluations release** workflow builds and publishes `ghcr.io/sanderdw/iceberg-evaluations` and the chart `oci://ghcr.io/sanderdw/charts/iceberg-evaluations`; on the first publication, set both to **Public** and rerun the failed job.
+The Evaluations extension works the same way, with one image: update the version in `pyproject.toml`, `uv.lock`, `evaluations/config.py`, the image tag in `compose.yaml`, the API contract (`uv run python -m scripts.api_contract`) and `deploy/helm/iceberg-evaluations/Chart.yaml`, date its `CHANGELOG.md` section, then tag `evaluations-vX.Y.Z`. The **Evaluations extension release** workflow builds and publishes `ghcr.io/sanderdw/iceberg-evaluations` and the chart `oci://ghcr.io/sanderdw/charts/iceberg-evaluations`; on the first publication, set both to **Public** and rerun the failed job.
+
+The Machine Learning extension works the same way, with three images: update the version in `pyproject.toml`, `uv.lock`, `ml/config.py`, `web/package.json`, the image tags in `compose.yaml`, the API contract (`uv run python -m scripts.api_contract`) and `deploy/helm/iceberg-ml/Chart.yaml`, run the agent evaluation with `--release` and put its pass rates per layer in its `CHANGELOG.md` section, date that section, then tag `ml-vX.Y.Z`. The **Machine Learning extension release** workflow builds and publishes `ghcr.io/sanderdw/iceberg-ml`, `iceberg-ml-runtime` and `iceberg-ml-runner` and the chart `oci://ghcr.io/sanderdw/charts/iceberg-ml`; on the first publication, set them to **Public** and rerun the failed job.
+
+The Notebooks extension works the same way, with two images: update the version in `pyproject.toml`, `uv.lock`, `notebooks_portal/config.py`, the image tags in `compose.yaml` (both `iceberg-notebooks` lines, the runner image and the `RUNNER_IMAGE` default), the API contract (`uv run python -m scripts.api_contract`) and `deploy/helm/iceberg-notebooks/Chart.yaml`, date its `CHANGELOG.md` section, then tag `notebooks-vX.Y.Z` (message `Notebooks X.Y.Z`). The **Notebooks extension release** workflow builds and publishes `ghcr.io/sanderdw/iceberg-notebooks` and `iceberg-notebooks-runner` and the chart `oci://ghcr.io/sanderdw/charts/iceberg-notebooks`; on the first publication, set them to **Public** and rerun the failed job. Its branch previews are named `notebooks-SLUG-RUN_ID-ATTEMPT`.
 
 The OpenMetadata extension works the same way, with one image and no API contract:
 
@@ -135,4 +141,4 @@ The **OpenMetadata extension release** workflow runs its CI, including the end-t
 
 ## Package visibility
 
-On the first publication, open each package in [GitHub Packages](https://github.com/users/sanderdw/packages?repo_name=iceberg-data-platform) and set it to **Public**, including `iceberg-conversationalbi`, `iceberg-conversationalbi-runtime`, `iceberg-dbt`, `iceberg-dbt-runner`, `iceberg-ingestion`, `iceberg-ingestion-runner`, `iceberg-replication`, `iceberg-replication-runner`, `iceberg-maintenance`, `iceberg-maintenance-runner`, `iceberg-openmetadata` and `iceberg-evaluations`, and the charts `charts/iceberg-data-platform`, `charts/iceberg-conversationalbi`, `charts/iceberg-dbt`, `charts/iceberg-ingestion`, `charts/iceberg-maintenance` and `charts/iceberg-evaluations`. The workflow checks for anonymous pull access before publishing a preview. Publishing uses the workflow's `GITHUB_TOKEN`, so no registry secret is needed.
+On the first publication, open each package in [GitHub Packages](https://github.com/users/sanderdw/packages?repo_name=iceberg-data-platform) and set it to **Public**, including `iceberg-notebooks`, `iceberg-notebooks-runner`, `iceberg-conversationalbi`, `iceberg-conversationalbi-runtime`, `iceberg-dbt`, `iceberg-dbt-runner`, `iceberg-ingestion`, `iceberg-ingestion-runner`, `iceberg-replication`, `iceberg-replication-runner`, `iceberg-maintenance`, `iceberg-maintenance-runner`, `iceberg-openmetadata`, `iceberg-evaluations`, `iceberg-ml`, `iceberg-ml-runtime` and `iceberg-ml-runner`, and the charts `charts/iceberg-data-platform`, `charts/iceberg-notebooks`, `charts/iceberg-conversationalbi`, `charts/iceberg-dbt`, `charts/iceberg-ingestion`, `charts/iceberg-replication`, `charts/iceberg-maintenance`, `charts/iceberg-evaluations` and `charts/iceberg-ml`. The workflow checks for anonymous pull access before publishing a preview. Publishing uses the workflow's `GITHUB_TOKEN`, so no registry secret is needed.

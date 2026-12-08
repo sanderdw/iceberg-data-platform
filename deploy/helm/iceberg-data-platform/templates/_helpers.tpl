@@ -24,8 +24,6 @@ https://{{ index $root.Values.hosts $key }}.{{ $root.Values.baseDomain }}
 
 {{- define "idp.secretName" -}}{{ .Values.existingSecret | default "iceberg-platform" }}{{- end -}}
 
-{{- define "idp.notebooksNamespace" -}}{{ .Release.Namespace }}-notebooks{{- end -}}
-
 {{- define "idp.labels" -}}
 app.kubernetes.io/name: iceberg-data-platform
 app.kubernetes.io/instance: {{ .Release.Name }}

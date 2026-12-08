@@ -79,10 +79,11 @@ def pod_rows(pods, metrics):
             sample = usage.get((meta["namespace"], meta["name"], container["name"]), {})
             cpu, memory = quantity(sample.get("cpu")), quantity(sample.get("memory"))
             limit = container.get("resources", {}).get("limits", {}).get("memory")
+            name = meta["name"] if len(spec["containers"]) == 1 else f"{meta['name']}/{container['name']}"
             rows.append({
-                "name": meta["name"] if len(spec["containers"]) == 1 else f"{meta['name']}/{container['name']}",
+                "name": name,
                 "state": "running" if "running" in current.get("state", {}) else states.get(status.get("phase"), "exited"),
-                "service": labels.get("app.kubernetes.io/component", "notebook"),
+                "service": labels.get("app.kubernetes.io/component", name),
                 "restarts": current.get("restartCount", 0),
                 "startedAt": current.get("state", {}).get("running", {}).get("startedAt") or status.get("startTime"),
                 "cpuPercent": round(cpu * 100, 2) if cpu is not None else None,
@@ -231,13 +232,11 @@ class Monitor:
                     continue
                 seen.add(container["Id"])
                 labels = container.get("Labels", {})
-                if labels.get("com.docker.compose.service") in ("polaris-bootstrap", "notebook-image"):
+                if labels.get("com.docker.compose.service") == "polaris-bootstrap":
                     continue
-                row = {
-                    "name": container["Names"][0].lstrip("/"),
-                    "state": container["State"],
-                    "service": labels.get("com.docker.compose.service", "notebook"),
-                }
+                name = container["Names"][0].lstrip("/")
+                row = {"name": name, "state": container["State"],
+                       "service": labels.get("com.docker.compose.service", name)}
                 try:
                     details = self.docker_get(f"/containers/{container['Id']}/json")
                     row.update(restarts=details["RestartCount"], startedAt=details["State"]["StartedAt"])

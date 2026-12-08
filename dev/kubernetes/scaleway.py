@@ -41,7 +41,6 @@ REGISTRY_NAMESPACE = "iceberg-dev"
 IMAGES = [
     ("iceberg-data-platform-portal", "Dockerfile", "."),
     ("iceberg-data-platform-users", "user_portal/Dockerfile", "."),
-    ("iceberg-data-platform-notebook", "user_portal/notebook/Dockerfile", "."),
 ]
 EXTENSION_IMAGES = {
     "dbt": [("iceberg-dbt", "extensions/dbt/Dockerfile", "extensions/dbt"),
@@ -56,6 +55,14 @@ EXTENSION_IMAGES = {
     "maintenance": [("iceberg-maintenance", "extensions/maintenance/Dockerfile", "extensions/maintenance"),
                     ("iceberg-maintenance-runner", "extensions/maintenance/runner/Dockerfile",
                      "extensions/maintenance/runner")],
+    "replication": [("iceberg-replication", "extensions/replication/Dockerfile", "extensions/replication"),
+                    ("iceberg-replication-runner", "extensions/replication/runner/Dockerfile",
+                     "extensions/replication")],
+    "ml": [("iceberg-ml", "extensions/ml/Dockerfile", "extensions/ml"),
+           ("iceberg-ml-runtime", "extensions/ml/runtime/Dockerfile", "extensions/ml/runtime"),
+           ("iceberg-ml-runner", "extensions/ml/runner/Dockerfile", "extensions/ml")],
+    "notebooks": [("iceberg-notebooks", "extensions/notebooks/Dockerfile", "extensions/notebooks"),
+                  ("iceberg-notebooks-runner", "extensions/notebooks/runner/Dockerfile", "extensions/notebooks")],
 }
 
 
@@ -193,7 +200,7 @@ def hello(args):
         {"apiVersion": "apps/v1", "kind": "Deployment", "metadata": {"name": "hello", "namespace": "hello"},
          "spec": {"selector": {"matchLabels": {"app": "hello"}}, "template": {
              "metadata": {"labels": {"app": "hello"}},
-             "spec": {"containers": [{"name": "whoami", "image": "traefik/whoami:v1.11.0",
+             "spec": {"containers": [{"name": "whoami", "image": "traefik/whoami:v1.12.0",
                                       "ports": [{"containerPort": 80}]}]}}}},
         {"apiVersion": "v1", "kind": "Service", "metadata": {"name": "hello", "namespace": "hello"},
          "spec": {"selector": {"app": "hello"}, "ports": [{"port": 80}]}},
@@ -238,7 +245,7 @@ def images(args):
         print(f"Building {image}")
         run(docker(), "build", "--platform", "linux/amd64", "-t", image, "-f", dockerfile, context)
         run(docker(), "push", image)
-    # The cluster pulls with the same key; the chart copies this Secret to the notebooks namespace.
+    # The cluster pulls with the same key; the extension charts copy this Secret to their runs namespaces.
     for namespace in (NAMESPACE,):
         run("kubectl", "create", "namespace", namespace, check=False, capture=True)
         secret = run("kubectl", "-n", namespace, "create", "secret", "docker-registry", "registry", f"--docker-server={host}",
@@ -273,7 +280,7 @@ def deploy(args):
 def extension(args):
     """Register the extension in the platform release, then install its chart next to it."""
     hosts = {"dbt": "dbt", "ingestion": "ingest", "conversationalbi": "cbi", "evaluations": "eval",
-             "maintenance": "maintain"}
+             "maintenance": "maintain", "replication": "replicate", "ml": "ml", "notebooks": "notebooks"}
     args.set = [*(args.set or []), f"extensions.{args.id}.host={hosts[args.id]}"]
     args.image_tag = args.image_tag or "dev"
     deploy(args)
@@ -360,7 +367,7 @@ def verify(args):
     blocked = (404, 503)
     checks = [
         ("admin", "/api/health", (200,)), ("users", "/api/health", (200,)),
-        ("users", "/internal/notebooks/x/token", blocked),
+        ("users", "/internal/", blocked),
         ("auth", "/realms/iceberg/.well-known/openid-configuration", (200,)), ("auth", "/admin/", blocked),
         ("auth", "/realms/master/", blocked), ("catalog", "/api/catalog/v1/config", (401,)),
         ("catalog", "/api/management/v1/catalogs", blocked), ("s3", "/rustfs/admin/v3/info", blocked),

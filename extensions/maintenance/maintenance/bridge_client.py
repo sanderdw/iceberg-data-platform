@@ -21,7 +21,7 @@ def version_tuple(value):
 
 
 def in_range(version, spec):
-    """`version` against a comma-separated range such as `>=0.1,<0.2`."""
+    """`version` against a comma-separated range such as `>=1.0,<2`."""
     current = version_tuple(version)
     for clause in (c.strip() for c in spec.split(",") if c.strip()):
         for op in (">=", "<=", "==", ">", "<"):
@@ -43,6 +43,7 @@ class BridgeClient:
         self.base = settings.bridge_url + "/bridge/v1"
         self._discovery = None
         self._service_token = None
+        self._rejected_token = None
         self._service_until = 0.0
         self._me = {}
         self._automation = None
@@ -52,19 +53,30 @@ class BridgeClient:
     async def close(self):
         await self.http.aclose()
 
-    async def request(self, method, path, token, **kwargs):
+    async def send(self, method, path, token, **kwargs):
         try:
-            response = await self.http.request(method, self.base + path,
-                                               headers={"Authorization": f"Bearer {token}"}, **kwargs)
+            return await self.http.request(method, self.base + path, headers={"Authorization": f"Bearer {token}"},
+                                           **kwargs)
         except httpx.HTTPError as exc:
             raise MaintenanceError(503, "The platform bridge is unavailable. Try again shortly.",
-                                 "bridge_unavailable") from exc
+                                   "bridge_unavailable") from exc
+
+    async def request(self, method, path, token, **kwargs):
+        response = await self.send(method, path, token, **kwargs)
+        if response.status_code == 401 and token in (self._service_token, self._rejected_token):
+            # The platform no longer accepts this extension's own token (its Keycloak keys changed, say): sign in
+            # again once. A refusal then is the platform's problem, never a reason to sign the person out.
+            self._rejected_token, self._service_token = token, None
+            response = await self.send(method, path, await self.service_token(), **kwargs)
+            if response.status_code == 401:
+                raise MaintenanceError(503, "This extension could not sign in to the platform.", "bridge_unavailable")
         if response.is_error:
             try:
                 body = response.json()
             except ValueError:
                 body = {}
-            status = response.status_code if response.status_code in (401, 403, 404, 409, 422) else 502
+            # A Bridge error keeps its status and code; any other failure is the platform's.
+            status = response.status_code if body.get("code") else 502
             raise MaintenanceError(status, body.get("error", "The platform refused the request."),
                            body.get("code") or None)
         return response.json()

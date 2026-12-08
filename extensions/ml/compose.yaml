@@ -1,0 +1,137 @@
+# Machine Learning: a separate Compose project that uses the platform only through the Extension Bridge
+# (contracts/bridge in the platform repository), Iceberg REST and S3.
+name: iceberg-ml
+
+x-hardened: &hardened
+  read_only: true
+  tmpfs:
+    - /tmp
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  restart: unless-stopped
+
+# OpenTelemetry export of logs and traces; off while OTEL_EXPORTER_OTLP_ENDPOINT is empty.
+x-otel-env: &otel-env
+  OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
+  OTEL_EXPORTER_OTLP_HEADERS: ${OTEL_EXPORTER_OTLP_HEADERS:-}
+  OTEL_RESOURCE_ATTRIBUTES: ${OTEL_RESOURCE_ATTRIBUTES:-}
+
+services:
+  # Sign-in, REST API and MCP, the chat UI, the agent (Pydantic AI) and the store of plans, runs and models.
+  # The only service with the LLM settings (llm.env), the Bridge credentials and a route to the platform.
+  ml-gateway:
+    build: .
+    image: iceberg-ml:0.0.1
+    <<: *hardened
+    labels:
+      io.iceberg-platform.extension: ml
+    # LLM_MODEL and its provider's credentials, written by scripts/setup.py. Not interpolated here, so any
+    # provider's variables reach the gateway; the Bridge values win over anything in llm.env.
+    env_file:
+      - path: llm.env
+        required: false
+      - .env.bridge
+    environment:
+      <<: *otel-env
+      LAUNCHER_URL: http://ml-launcher:3019
+      LAUNCHER_TOKEN: ${LAUNCHER_TOKEN:?Run uv run python -m scripts.setup first}
+      RUNTIME_URL: http://ml-runtime:4000
+      RUNTIME_KEY: ${RUNTIME_KEY:?Run uv run python -m scripts.setup first}
+      ML_ALLOW_TEST_MODEL: ${ML_ALLOW_TEST_MODEL:-}
+      ML_MAX_CONCURRENT_RUNS: ${ML_MAX_CONCURRENT_RUNS:-4}
+      ML_MAX_RUNS_PER_TEAM: ${ML_MAX_RUNS_PER_TEAM:-2}
+      ML_MAX_ROWS: ${ML_MAX_ROWS:-2000000}
+      ML_PROFILE_ROWS: ${ML_PROFILE_ROWS:-200000}
+      ML_MAX_COLUMNS: ${ML_MAX_COLUMNS:-200}
+      ML_SEARCH_MINUTES: ${ML_SEARCH_MINUTES:-10}
+      ML_MAX_MODEL_MB: ${ML_MAX_MODEL_MB:-50}
+      ML_LLM_EXAMPLES: ${ML_LLM_EXAMPLES:-5}
+      ML_RUN_TIMEOUT_SECONDS: ${ML_RUN_TIMEOUT_SECONDS:-43200}
+      ML_RUN_RETENTION: ${ML_RUN_RETENTION:-200}
+    ports:
+      - "127.0.0.1:${ML_PORT:-3015}:3015"
+    volumes:
+      - ml-state:/data
+      - ml-artifacts:/data/artifacts:ro
+    networks:
+      platform: {}
+      launch: {}
+      chat:
+        aliases: [ml-gateway]
+    mem_limit: ${ML_MEMORY:-2g}
+    depends_on:
+      ml-launcher:
+        condition: service_healthy
+    healthcheck:
+      test: [CMD, /app/.venv/bin/python, -c, "import urllib.request; urllib.request.urlopen('http://localhost:3015/api/health')"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+
+  # The only container with the Docker socket. It launches the pinned runner image, with fixed isolation: a
+  # private internal network holding only the platform's catalog and storage, and nothing else.
+  ml-launcher:
+    image: iceberg-ml:0.0.1
+    <<: *hardened
+    command: ["/app/.venv/bin/uvicorn", "launcher.app:create_app", "--factory", "--host", "0.0.0.0", "--port", "3019", "--no-access-log"]
+    user: "0:0"
+    labels:
+      io.iceberg-platform.extension: ml
+    environment:
+      LAUNCHER_TOKEN: ${LAUNCHER_TOKEN:?Run uv run python -m scripts.setup first}
+      RUNNER_IMAGE: ${RUNNER_IMAGE:-iceberg-ml-runner:0.0.1}
+      ARTIFACTS_DIR: /artifacts
+      BRIDGE_EXTENSION_ID: ml
+      RUN_MEMORY: ${RUN_MEMORY:-4g}
+      RUN_CPUS: ${RUN_CPUS:-2}
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ml-artifacts:/artifacts
+    networks: [launch]
+    healthcheck:
+      test: [CMD, /app/.venv/bin/python, -c, "import urllib.request; urllib.request.urlopen('http://localhost:3019/health')"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+
+  # The CopilotKit runtime between the chat UI and the agent. Internal network only: no platform access, no
+  # internet, no credentials beyond the key that identifies it to the agent listener.
+  ml-runtime:
+    build: runtime
+    image: iceberg-ml-runtime:0.0.1
+    <<: *hardened
+    labels:
+      io.iceberg-platform.extension: ml
+    environment:
+      RUNTIME_KEY: ${RUNTIME_KEY:?Run uv run python -m scripts.setup first}
+      AGENT_URL: http://ml-gateway:3020/
+    networks:
+      chat:
+        aliases: [ml-runtime]
+    mem_limit: 512m
+    healthcheck:
+      test: [CMD, node, -e, "fetch('http://localhost:4000/health').then(r => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+
+  # The isolated image every run uses: built or pulled with --profile images, never started here.
+  runner-image:
+    image: iceberg-ml-runner:0.0.1
+    build:
+      context: .
+      dockerfile: runner/Dockerfile
+    profiles: [images]
+
+networks:
+  platform:
+    external: true
+    name: ${PLATFORM_NETWORK:-iceberg-platform_default}
+  launch:
+    internal: true
+  chat:
+    internal: true
+
+volumes:
+  ml-state:
+  ml-artifacts:

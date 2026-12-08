@@ -7,15 +7,19 @@ import httpx
 
 # The installer ships scripts/setup.py on its own, so the client definition lives there.
 from scripts.setup import (
+    ADMIN_CLIENT_ID,
+    ADMIN_MCP_CLIENT_ID,
     CLI_CLIENT_ID,
     DEFAULT_ROLES,
-    MCP_CLIENT_ID,
     REALM_SECURITY,
+    USER_MCP_CLIENT_ID,
+    USERS_CLIENT_ID,
     cli_client,
+    core_mcp_clients,
     extension_client,
     extension_mcp_client,
-    mcp_client,
     parse_pairs,
+    realm_sessions,
 )
 from server import extensions as registry
 from server.models import DatabaseInput, TeamInput, UserInput
@@ -55,19 +59,26 @@ upsert_public_client = upsert_client
 
 
 def reconcile_extensions(kc, prefix, env):
-    """Clients of the extensions in PLATFORM_EXTENSIONS; clients of removed ones are disabled."""
+    """Clients of the extensions in PLATFORM_EXTENSIONS; clients of removed ones are disabled.
+
+    Extension clients are ext-<id> and iceberg-<id>-mcp. Every other ext-* client and every iceberg-*-mcp client
+    that is not a portal's is disabled, including the shared iceberg-mcp and ext-<id>-mcp of earlier versions.
+    """
     known = registry.extensions(env)
     secrets = parse_pairs(env.get("PLATFORM_EXTENSION_SECRETS"))
     for extension, origin in known.items():
         if not secrets.get(extension):
             raise RuntimeError(f"No client secret for extension {extension}; run scripts.setup --extension")
         upsert_client(kc, prefix, extension_client(extension, origin, secrets[extension]))
-        upsert_client(kc, prefix, extension_mcp_client(extension, env.get("MCP_CALLBACK_PORT", "3010")))
+        upsert_client(kc, prefix, extension_mcp_client(extension, env.get("MCP_REDIRECT_URIS", "")))
     wanted = {registry.client_id(e) for e in known} | {registry.mcp_client_id(e) for e in known}
     response = kc.get(prefix + "/clients")
     response.raise_for_status()
     for client in response.json():
-        if client["clientId"].startswith("ext-") and client["clientId"] not in wanted and client.get("enabled"):
+        id = client["clientId"]
+        extension = id.startswith("ext-") or (id.startswith("iceberg-") and id.endswith("-mcp")
+                                              and id not in (USER_MCP_CLIENT_ID, ADMIN_MCP_CLIENT_ID))
+        if extension and id not in wanted and client.get("enabled"):
             kc.put(prefix + "/clients/" + client["id"], json={**client, "enabled": False}).raise_for_status()
     return wanted
 
@@ -103,9 +114,9 @@ def main():
                     # this bootstrap's included. The master realm is never routed out of the cluster.
                     master["sslRequired"] = "none"
                 kc.put("/admin/realms/master", json=master).raise_for_status()
-            # The realm is imported once, so its sign-in protection is kept in force here. Keycloak
+            # The realm is imported once, so its sign-in protection and session lifetimes are kept in force here. Keycloak
             # creates the realm's own admin-cli with password sign-in, which nothing on this platform uses.
-            kc.put(prefix, json=REALM_SECURITY).raise_for_status()
+            kc.put(prefix, json={**REALM_SECURITY, **realm_sessions(os.environ)}).raise_for_status()
             response = kc.get(prefix + "/clients", params={"clientId": "admin-cli"})
             response.raise_for_status()
             for client in response.json():
@@ -130,7 +141,8 @@ def main():
                 client_id = response.json()[0]["id"]
             # MCP clients and tools on the user's computer sign in through public
             # clients; existing realms skip the import, so reconcile them here.
-            upsert_public_client(kc, prefix, mcp_client(os.environ.get("MCP_CALLBACK_PORT", "3010")))
+            for client_config in core_mcp_clients(os.environ.get("MCP_REDIRECT_URIS", "")):
+                upsert_public_client(kc, prefix, client_config)
             upsert_public_client(kc, prefix, cli_client())
             extension_clients = reconcile_extensions(kc, prefix, os.environ)
             # Realms imported by earlier setups gave the administrator no default roles, so
@@ -157,11 +169,15 @@ def main():
                         json=[response.json()]).raise_for_status()
             response = kc.get(prefix + "/client-scopes")
             response.raise_for_status()
-            basic = next(scope["id"] for scope in response.json() if scope["name"] == "basic")
+            scopes = {scope["name"]: scope["id"] for scope in response.json()}
+            basic = scopes["basic"]
+            # Keycloak's Admin API accepts only tokens issued with its built-in kc-admin-api scope.
+            kc.put(prefix + "/clients/" + client_id + "/default-client-scopes/" + scopes["kc-admin-api"]
+                   ).raise_for_status()
             response = kc.get(prefix + "/clients")
             response.raise_for_status()
             for client in response.json():
-                if client["clientId"] in ("iceberg-admin", "iceberg-users", MCP_CLIENT_ID, CLI_CLIENT_ID,
+                if client["clientId"] in (ADMIN_CLIENT_ID, USERS_CLIENT_ID, USER_MCP_CLIENT_ID, ADMIN_MCP_CLIENT_ID, CLI_CLIENT_ID,
                                           *extension_clients):
                     kc.put(prefix + "/clients/" + client["id"] + "/default-client-scopes/" + basic).raise_for_status()
             response = kc.get(prefix + "/users/profile")
@@ -191,7 +207,7 @@ def main():
                     response = kc.get(prefix + "/users", params={"username": name, "exact": "true"})
                     response.raise_for_status()
                     subject = response.json()[0]["id"]
-                    response = kc.get(prefix + "/clients", params={"clientId": "iceberg-admin"})
+                    response = kc.get(prefix + "/clients", params={"clientId": ADMIN_CLIENT_ID})
                     response.raise_for_status()
                     admin_client = response.json()[0]["id"]
                     response = kc.get(prefix + "/clients/" + admin_client + "/roles/platform-admin")

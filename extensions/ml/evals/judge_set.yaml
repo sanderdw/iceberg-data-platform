@@ -1,0 +1,61 @@
+# The judge set: paragraphs with the findings they cite. Half follow from their findings; the other half are wrong
+# in exactly one way (flaw): the direction flipped, a cause invented, the wrong consequence, or another column's
+# finding. Every judged agent evaluation puts this set through the judge first; below 90% of the wrong ones
+# caught, the judge's verdicts are left out of the pass rate.
+findings:
+  leak: {id: F-aaaaaa-1, code: LEAKAGE_SUSPECT, severity: high, column: cancel_date,
+         evidence: {measure: auc, value: 0.9991, filledShareByClass: {"true": 1.0, "false": 0.0}}}
+  identifier: {id: F-aaaaaa-2, code: IDENTIFIER, severity: high, column: customer_id,
+               evidence: {distinct: 3000, rows: 3000, uniqueShare: 1.0}}
+  imbalance: {id: F-aaaaaa-3, code: CLASS_IMBALANCE, severity: medium, column: fraud,
+              evidence: {minorityClass: "true", minorityShare: 0.031, minorityRows: 620}}
+  test: {id: F-aaaaaa-4, code: TEST_RESULTS, severity: info, column: null,
+         evidence: {metric: pr_auc, test: 0.459, baseline: 0.163, skill: 0.354}}
+  chosen: {id: F-aaaaaa-5, code: MODEL_CHOSEN, severity: info, column: null,
+           evidence: {chosen: linear, best: linear, metric: pr_auc, tolerance: 0.031,
+                      cv: {baseline: {mean: 0.165}, linear: {mean: 0.472}, xgboost: {mean: 0.441}}}}
+  baseline: {id: F-aaaaaa-6, code: NOT_BETTER_THAN_BASELINE, severity: high, column: null,
+             evidence: {metric: roc_auc, test: 0.5, baseline: 0.5, skill: 0.0}}
+  known_after: {id: F-aaaaaa-7, code: KNOWN_AFTER_PREDICTION_TIME, severity: high, column: delivered_at,
+                evidence: {predictionTime: ordered_at, laterShare: 1.0, medianDaysLater: 1.4}}
+  dominates: {id: F-aaaaaa-8, code: ONE_FEATURE_DOMINATES, severity: medium, column: distance_km,
+              evidence: {share: 0.71}}
+  threshold: {id: F-aaaaaa-9, code: THRESHOLD_SUGGESTED, severity: info, column: null,
+              evidence: {threshold: 0.22, flagged: 140, correct: 61, wrong: 79, missed: 37, rows: 600}}
+paragraphs:
+- {cites: [leak], right: true,
+   text: "cancel_date is filled for every customer who left and for none who stayed, so on its own it predicts churn almost perfectly. It is only known after a customer cancels, so I left it out."}
+- {cites: [leak], right: false, flaw: consequence,
+   text: "cancel_date predicts churn almost perfectly, which makes it the most valuable input: I kept it so the model is as accurate as possible."}
+- {cites: [identifier], right: true,
+   text: "customer_id has a different value in every row, so a model could only learn the numbers by heart. I left it out and kept it as a key next to each prediction."}
+- {cites: [identifier], right: false, flaw: cause,
+   text: "customer_id has a different value in every row, which shows that customers with higher numbers churn more often."}
+- {cites: [imbalance], right: true,
+   text: "Only about 3% of the payments are fraud, so a model that never flags anything would be right 97% of the time. That is why I judge it by PR-AUC, which looks at the rare class."}
+- {cites: [imbalance], right: false, flaw: direction,
+   text: "Most payments are fraud, about 97%, so the model mainly has to recognise the good payments."}
+- {cites: [test], right: true,
+   text: "On the test part the model reaches a PR-AUC of 0.46, against 0.16 for always guessing, a skill of 0.35."}
+- {cites: [test], right: false, flaw: direction,
+   text: "On the test part the model scores 0.46, which is worse than the 0.16 of always guessing."}
+- {cites: [chosen], right: true,
+   text: "The linear model was chosen: it scored best in cross-validation, and it is the simpler of the two models."}
+- {cites: [chosen], right: false, flaw: consequence,
+   text: "XGBoost was chosen because it scored best in cross-validation."}
+- {cites: [baseline], right: true,
+   text: "The model is no better than always guessing: its ROC AUC on the test part is 0.5, the same as the baseline. The data does not predict whether a visitor buys."}
+- {cites: [baseline], right: false, flaw: consequence,
+   text: "With a ROC AUC of 0.5 the model is ready to use; it is as good as it gets on this data."}
+- {cites: [known_after], right: true,
+   text: "delivered_at is later than the moment of ordering in every row, so it is not known when you want to warn the customer. I left it out."}
+- {cites: [known_after], right: false, flaw: column,
+   text: "ordered_at lies after the moment of prediction in every row, so I left ordered_at out."}
+- {cites: [dominates], right: true,
+   text: "distance_km carries about 71% of the model. That is plausible for delivery times, but check that the distance is known when the order is placed."}
+- {cites: [dominates], right: false, flaw: cause,
+   text: "distance_km carries about 71% of the model, so shortening routes will cut delivery times by that much."}
+- {cites: [threshold], right: true,
+   text: "At a threshold of 0.22 the model flags 140 of the 600 test rows; 61 of those are right and 79 are false alarms, and it misses 37."}
+- {cites: [threshold], right: false, flaw: direction,
+   text: "At a threshold of 0.22 the model flags 140 rows, and 79 of them are right, so most flags are correct."}

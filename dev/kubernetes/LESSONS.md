@@ -9,8 +9,8 @@ Maintainer notes; the user documentation is `docs/install-kubernetes.md`.
   `bridge` and so on, without a release prefix, kept every environment string from `compose.yaml`
   valid and the Bridge network contract (v1) unchanged. The price is one release per namespace,
   which is a fair rule for this platform.
-- **Docker stays the default behind every switch.** `NOTEBOOK_BACKEND`, `MONITOR_BACKEND` and
-  `LAUNCHER_BACKEND` default to `docker`, so the Compose installation and its CI did not change.
+- **Docker stays the default behind every switch.** `MONITOR_BACKEND` and `LAUNCHER_BACKEND`
+  default to `docker`, so the Compose installation and its CI did not change.
   Each Kubernetes backend has the same interface as the Docker one it replaces.
 - **Separate namespaces for user code.** Notebooks and runs live in namespaces that hold nothing
   else. The right to create pods in a namespace gives access to every Secret in it, so this is what
@@ -58,13 +58,13 @@ Maintainer notes; the user documentation is `docs/install-kubernetes.md`.
 - **Keycloak's HTTPS rule did not bite.** Kapsule gives pods 100.64.0.0/15 addresses. We expected
   Keycloak's default `sslRequired=external` to refuse plain-HTTP backchannel calls from those, but
   the bootstrap job and the portals worked unchanged.
-- **The notebook token check holds on Cilium.** The user portal accepts a token request only from
-  the notebook's own pod IP. Pod-to-Service traffic keeps the source address on Kapsule's Cilium, so
-  it works. To be safe, the endpoint now also refuses any request with `X-Forwarded-For` or
-  `Forwarded`, because the ingress controller and notebooks share the pod range.
+- **The notebook token check holds on Cilium.** The Notebooks gateway accepts a token request only
+  from the notebook's own pod IP. Pod-to-Service traffic keeps the source address on Kapsule's
+  Cilium, so it works. To be safe, the endpoint now also refuses any request with `X-Forwarded-For`
+  or `Forwarded`, because the ingress controller and notebooks share the pod range.
 - **The Ingestion gateway already refuses private hosts** when a pipeline is created, before any
-  run starts, so a pipeline cannot test the run's own isolation. `notebook_check.py <namespace> dbt`
-  (or `ingestion`) starts a probe pod with the runner image in the runs namespace instead.
+  run starts, so a pipeline cannot test the run's own isolation. A probe pod with the runner image
+  in the runs namespace tests it instead.
 - **The Polaris bootstrap logged its root credential.** The admin tool's `run-java.sh` prints its
   whole command line, `--credential=...` included. The chart now starts `java -jar` directly; the
   Compose `polaris-bootstrap` service still logs it.
@@ -95,8 +95,8 @@ Maintainer notes; the user documentation is `docs/install-kubernetes.md`.
 - **Kapsule ships metrics-server and Cilium with NetworkPolicy**, and Block Storage CSI as the
   default StorageClass (`sbs-default`).
 - **Images built from the working tree need a registry the cluster can reach.** A private Scaleway
-  registry namespace with a pull Secret worked; the chart copies that Secret to the notebooks and
-  runs namespaces. With a mutable `dev` tag, set `image.pullPolicy=Always`.
+  registry namespace with a pull Secret worked; the extension charts copy that Secret to their
+  notebooks and runs namespaces. With a mutable `dev` tag, set `image.pullPolicy=Always`.
 - **The autoscaler shrinks the pool to its minimum while idle**, and grows it when notebooks or
   runs need room. The first notebook on a new node waits for the image pull (`notebooks.startSeconds`).
 

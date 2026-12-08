@@ -24,6 +24,8 @@ ING_SETUP = ROOT / "extensions/ingestion/scripts/setup.py"
 REP_SETUP = ROOT / "extensions/replication/scripts/setup.py"
 MNT_SETUP = ROOT / "extensions/maintenance/scripts/setup.py"
 EVAL_SETUP = ROOT / "extensions/evaluations/scripts/setup.py"
+ML_SETUP = ROOT / "extensions/ml/scripts/setup.py"
+NB_SETUP = ROOT / "extensions/notebooks/scripts/setup.py"
 # `docker run` of the platform image: run the script on the installation directory with only the
 # variables the installer names with -e, as Docker would. Without -i the container's stdin is no
 # terminal; an empty pipe, because Windows reports NUL (DEVNULL) as one.
@@ -41,9 +43,21 @@ POWERSHELL = os.environ.get("ICEBERG_TEST_POWERSHELL") or shutil.which(
 )
 
 
-@pytest.fixture(params=[("latest", "latest"), ("keycloak-123-1", "keycloak-123-1"), ("v0.2.1", "0.2.1")],
-                ids=lambda tags: tags[0])
-def installer_env(tmp_path, request):
+pytestmark = pytest.mark.installer
+# Release tag -> image tag: the documented latest release, a branch preview and a pinned version.
+CHANNELS = {"latest": "latest", "keycloak-123-1": "keycloak-123-1", "v0.2.1": "0.2.1"}
+# The tag only changes the download URLs and image tags, which assert_started checks. The install and
+# rerun tests run on every channel; the other scenarios on the latest release.
+every_channel = pytest.mark.parametrize("release_tag", CHANNELS, indirect=True)
+
+
+@pytest.fixture
+def release_tag(request):
+    return getattr(request, "param", "latest")
+
+
+@pytest.fixture
+def installer_env(tmp_path, release_tag):
     release = tmp_path / "release"
     release.mkdir()
     archive_name = "iceberg-data-platform-0.2.1-install.tar.gz"
@@ -76,6 +90,12 @@ def installer_env(tmp_path, request):
             "evaluations/compose.yaml": b"name: iceberg-evaluations\n",
             "evaluations/scripts/setup.py": EVAL_SETUP.read_bytes(),
             ".agents/skills/agent-evaluations/SKILL.md": b"---\nname: agent-evaluations\n---\n",
+            "ml/compose.yaml": b"name: iceberg-ml\n",
+            "ml/scripts/setup.py": ML_SETUP.read_bytes(),
+            ".agents/skills/machine-learning/SKILL.md": b"---\nname: machine-learning\n---\n",
+            "notebooks/compose.yaml": b"name: iceberg-notebooks\n",
+            "notebooks/scripts/setup.py": NB_SETUP.read_bytes(),
+            ".agents/skills/notebooks/SKILL.md": b"---\nname: notebooks\n---\n",
         }.items():
             info = tarfile.TarInfo("iceberg-data-platform-0.2.1-install/" + name)
             info.size = len(data)
@@ -85,14 +105,15 @@ def installer_env(tmp_path, request):
     fake_run = tmp_path / "fake_run.py"
     fake_run.write_text(FAKE_RUN)
     # Settings of the developer's own shell must not reach the installer.
-    inherited = {k: v for k, v in os.environ.items() if k not in CBI_VARIABLES and k != "ICEBERG_EXTENSIONS"}
+    inherited = {k: v for k, v in os.environ.items()
+                 if k not in CBI_VARIABLES and k not in ("ICEBERG_EXTENSIONS", "ML_ALLOW_TEST_MODEL")}
     env = inherited | {
         "ICEBERG_INSTALL_DIR": str(tmp_path / "install with spaces"),
         "TEST_RELEASE": str(release),
         "TEST_DOCKER_LOG": str(tmp_path / "docker.jsonl"),
         "TEST_DOWNLOAD_LOG": str(tmp_path / "downloads.txt"),
-        "TEST_RELEASE_TAG": request.param[0],
-        "TEST_IMAGE_TAG": request.param[1],
+        "TEST_RELEASE_TAG": release_tag,
+        "TEST_IMAGE_TAG": CHANNELS[release_tag],
         "TEST_PYTHON": sys.executable,
         "TEST_FAKE_RUN": str(fake_run),
         "TEST_FAIL": "",
@@ -104,7 +125,8 @@ def calls(env):
     return [json.loads(line) for line in Path(env["TEST_DOCKER_LOG"]).read_text().splitlines()]
 
 
-def assert_started(env, cbi=False, dbt=False, ingestion=False, maintenance=False, evaluations=False, replication=False):
+def assert_started(env, cbi=False, dbt=False, ingestion=False, maintenance=False, evaluations=False, replication=False,
+                   ml=False, notebooks=False):
     commands = calls(env)
     tag = env["TEST_RELEASE_TAG"]
     setup_image = "ghcr.io/sanderdw/iceberg-data-platform-portal:" + env["TEST_IMAGE_TAG"]
@@ -119,7 +141,7 @@ def assert_started(env, cbi=False, dbt=False, ingestion=False, maintenance=False
     starts = [(i, args) for i, args in enumerate(commands) if "up" in args]
     extensions = [name for name, wanted in (("conversationalbi", cbi), ("dbt", dbt), ("ingestion", ingestion),
                                             ("replication", replication), ("maintenance", maintenance),
-                                            ("evaluations", evaluations)) if wanted]
+                                            ("evaluations", evaluations), ("ml", ml), ("notebooks", notebooks)) if wanted]
     assert len(starts) == 2 + len(extensions)
     assert pulls and max(pulls) < starts[0][0]
     assert Path(starts[0][1][starts[0][1].index("-f") + 1]).name == "compose.yaml"
@@ -127,7 +149,8 @@ def assert_started(env, cbi=False, dbt=False, ingestion=False, maintenance=False
     assert starts[1][1][-1] == "users"
     for (_, args), name in zip(starts[2:], extensions):
         assert Path(args[args.index("-f") + 1]).parts[-2:] == (name, "compose.yaml")
-    assert any("images" in args and args[-1] == "pull" for args in commands)
+    if any((dbt, ingestion, replication, maintenance, ml, notebooks)):
+        assert any("images" in args and args[-1] == "pull" for args in commands)
     assert all("--wait" in args and "--no-build" in args for _, args in starts)
     assert not any("down" in args for args in commands)
     target = Path(env["ICEBERG_INSTALL_DIR"])
@@ -223,6 +246,7 @@ def assert_rerun_hides_password(output, target):
     assert password not in output
 
 
+@every_channel
 def test_shell_install_and_rerun_preserve_configuration(shell_installer):
     run, env = shell_installer
     result = run()
@@ -393,7 +417,7 @@ def assert_dbt_installed(result, env, cbi=False, ingestion=False, maintenance=Fa
     output = result.stdout.split("is running.")[1]
     step = 4 if cbi else 3
     assert f"{step}. Build pipelines with dbt\n   http://localhost:3004\n" in output
-    assert "--client-id ext-dbt-mcp --callback-port 3010 iceberg-dbt http://localhost:3004/mcp" in output
+    assert "MCP      http://localhost:3004/mcp, client ID iceberg-dbt-mcp" in output
     assert "docker compose -f dbt/compose.yaml up -d --wait" in output
     assert (target / "iceberg_dbt.py").read_bytes() == b"# dbt from a terminal\n"
     assert "uv run iceberg_dbt.py login" in output
@@ -458,7 +482,7 @@ def assert_ingestion_installed(result, env, cbi=False, dbt=False, maintenance=Fa
     output = result.stdout.split("is running.")[1]
     step = 3 + cbi + dbt
     assert f"{step}. Load data with Ingestion (dlt)\n   http://localhost:3008\n" in output
-    assert "--client-id ext-ingestion-mcp --callback-port 3010 iceberg-ingestion http://localhost:3008/mcp" in output
+    assert "MCP      http://localhost:3008/mcp, client ID iceberg-ingestion-mcp" in output
     assert "docker compose -f ingestion/compose.yaml up -d --wait" in output
     stop = output.split("Stop")[1].split("\n")[0]
     assert stop.index("docker compose -f ingestion/compose.yaml down") < stop.index("docker compose -f compose.users.yaml down")
@@ -511,7 +535,7 @@ def assert_replication_installed(result, env):
     assert pull < next(i for i, args in enumerate(commands) if "up" in args)
     output = result.stdout.split("is running.")[1]
     assert "3. Keep databases in step with Replication (OLake, beta)\n   http://localhost:3014\n" in output
-    assert "--client-id ext-replication-mcp --callback-port 3010 iceberg-replication http://localhost:3014/mcp" in output
+    assert "MCP      http://localhost:3014/mcp, client ID iceberg-replication-mcp" in output
     assert "Skill    replication:" in output
     assert "docker compose -f replication/compose.yaml up -d --wait" in output
     return target / "replication"
@@ -554,7 +578,7 @@ def assert_maintenance_installed(result, env, cbi=False, dbt=False, ingestion=Fa
     output = result.stdout.split("is running.")[1]
     step = 3 + cbi + dbt + ingestion
     assert f"{step}. Keep tables healthy with Maintenance (beta)\n   http://localhost:3013\n" in output
-    assert "--client-id ext-maintenance-mcp --callback-port 3010 iceberg-maintenance http://localhost:3013/mcp" in output
+    assert "MCP      http://localhost:3013/mcp, client ID iceberg-maintenance-mcp" in output
     assert "Skill    maintenance:" in output
     assert "docker compose -f maintenance/compose.yaml up -d --wait" in output
     stop = output.split("Stop")[1].split("\n")[0]
@@ -611,7 +635,7 @@ def test_shell_installs_evaluations_with_conversational_bi(shell_installer):
     assert "EVAL_PORT=3012" in (target / "evaluations/.env").read_text()
     output = result.stdout.split("is running.")[1]
     assert "4. Check the agent's answers with Evaluations\n   http://localhost:3012\n" in output
-    assert "--client-id ext-evaluations-mcp --callback-port 3010 iceberg-evaluations http://localhost:3012/mcp" in output
+    assert "MCP      http://localhost:3012/mcp, client ID iceberg-evaluations-mcp" in output
     stop = output.split("Stop")[1].split("\n")[0]
     assert stop.index("evaluations/compose.yaml down") < stop.index("conversationalbi/compose.yaml down")
 
@@ -670,6 +694,7 @@ try {
     return run, env
 
 
+@every_channel
 def test_powershell_install_and_rerun_preserve_configuration(powershell_installer):
     run, env = powershell_installer
     result = run()
@@ -753,3 +778,94 @@ def test_powershell_conversational_bi_takes_the_model_from_the_environment(power
     assert_started(env, cbi=True)
     assert not any("--extension" in args for args in calls(env))
     assert (cbi / "llm.env").read_bytes() == kept
+
+
+def check_machine_learning_install(run, env):
+    env["ICEBERG_EXTENSIONS"] = "ml"
+    env["LLM_MODEL"] = "anthropic:claude-sonnet-5-5"
+    env["ANTHROPIC_API_KEY"] = "sk-ant-test-key"
+    result = run()
+    assert result.returncode == 0, result.stdout + result.stderr
+    # LLM_MODEL alone means Conversational BI; with ICEBERG_EXTENSIONS=ml it is Machine Learning's only.
+    assert_started(env, ml=True)
+    assert not (Path(env["ICEBERG_INSTALL_DIR"]) / "conversationalbi/.env").exists()
+    target = Path(env["ICEBERG_INSTALL_DIR"])
+    commands = calls(env)
+    registration = next(i for i, args in enumerate(commands) if "--extension" in args and "ml" in args)
+    assert registration < next(i for i, args in enumerate(commands) if "up" in args)
+    assert re.search(r"(?m)^PLATFORM_EXTENSIONS=(.*,)?ml=http://localhost:3015", (target / ".env").read_text())
+    config = (target / "ml/.env").read_text()
+    assert "LAUNCHER_TOKEN=" in config and "RUNTIME_KEY=" in config and "ML_PORT=3015" in config
+    llm = (target / "ml/llm.env").read_text()
+    assert "LLM_MODEL=anthropic:claude-sonnet-5-5" in llm and "ANTHROPIC_API_KEY=sk-ant-test-key" in llm
+    # The key never reaches a command line: the installer passes the variable's name only.
+    assert not any("sk-ant-test-key" in " ".join(map(str, args)) for args in commands)
+    pull = next(i for i, args in enumerate(commands) if args[-1] == "pull" and "images" in args
+                and any(a.endswith("compose.yaml") and "/ml/" in a for a in args))
+    assert pull < next(i for i, args in enumerate(commands) if "up" in args)
+    output = result.stdout.split("is running.")[1]
+    assert "Train and explain models with Machine Learning\n   http://localhost:3015\n" in output
+    assert "Model    anthropic:claude-sonnet-5-5" in output
+    assert "MCP      http://localhost:3015/mcp, client ID iceberg-ml-mcp" in output
+    kept = {name: (target / "ml" / name).read_bytes() for name in (".env", ".env.bridge", "llm.env")}
+    for name in ("ICEBERG_EXTENSIONS", "LLM_MODEL", "ANTHROPIC_API_KEY"):
+        del env[name]
+    for log in ("TEST_DOCKER_LOG", "TEST_DOWNLOAD_LOG"):
+        Path(env[log]).unlink()
+    rerun = run()
+    assert rerun.returncode == 0, rerun.stdout + rerun.stderr
+    assert_started(env, ml=True)
+    assert {name: (target / "ml" / name).read_bytes() for name in kept} == kept
+
+
+def test_shell_installs_machine_learning_with_its_llm_and_keeps_it(shell_installer):
+    check_machine_learning_install(*shell_installer)
+
+
+def test_powershell_installs_machine_learning_with_its_llm_and_keeps_it(powershell_installer):
+    check_machine_learning_install(*powershell_installer)
+
+
+def test_shell_installs_machine_learning_only_when_asked(shell_installer):
+    run, env = shell_installer
+    env["ICEBERG_EXTENSIONS"] = "ingestion"
+    result = run()
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "Machine Learning" not in result.stdout
+    assert not (Path(env["ICEBERG_INSTALL_DIR"]) / "ml/.env").exists()
+
+
+def check_notebooks_install(run, env):
+    env["ICEBERG_EXTENSIONS"] = "notebooks"
+    result = run()
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert_started(env, notebooks=True)
+    target = Path(env["ICEBERG_INSTALL_DIR"])
+    commands = calls(env)
+    registration = next(i for i, args in enumerate(commands) if "--extension" in args and "notebooks" in args)
+    assert registration < next(i for i, args in enumerate(commands) if "up" in args)
+    assert re.search(r"(?m)^PLATFORM_EXTENSIONS=(.*,)?notebooks=http://localhost:3016", (target / ".env").read_text())
+    config = (target / "notebooks/.env").read_text()
+    assert "LAUNCHER_TOKEN=" in config and "NOTEBOOKS_PORT=3016" in config
+    pull = next(i for i, args in enumerate(commands) if args[-1] == "pull" and "images" in args
+                and any(a.endswith("compose.yaml") and "/notebooks/" in a for a in args))
+    assert pull < next(i for i, args in enumerate(commands) if "up" in args)
+    output = result.stdout.split("is running.")[1]
+    assert "Explore data in marimo Notebooks\n   http://localhost:3016\n" in output
+    assert "MCP      http://localhost:3016/mcp, client ID iceberg-notebooks-mcp" in output
+    kept = {name: (target / "notebooks" / name).read_bytes() for name in (".env", ".env.bridge")}
+    del env["ICEBERG_EXTENSIONS"]
+    for log in ("TEST_DOCKER_LOG", "TEST_DOWNLOAD_LOG"):
+        Path(env[log]).unlink()
+    rerun = run()
+    assert rerun.returncode == 0, rerun.stdout + rerun.stderr
+    assert_started(env, notebooks=True)
+    assert {name: (target / "notebooks" / name).read_bytes() for name in kept} == kept
+
+
+def test_shell_installs_notebooks_and_keeps_it(shell_installer):
+    check_notebooks_install(*shell_installer)
+
+
+def test_powershell_installs_notebooks_and_keeps_it(powershell_installer):
+    check_notebooks_install(*powershell_installer)

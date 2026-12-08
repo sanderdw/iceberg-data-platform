@@ -1,0 +1,131 @@
+/* Machine Learning's page frame on the Iceberg Data Platform Design System (design-system.css, loaded first; see
+   docs/develop/design-system.md): the sign-in page, the chat screen, CopilotKit's chat on the tokens and the cards
+   the agent shows in it. Only what is specific to this app; the tokens, header, buttons, chips, alerts, fields,
+   tables, dialogs, progress and chart cards come from the design system. */
+.icon { width: 20px; height: 20px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.alert > span { min-width: 0; overflow-wrap: anywhere; }
+p.hint { font-size: var(--small); line-height: 1.6; }
+details > summary { display: flex; align-items: center; gap: 8px; min-height: 44px; width: fit-content; cursor: pointer; color: var(--action-text); font: 500 var(--small)/1.4 var(--body); list-style: none; }
+details > summary::-webkit-details-marker { display: none; }
+details > summary::before { content: ''; flex: none; width: 6px; height: 6px; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: rotate(-45deg); transition: transform 150ms; }
+details[open] > summary::before { transform: rotate(45deg); }
+details > summary:hover { color: var(--text-display); }
+details pre { margin-top: 8px; max-height: 360px; white-space: pre; }
+code { padding: 1px 6px; border-radius: 6px; background: var(--surface-raised); color: var(--text-display); overflow-wrap: anywhere; }
+pre code { padding: 0; background: none; color: inherit; }
+
+/* Header: the design system's .header, with the page's own pills. */
+.header nav { margin-left: 8px; }
+main.initial { display: grid; place-items: center; min-height: calc(100vh - 128px); padding: 24px; }
+main.initial > * { width: min(360px, 100%); }
+
+/* Sign in: what Machine Learning does, Sign in, and the three steps from question to predictions. */
+#login-screen { max-width: 1200px; min-height: calc(100vh - 65px); margin: auto; display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); align-items: center; gap: 96px; padding: 64px 48px 96px; }
+.login { display: grid; gap: 16px; justify-items: start; }
+.login h1 { font: 500 3rem/1.1 var(--display); letter-spacing: -.03em; overflow-wrap: anywhere; }
+.login .button.wide { width: 100%; max-width: 400px; justify-content: space-between; margin-top: 28px; }
+.intro { display: grid; gap: 12px; padding: 32px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-card); }
+.intro h2 { font-size: 1.25rem; }
+.intro p { color: var(--text-secondary); }
+.intro ol { list-style: none; counter-reset: step; margin: 16px 0 0; padding: 0; display: grid; gap: 16px; }
+.intro li { counter-increment: step; display: flex; align-items: center; gap: 16px; color: var(--text-primary); }
+.intro li::before { content: counter(step); display: grid; place-items: center; flex: none; width: 36px; height: 36px; border-radius: 50%; background: var(--surface-raised); color: var(--text-display); font: 500 var(--small)/1 var(--body); }
+
+/* The chat screen (docs/develop/design-system.md, Chat screens): the heading only before the first question, then a
+   300px column with New conversation, the plan and its training run, and the chat at full height and width. */
+#workspace-screen { max-width: 1800px; margin: auto; padding: 24px 32px 16px; height: calc(100vh - 65px); min-height: 540px; display: flex; flex-direction: column; gap: 24px; }
+#workspace-screen.started { padding-top: 16px; }
+#settings-screen { max-width: 1600px; margin: 0 auto; padding: 48px 32px; }
+.workspace-heading { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end; gap: 24px 48px; }
+.workspace-heading > div:first-child { display: grid; gap: 8px; min-width: 0; }
+.workspace-heading h1 { font: 500 var(--title)/1.15 var(--display); letter-spacing: -.03em; overflow-wrap: anywhere; }
+.workspace-context { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 16px 40px; }
+.fact { display: grid; gap: 4px; min-width: 120px; }
+.fact strong { font: 500 1.25rem/1.3 var(--body); color: var(--text-display); font-variant-numeric: tabular-nums; }
+.workbench { flex: 1; min-height: 0; display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 32px; }
+.catalog { min-width: 0; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 16px; }
+.catalog > .new-conversation { align-self: stretch; }
+section.chat { min-width: 0; min-height: 440px; display: flex; flex-direction: column; gap: 12px; }
+section.chat > * { flex: 1; min-height: 0; }
+section.chat > .alert { flex: none; }
+/* CopilotKit's chat is 100% high; it takes what the heading leaves, however long the conversation. */
+section.chat .copilotKitChat { flex: 1; height: auto; min-height: 0; }
+
+/* Your plans, under the plan in the left column. */
+.work-fold > summary.work-title { color: var(--text-display); }
+ul.work { list-style: none; margin: 0; padding: 0; }
+.work li { display: grid; gap: 2px; padding: 10px 0; border-bottom: 1px solid var(--border); min-width: 0; overflow-wrap: anywhere; }
+.work li strong { color: var(--text-display); }
+.work small { color: var(--text-secondary); font-size: var(--tiny); }
+.work a { width: fit-content; font-size: var(--small); text-decoration: none; }
+
+/* CopilotKit v2 on the design system's tokens, in both themes. CopilotKit sets its own --border and --accent on
+   every [data-copilotkit] element, so the cards in the chat take ours back from --ds-border and --ds-accent. */
+:root { --ds-border: var(--border); --ds-accent: var(--accent); }
+html [data-copilotkit] {
+  --background: var(--black); --foreground: var(--text-primary); --card: var(--surface); --card-foreground: var(--text-primary);
+  --popover: var(--surface); --popover-foreground: var(--text-primary); --primary: var(--action-quiet); --primary-foreground: var(--action-quiet-text);
+  --secondary: var(--surface-raised); --secondary-foreground: var(--text-primary); --muted: var(--surface); --muted-foreground: var(--text-secondary);
+  --accent: var(--surface-raised); --accent-foreground: var(--text-primary); --destructive: var(--ds-accent); --destructive-foreground: #fff;
+  --border: var(--border-visible); --input: var(--border-visible); --ring: var(--focus); --radius: var(--radius-card);
+  --cpk-font-sans: var(--body); --cpk-font-mono: var(--mono);
+  --cpk-default-font-family: var(--body); --cpk-default-mono-font-family: var(--mono);
+  background: var(--black);
+}
+html [data-copilotkit] * { box-shadow: none !important; }
+[data-copilotkit] :is(.gen-card, .finding, .chart-card, .cite-group, .tool-line, .alert) { --border: var(--ds-border); --accent: var(--ds-accent); }
+/* The design system's base styles are not in a cascade layer, so they win over CopilotKit's layered ones: its own
+   buttons keep their fill and border, and its answers keep the spacing between paragraphs. */
+[data-copilotkit] button[class*='cpk:'] { background: revert-layer; border: revert-layer; }
+.copilotKitAssistantMessage [class~='cpk:prose'] :is(p, ul, ol, h1, h2, h3, h4, pre, table):not(.cite-group *) { margin: revert-layer; }
+/* Send is the view's one tonal button, like .button.primary. */
+[data-testid='copilot-send-button'] { background: var(--action-quiet); color: var(--action-quiet-text); border: 1px solid var(--action-quiet-border); }
+[data-testid='copilot-send-button']:disabled { background: var(--surface-raised); color: var(--text-disabled); border-color: transparent; }
+/* A heading inside an answer is text, not the page title. */
+.copilotKitAssistantMessage h1 { font-family: var(--body); letter-spacing: -.01em; }
+/* Your messages are ink, aligned right; the answer has no bubble. */
+.copilotKitUserMessage [class*='cpk:bg-muted'] { background: var(--text-display); color: var(--surface); border-radius: var(--radius-card); }
+.copilotKitUserMessage [class*='cpk:bg-muted'] :is(p, strong, em, li, a, code) { color: inherit; }
+.copilotKitUserMessage [class*='cpk:bg-muted'] code { background: transparent; }
+/* Suggested questions are chips. */
+[data-copilotkit] [data-testid='copilot-suggestion'] { min-height: 36px; border: 1px solid var(--border-visible); border-radius: 999px; background: transparent; color: var(--text-primary); font: 500 var(--small)/1.3 var(--body); }
+[data-copilotkit] [data-testid='copilot-suggestion']:hover { border-color: var(--text-secondary); color: var(--text-display); }
+
+/* The cards the agent shows in the chat: a card each, the title in sentence case, numbers loaded from the API. */
+.gen-card { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; width: 100%; min-width: 0; max-width: 880px; margin: 8px 0; padding: 20px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-card); }
+.gen-card > :is(a.button, .button) { justify-self: start; }
+.gen-card.problem { padding: 0; border: 0; background: none; }
+.gen-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 12px; }
+.gen-title { font: 500 1.125rem/1.35 var(--body); color: var(--text-display); }
+.gen-card p:not(.hint, .alert, .loading, .eyebrow, .verdict, .run-line, .run-words) { color: var(--text-primary); }
+.tool-line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin: 4px 0; font-size: var(--small); color: var(--text-secondary); }
+.tool-line .tool-state { color: var(--text-disabled); }
+.tool-line .tool-state::before { content: '·'; margin-right: 8px; }
+.facts { display: flex; flex-wrap: wrap; gap: 8px 20px; color: var(--text-secondary); font-size: var(--small); }
+.facts strong { color: var(--text-display); font-variant-numeric: tabular-nums; }
+
+@media (max-width: 1100px) {
+  :root { --large: 1.75rem; }
+  #login-screen { gap: 48px; padding-inline: 32px; }
+  .workbench { grid-template-columns: 260px minmax(0, 1fr); gap: 24px; }
+}
+@media (max-width: 760px) {
+  .header { flex-wrap: wrap; }
+  .header nav { order: 3; width: 100%; margin: 0; overflow-x: auto; }
+  #login-screen { display: block; min-height: 0; padding: 48px 16px; }
+  .intro { margin-top: 48px; }
+  #workspace-screen { padding: 24px 16px; height: auto; min-height: 0; display: block; }
+  #workspace-screen > .workspace-heading { margin-bottom: 24px; }
+  #settings-screen { padding: 32px 16px; }
+  /* On a phone the column stacks above the chat, with Your plans folded. The chat fills the visible screen; the
+     keyboard shrinks it (interactive-widget=resizes-content), so the question field stays directly above it. */
+  .workbench { display: block; }
+  .catalog { margin-bottom: 24px; overflow: visible; }
+  section.chat { height: 100dvh; min-height: 320px; padding-bottom: 8px; }
+}
+/* Phones: the header's pills (Settings, Apps and the account) tighten so they fit one row. */
+@media (max-width: 480px) {
+  .header-actions { gap: 6px; }
+  .header-actions .settings-link, .header-actions .apps-anchor .apps-toggle { padding-inline: 10px; }
+  .header-actions .account-anchor .account-toggle { max-width: 130px; }
+}

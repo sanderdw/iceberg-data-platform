@@ -7,8 +7,10 @@ const database = {id: 'db-' + 'a'.repeat(32), name: 'Energy', team: 'analytics',
 const recipient = '<img src=x onerror=alert(1)> Partner BV';
 const ownerTeamName = '<img src=x onerror=alert(1)> Source team';
 let sharedOnly = false, includeOwned = false, listing = false;
-let role = 'reader', shares = [], calls = [], notebooks = [], environment = 'development', objectLimit = 50;
-const workspace = () => ({user: {name: 'Team member'}, teams: [{id: 'analytics', name: 'Energy analytics', role}], databases: environment === 'development' ? [{...database, ...(sharedOnly ? {shared: true, sharedWithTeam: 'analytics', team: 'owner-team', ownerTeamName} : {})}, ...(includeOwned ? [{...database, id: 'owned-db'}] : [])] : [], activeTeam: 'analytics', activeRole: role, activeEnvironment: environment, environments: ['development', 'acceptance', 'production'], deletingDatabases: [], notebooks, extensions: listing ? [{id: 'openmetadata', origin: 'http://catalog.test', listing: true}] : []});
+let role = 'reader', shares = [], calls = [], environment = 'development', objectLimit = 50;
+// Nothing may scroll sideways.
+const noOverflow = async (page, label) => { const wide = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth); if (wide > 0) throw new Error(`Horizontal overflow of ${wide}px in ${label}`); };
+const workspace = () => ({user: {name: 'Team member'}, teams: [{id: 'analytics', name: 'Energy analytics', role}], databases: environment === 'development' ? [{...database, ...(sharedOnly ? {shared: true, sharedWithTeam: 'analytics', team: 'owner-team', ownerTeamName} : {})}, ...(includeOwned ? [{...database, id: 'owned-db'}] : [])] : [], activeTeam: 'analytics', activeRole: role, activeEnvironment: environment, environments: ['development', 'acceptance', 'production'], deletingDatabases: [], extensions: listing ? [{id: 'openmetadata', origin: 'http://catalog.test', listing: true}] : [], sqlLimits: {maxRows: 10000, defaultTimeout: 30, maxTimeout: 300}});
 const issued = (share, secret) => ({share, credentials: {clientId: share.clientId, clientSecret: secret}, connection: {type: 'iceberg-rest', uri: 'https://catalog.example/api/catalog', warehouse: database.id, oauth2ServerUri: 'https://catalog.example/api/catalog/v1/oauth/tokens', scope: 'PRINCIPAL_ROLE:ALL', accessDelegation: 'vended-credentials', s3Endpoint: 'https://s3.example', credential: `${share.clientId}:${secret}`, identifiers: share.objects.map(o => ({kind: o.kind, identifier: [...o.namespace, o.name].join('.')}))}});
 const browser = await chromium.launch({headless: true, executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE || undefined});
 try {
@@ -22,13 +24,12 @@ try {
     let body, status = 200;
     if (path === '/api/session') body = {authenticated: true};
     else if (path === '/api/workspace') body = workspace();
-    else if (path === '/api/environment') { environment = request.postDataJSON().environment; notebooks = []; body = workspace(); }
-    else if (path === '/api/notebooks' && method === 'POST') {
-      body = {id: 'notebook-1', database: database.id, environment, url: '/notebook-fixture', filesUrl: '/notebook-fixture'}; notebooks = [body];
-    } else if (path === '/api/notebooks/notebook-1' && method === 'DELETE') { notebooks = []; body = {deleted: true}; }
-    else if (path === '/notebook-fixture') return route.fulfill({contentType: 'text/html', body: '<p>Notebook fixture</p>'});
+    else if (path === '/api/environment') { environment = request.postDataJSON().environment; body = workspace(); }
+    else if (path === '/api/sql/catalog/tree') body = {databases: []};
+    else if (path === '/api/sql/queries') body = {queries: []};
+    else if (path === '/api/sql/saved-queries') body = {savedQueries: []};
     else if (path === '/api/contents') body = url.searchParams.has('namespace') ? {namespaces: [], tables: [{name: 'meters', namespace: ['analytics']}, {name: 'readings', namespace: ['analytics']}], views: [{name: 'daily_energy', namespace: ['analytics']}], semanticModels: [{name: 'energy_model', namespace: ['analytics']}]} : {namespaces: [['analytics']], tables: [], views: []};
-    else if (path === '/api/details' && url.searchParams.get('kind') === 'semantic-model') body = {kind: 'semantic-model', models: [{datasets: [{table: {namespace: ['analytics'], name: 'readings'}}, {table: {namespace: ['analytics'], name: 'meters'}}]}]};
+    else if (path === '/api/details' && url.searchParams.get('kind') === 'semantic-model') body = {kind: 'semantic-model', model: {datasets: [{table: {namespace: ['analytics'], name: 'readings'}}, {table: {namespace: ['analytics'], name: 'meters'}}]}};
     else if (path === '/api/details') body = {kind: url.searchParams.get('kind'), database: workspace().databases.find(db => db.id === url.searchParams.get('database')), catalogUri: 'https://catalog.example/api/catalog'};
     else if (path === '/api/team') body = {team: 'analytics', members: []};
     else if (path === '/api/share-teams') body = [{id: 'team-' + 'c'.repeat(32), name: 'Research'}];
@@ -45,7 +46,7 @@ try {
       else { shares = []; body = {deleted: true}; }
     }
     if (body) return route.fulfill({status, json: body});
-    const asset = path === '/' ? 'user_portal/public/index.html' : path.startsWith('/fonts/') || path === '/favicon.svg' ? `public${path}` : `user_portal/public${path}`;
+    const asset = path === '/' ? 'user_portal/public/index.html' : path.startsWith('/fonts/') || /^\/(favicon\.svg|design-system\.css|(apps|account)-menu\.(js|css))$/.test(path) ? `public${path}` : `user_portal/public${path}`;
     const mime = path.endsWith('.js') ? 'text/javascript' : path.endsWith('.css') ? 'text/css' : path.endsWith('.ttf') ? 'font/ttf' : path.endsWith('.svg') ? 'image/svg+xml' : 'text/html';
     await route.fulfill({body: await readFile(asset), contentType: mime});
   });
@@ -65,35 +66,6 @@ try {
   await expect(page.locator('.catalog-summary')).toContainText('Energy analytics');
   await page.goForward();
   await expect(page.locator('#shares-page')).toBeVisible();
-  await page.getByRole('button', {name: 'Notebooks', exact: true}).click();
-  await expect(page.locator('#notebook-empty')).toBeVisible();
-  await expect(page.locator('#notebook-databases')).toContainText('Energy');
-  await page.locator('#notebook-databases button').click();
-  await expect(page.locator('#editor')).toBeVisible();
-  await expect(page.locator('#notice')).toContainText('Marimo is ready.');
-  await page.locator('#notebook-databases button').click();
-  await expect(page.locator('#notice')).toContainText('Your existing notebook for this database has resumed.');
-  await page.getByRole('button', {name: 'Data shares', exact: true}).click();
-  await expect(page.locator('#shares-page')).toBeVisible();
-  await expect(page.locator('#notice')).toBeHidden();
-  await page.getByRole('button', {name: 'Notebooks', exact: true}).click();
-  await expect(page.locator('#notice')).toBeHidden();
-  await page.locator('#frame-host iframe').evaluate(frame => { frame.dataset.preserved = 'yes'; });
-  await page.getByRole('navigation', {name: 'Workspace', exact: true}).getByRole('button', {name: 'Catalog', exact: true}).click();
-  await expect(page.locator('.catalog-summary')).toContainText('Energy analytics');
-
-  await page.getByRole('button', {name: 'Notebooks', exact: true}).click();
-  await page.locator('#notebooks button').first().click();
-  await expect(page.locator('#editor')).toBeVisible();
-  await expect(page.locator('#frame-host iframe')).toHaveAttribute('data-preserved', 'yes');
-  await page.evaluate(() => refreshWorkspace());
-  await expect(page.locator('#frame-host iframe')).toHaveAttribute('data-preserved', 'yes');
-  await page.reload();
-  await expect(page.locator('#editor')).toBeVisible();
-  expect(notebooks).toHaveLength(1);
-  await page.getByRole('button', {name: 'Stop my session', exact: true}).click();
-  await expect(page.locator('#notebook-empty')).toBeVisible();
-  await expect(page.locator('#frame-host iframe')).toHaveCount(0);
   await page.locator('#workspace-nav [data-page=catalog]').click();
 
   role = 'admin';
@@ -112,20 +84,20 @@ try {
   await page.getByLabel('daily_energy').check();
   await expect(page.locator('.share-warning')).toContainText('not a row or column filter');
   await page.getByRole('button', {name: 'Create share and show credential', exact: true}).click();
-  await expect(page.locator('#notice')).toContainText('Select the tables that the shared views and semantic models read.');
+  await expect(page.locator('.share-form .form-error')).toContainText('Select the tables that the shared views and semantic models read.');
   if (calls.length) throw new Error('A view-only share reached the API');
   // Selecting a semantic model selects the tables it reads; removing one of them warns.
   await page.getByLabel('energy_model').check();
   await expect(page.locator('#notice')).toContainText('Added 2 tables that energy_model reads.');
   await expect(page.getByLabel('readings')).toBeChecked();
   await expect(page.getByLabel('meters')).toBeChecked();
-  await expect(page.locator('.share-selection')).toContainText('SELECTED · 4');
+  await expect(page.locator('.share-selection')).toContainText('Selected 4');
   await expect(page.locator('.share-model-warning')).toBeHidden();
   await page.getByLabel('meters').uncheck();
   await expect(page.locator('.share-model-warning')).toContainText('energy_model reads analytics.meters');
   await page.getByLabel('energy_model').uncheck();
   await expect(page.locator('.share-model-warning')).toBeHidden();
-  await expect(page.locator('.share-selection')).toContainText('SELECTED · 2');
+  await expect(page.locator('.share-selection')).toContainText('Selected 2');
   await page.getByLabel('Share name').fill('Sensor Events');
   await page.getByRole('button', {name: 'Create share and show credential', exact: true}).click();
   expect(await page.getByLabel('Share name').evaluate(input => input.validity.patternMismatch)).toBe(true);
@@ -204,6 +176,23 @@ print(json.dumps(outputs))
   await expect(page.locator('body')).not.toContainText('first-secret');
   await expect(grid).toContainText('Not granted (dropped or recreated): analytics.daily_energy');
   await expect(grid).toContainText('Still granted under a new name: analytics.renamed');
+  // Shared objects: the first two names as tags and a count for the rest. Names are text, never markup.
+  const tags = grid.locator('.share-tag'), sharedObjects = shares[0].objects;
+  await expect(tags).toHaveText(['analytics.daily_energy', 'analytics.readings']);
+  await expect(grid.locator('.share-more')).toHaveCount(0);
+  await expect(grid).not.toContainText('2 selected');
+  shares[0].objects = [{kind: 'table', namespace: ['analytics'], name: '<img src=x onerror=alert(1)>', granted: true}, ...sharedObjects, ...['meters', 'archive'].map(name => ({kind: 'table', namespace: ['analytics'], name, granted: true}))];
+  await page.evaluate(() => refreshWorkspace());
+  await expect(tags).toHaveText(['analytics.<img src=x onerror=alert(1)>', 'analytics.daily_energy']);
+  await expect(grid.locator('.share-more')).toHaveText('+3 more');
+  await expect(grid.locator('.share-more')).toHaveAttribute('title', 'analytics.readings, analytics.meters, analytics.archive');
+  await expect(grid.locator('img')).toHaveCount(0);
+  await page.setViewportSize({width: 1280, height: 800});
+  await noOverflow(page, 'the share list at 1280×800');
+  await page.setViewportSize({width: 1440, height: 1050});
+  shares[0].objects = sharedObjects;
+  await page.evaluate(() => refreshWorkspace());
+  await expect(tags).toHaveCount(2);
   shares[0].recipient = 'Updated by a teammate';
   await page.evaluate(() => refreshWorkspace());
   await expect(grid).toContainText('Updated by a teammate');
@@ -255,7 +244,7 @@ print(json.dumps(outputs))
   const rotatedSnippet = await page.evaluate(() => window.copied);
   expect(rotatedSnippet).toContain("CLIENT_SECRET 'second-secret'");
   expect(rotatedSnippet).not.toContain('first-secret');
-  await page.getByRole('button', {name: 'Switch to light mode', exact: true}).click();
+  await page.locator('.account-toggle').click(); await page.getByRole('button', {name: 'Switch to light mode', exact: true}).click(); await page.keyboard.press('Escape');
   await page.setViewportSize({width: 390, height: 844});
   if (await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)) throw new Error('Mobile overflow in the credential panel');
   await page.screenshot({path: 'test-results/shares/credential-mobile.png', fullPage: true});
@@ -275,7 +264,7 @@ print(json.dumps(outputs))
   await page.getByLabel('readings').check(); await page.getByLabel('daily_energy').check();
   const previousCalls = calls.length;
   await page.getByRole('button', {name: 'Create share and show credential', exact: true}).click();
-  await expect(page.locator('#notice')).toContainText('Select no more than 1 object.');
+  await expect(page.locator('.share-form .form-error')).toContainText('Select no more than 1 object.');
   expect(calls.length).toBe(previousCalls);
   await page.getByRole('button', {name: 'Cancel', exact: true}).click();
   await page.getByRole('button', {name: 'New data share', exact: true}).click();
@@ -373,30 +362,21 @@ print(json.dumps(outputs))
   await page.getByRole('button', {name: 'Databases', exact: true}).click();
   await expect(page.locator('#managed-databases')).toContainText('no databases');
   await expect(page.locator('#received-databases')).toContainText(ownerTeamName);
-  await page.getByRole('button', {name: 'Notebooks', exact: true}).click();
-  await expect(page.locator('#notebook-databases .shared-databases')).toContainText(ownerTeamName);
-  await page.locator('#notebook-databases button').click();
-  await expect(page.locator('#editor')).toBeVisible();
-  await expect(page.locator('#editor-database-context')).toContainText(ownerTeamName);
-  await expect(page.locator('#notebooks .shared-databases')).toContainText('Shared · Read-only');
-  await page.reload();
-  await expect(page.locator('#editor-database-context')).toContainText(ownerTeamName);
-  await expect(page.locator('#notebooks img')).toHaveCount(0);
-  for (const width of [390, 1440]) {
-    await page.setViewportSize({width, height: 1000});
+  for (const [width, height] of [[390, 844], [1280, 800], [1440, 1000]]) {
+    await page.setViewportSize({width, height});
     for (const theme of ['light', 'dark']) {
-      await page.evaluate(theme => applyTheme(theme), theme);
-      for (const name of ['team', 'databases', 'catalog', 'notebooks']) {
+      await page.evaluate(theme => IcebergAccount.apply(theme, false), theme);
+      for (const name of ['team', 'databases', 'catalog', 'sql', 'shares']) {
         await page.locator(`#workspace-nav [data-page=${name}]`).click();
-        expect(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)).toBe(false);
+        await noOverflow(page, `${name} at ${width}×${height}`);
         await page.screenshot({path: `test-results/shares/shared-${name}-${theme}-${width}.png`, fullPage: true});
       }
     }
   }
-  await page.getByRole('button', {name: 'Data shares', exact: true}).click();
+  await expect(page.locator('#shares-page')).toBeVisible();
   await expect(page.getByRole('region', {name: 'Received data shares'})).toContainText(ownerTeamName);
   await expect(page.locator('#team-shares img')).toHaveCount(0);
   await expect(page.getByRole('button', {name: 'New data share', exact: true})).toHaveCount(0);
   if (errors.length) throw new Error(errors.join('\n'));
-  console.log('PASS: workspace navigation, share lifecycle, credentials, escaping, ownership across overview/databases/catalog/notebooks, duplicate database names, shared-only teams, read-only controls, route restoration, dark/light/mobile layouts, semantic models add their tables to a share, listings only with a data catalog extension');
+  console.log('PASS: workspace navigation, share object tags as text, no sideways scrolling at 1280×800 and 390×844, share lifecycle, credentials, escaping, ownership across overview/databases/catalog/sql, duplicate database names, shared-only teams, read-only controls, route restoration, dark/light/mobile layouts, semantic models add their tables to a share, listings only with a data catalog extension');
 } finally { await browser.close(); }

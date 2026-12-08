@@ -8,24 +8,28 @@ Platform administrators have a separate endpoint on the administration portal, d
 [administration guide](admin-guide.md#connect-an-mcp-client).
 
 Each [extension](extensions.md) can provide its own MCP server with its own tools, described on its
-page: [Conversational BI](conversational-bi.md#mcp-tools) at `http://localhost:3007/mcp` (client
-`ext-conversationalbi-mcp`), [dbt pipelines](dbt.md#mcp-tools) at `http://localhost:3004/mcp` (client
-`ext-dbt-mcp`), [Ingestion (dlt)](ingestion.md#mcp-tools) at `http://localhost:3008/mcp` (client
-`ext-ingestion-mcp`), [Replication (OLake)](replication.md#mcp-tools) at `http://localhost:3014/mcp` (client
-`ext-replication-mcp`), [Maintenance](maintenance.md#connect-an-ai-agent) at `http://localhost:3013/mcp` (client
-`ext-maintenance-mcp`) and [Evaluations](evaluations.md#connect-an-ai-agent) at `http://localhost:3012/mcp`
-(client `ext-evaluations-mcp`). They exist only when the extension is installed. On Kubernetes each is `/mcp`
+page: [Notebooks (marimo)](notebooks.md#api-and-mcp-server) at `http://localhost:3016/mcp` (client
+`iceberg-notebooks-mcp`), [Conversational BI](conversational-bi.md#mcp-tools) at `http://localhost:3007/mcp` (client
+`iceberg-conversationalbi-mcp`), [dbt pipelines](dbt.md#mcp-tools) at `http://localhost:3004/mcp` (client
+`iceberg-dbt-mcp`), [Ingestion (dlt)](ingestion.md#mcp-tools) at `http://localhost:3008/mcp` (client
+`iceberg-ingestion-mcp`), [Replication (OLake)](replication.md#mcp-tools) at `http://localhost:3014/mcp` (client
+`iceberg-replication-mcp`), [Maintenance](maintenance.md#connect-an-ai-agent) at `http://localhost:3013/mcp` (client
+`iceberg-maintenance-mcp`), [Evaluations](evaluations.md#connect-an-ai-agent) at `http://localhost:3012/mcp`
+(client `iceberg-evaluations-mcp`) and [Machine Learning](machine-learning.md#connect-an-ai-agent) at
+`http://localhost:3015/mcp` (client `iceberg-ml-mcp`). They exist only when the extension is installed. On Kubernetes each is `/mcp`
 on its own HTTPS host; see [addresses and sign-in](install-kubernetes.md#addresses-and-sign-in).
 
 ## How every tool works
 
-- **As you.** The agent signs in through Keycloak with the public `iceberg-mcp` client. Each call
+- **As you.** The agent signs in through Keycloak with the public `iceberg-user-mcp` client. Each call
   carries your token. The portal re-reads your teams and roles from Polaris on every call, and
   Polaris applies your grants. A tool can never see or do more than you can in the portal.
 - **By id.** Databases are addressed by their opaque id (`db-…`), never by name, because names repeat
   across environments. Namespaces are lists of parts, such as `["analytics", "nested"]`.
-- **No free-form SQL.** Agents browse the catalog, preview rows and ask governed questions of a
-  semantic model. They cannot send their own SQL.
+- **Governed questions first, separate SQL tools.** When a semantic model exists for a business
+  question, prefer `query_semantic_model` so metrics stay governed. For ad-hoc analysis or table/view
+  creation, read-only SQL (`run_sql_read`) and write SQL (`run_sql_write`) are separate tools running
+  in the isolated `sql-worker` container with your own Polaris grants.
 - **Errors are answers.** A refused call returns a tool error with a reason the agent can act on, such
   as the metrics that do exist or the `entityVersion` it must read first.
 
@@ -40,18 +44,29 @@ on its own HTTPS host; see [addresses and sign-in](install-kubernetes.md#address
 | `list_tables` | Tables and views in one namespace. |
 | `describe_table` | Schema with column comments, partitioning, sort order, branches and tags, and the latest snapshots. |
 | `describe_view` | Schema and the SQL of the latest view versions. |
-| `preview_rows` | Up to 100 rows rendered as text, at the current or a given snapshot. Uses a [query slot](mcp-design.md#query-slots). |
+| `preview_rows` | Up to 100 rows rendered as text, with each column's type, at the current or a given snapshot. Uses a [query slot](mcp-design.md#query-slots). |
 
 ### Semantic models
 
 | Tool | What it does |
 | --- | --- |
 | `list_semantic_models` | Names of the [Apache Ossie](https://github.com/apache/ossie) models stored in one namespace. |
-| `describe_semantic_model` | Datasets, fields, relationships, metrics and AI instructions, and `queryable`: the dataset each metric counts, what it can be split by, and `problems`. It returns a summary by default. `search` and `dataset` narrow it, `detail="full"` returns every description and expression, and `include_definition` adds the stored document. |
-| `query_semantic_model` | Answers a question with up to 5 metrics, 5 dimensions (`DATASET.field`, optionally with a `day`, `week`, `month`, `quarter` or `year` grain and the relationships to follow with `via`), 10 filters and 200 rows. It returns the rows, the metric definitions with their unit, the compiled SQL and parameters, and `dataAsOf`. Uses a query slot. |
+| `describe_semantic_model` | The model: datasets, fields, relationships, metrics (a dataset's own metrics named `DATASET.metric`) and AI instructions, and `queryable`: the dataset each metric counts, what it can be split by, and `problems`. It returns a summary by default. `search` and `dataset` narrow it, `detail="full"` returns every description and expression, and `include_definition` adds the stored document. |
+| `query_semantic_model` | Answers a question with up to 5 metrics (a dataset's own as `DATASET.metric`), 5 dimensions (`DATASET.field`, optionally with a `day`, `week`, `month`, `quarter` or `year` grain and the relationships to follow with `via`), 10 filters and 200 rows. It returns the rows, the metric definitions with their unit, the compiled SQL and parameters, and `dataAsOf`. Uses a query slot. |
 | `list_dimension_values` | Distinct values of one dimension with their row counts. `search` keeps only values that contain it, ignoring case. Use it to find the exact value to filter on. Uses a query slot. |
-| `publish_semantic_model` | Creates a model or replaces one (Writer role). Replacing it needs the `entityVersion` you read. It returns the warnings from validation. |
-| `delete_semantic_model` | Deletes a model (Writer role). `confirm_name` must equal its name. |
+| `publish_semantic_model` | Creates a model or replaces one (Writer role). `model` is its name and `definition` the [Apache Ossie 0.3.0.dev0](https://github.com/apache/ossie/blob/main/core-spec/spec.md) document, with the model at its root. Replacing it needs the `entityVersion` you read, as `entity_version`, and overwrites the stored model. It returns the warnings from validation. |
+| `delete_semantic_model` | Deletes the model named `model` (Writer role). `confirm_name` must equal that name. |
+
+### SQL workbench
+
+| Tool | What it does |
+| --- | --- |
+| `run_sql_read` | Run a read-only DuckDB SQL query (`SELECT`, `WITH`, `SHOW`, `DESCRIBE`, `SUMMARIZE`, `PIVOT`, or `EXPLAIN` of a read) against a team and environment's attached databases and received shares, with your own permissions. Databases are named as `list_databases` shows them; a received share whose name clashes with one of the team's databases is `<name>_shared`. |
+| `run_sql_write` | Run a DDL/DML DuckDB SQL statement (`CREATE SCHEMA`, `CREATE TABLE`, `INSERT`, `UPDATE`, `DELETE`, `CREATE VIEW`, `DROP`) in a team and environment where you hold write access. |
+| `list_saved_queries` | List saved `.sql` queries in a team and environment (stored in RustFS). |
+| `get_saved_query` | Read the SQL text of a saved query. |
+| `save_query` | Save or overwrite a named `.sql` query for a team and environment (Writer role). |
+| `delete_saved_query` | Delete a saved `.sql` query (Writer role). |
 
 ### Databases
 
@@ -67,7 +82,7 @@ on its own HTTPS host; see [addresses and sign-in](install-kubernetes.md#address
 | --- | --- |
 | `list_share_teams` | Teams that can receive a share of a database. |
 | `list_shares` / `list_received_shares` | Outgoing shares of a database, and the shares your teams received. |
-| `create_share` / `update_share` | Share tables, views and semantic models with a team, an external party, the data catalog (`listed`, with a `contact`) or a combination. A listing publishes metadata only and needs a data catalog extension. By default, selecting a semantic model also selects the tables it reads (`addedTables`). |
+| `create_share` / `update_share` | Share tables, views and semantic models with a team, an external party, the data catalog (`listed`, with a `contact`) or a combination. A listing publishes metadata only and needs a data catalog extension. By default, selecting a semantic model also selects the tables it reads (`addedTables`). In `update_share`, `objects` replaces the whole selection: what you leave out is no longer shared. |
 | `rotate_share_credential` | Returns a new client secret for an external share, once. The old one stops working. |
 | `delete_share` | Revokes all access immediately. `confirm_name` must equal the share's name. |
 

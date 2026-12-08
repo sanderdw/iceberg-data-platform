@@ -1,6 +1,8 @@
 ---
 name: demo-company
 description: Set up a fictional demo company for a class or training on an Iceberg Data Platform installation through the administration MCP server. It asks how many participants there are and creates an Energy, Webshop or Retail company with one account per participant, spread over teams with their own databases. It ends with a sign-in summary of every username and one-time password. Use when the user wants demo data, a training or workshop environment, a sample tenant, test users or a quick way to explore the platform.
+metadata:
+  audience: operator
 ---
 
 # Demo company for Iceberg Data Platform
@@ -41,11 +43,11 @@ If the tools are missing, stop and tell the user how to connect. Pick the recipe
 
    | Agent | Register | Sign in |
    |---|---|---|
-   | Codex (CLI and IDE extension) | In `~/.codex/config.toml`: `[mcp_servers.iceberg-admin]` with `url = "<URL>"` and `scopes = ["openid", "profile", "offline_access"]`, plus `[mcp_servers.iceberg-admin.oauth]` with `client_id = "iceberg-mcp"` | `codex mcp login iceberg-admin` |
-   | GitHub Copilot in VS Code | In `.vscode/mcp.json`: `{"servers": {"iceberg-admin": {"type": "http", "url": "<URL>", "oauth": {"clientId": "iceberg-mcp"}}}}` | Start the server from `mcp.json`; VS Code opens the sign-in |
-   | GitHub Copilot CLI | In `~/.copilot/mcp-config.json` under `mcpServers`: `"iceberg-admin": {"type": "http", "url": "<URL>", "tools": ["*"], "oauthClientId": "iceberg-mcp", "oauthPublicClient": true}` | On first use; if asked for a client ID, enter `iceberg-mcp` |
-   | Claude Code | `claude mcp add --transport http --client-id iceberg-mcp --callback-port 3010 iceberg-admin <URL>` | On the first tool call |
-   | Any other agent | A streamable HTTP MCP server at `<URL>` with OAuth: public client ID `iceberg-mcp`, no client secret, no dynamic registration, scopes `openid profile offline_access` | Callback on `localhost` or `127.0.0.1`, any port |
+   | Codex (CLI and IDE extension) | In `~/.codex/config.toml`: `[mcp_servers.iceberg-admin]` with `url = "<URL>"` and `scopes = ["openid", "profile", "offline_access"]`, plus `[mcp_servers.iceberg-admin.oauth]` with `client_id = "iceberg-admin-mcp"` | `codex mcp login iceberg-admin` |
+   | GitHub Copilot in VS Code | In `.vscode/mcp.json`: `{"servers": {"iceberg-admin": {"type": "http", "url": "<URL>", "oauth": {"clientId": "iceberg-admin-mcp"}}}}` | Start the server from `mcp.json`; VS Code opens the sign-in |
+   | GitHub Copilot CLI | In `~/.copilot/mcp-config.json` under `mcpServers`: `"iceberg-admin": {"type": "http", "url": "<URL>", "tools": ["*"], "oauthClientId": "iceberg-admin-mcp", "oauthPublicClient": true}` | On first use; if asked for a client ID, enter `iceberg-admin-mcp` |
+   | Claude Code | `claude mcp add --transport http --client-id iceberg-admin-mcp iceberg-admin <URL>` | On the first tool call |
+   | Any other agent | A streamable HTTP MCP server at `<URL>` with OAuth: public client ID `iceberg-admin-mcp`, no client secret, no dynamic registration, scopes `openid profile offline_access` | Callback on `localhost` or `127.0.0.1`, any port |
 
 3. Start a new agent session so the tools load, then sign in as the platform administrator when the browser opens.
 
@@ -114,7 +116,7 @@ Portal administration grants no data access, so give the administrator's own Key
 
 1. The account is `PLATFORM_ADMIN_USERNAME` from `.env` (default `platform-admin`). Call `find_accounts(<username>)`.
 2. **Not linked yet:** `link_user(username=<username>, name=<username>, memberships=[{"team": <team id>, "role": "reader"}, …])` with one membership per blueprint team. Its password stays the same, so there is nothing to add to the summary.
-3. **Already linked:** find its user in `list_users` (the user named `<username>`). Call `update_user_access(user=<portal-… id>, memberships=…)` with all of its current memberships plus `reader` in each blueprint team it isn't in yet. Never lower a role it already holds in a team.
+3. **Already linked:** find its user in `list_users` (the user named `<username>`). Call `update_user_access(user=<portal-… id>, memberships=…)` with all of its current memberships plus `reader` in each blueprint team it isn't in yet. The call replaces the list, so a team you leave out is removed. Never lower a role it already holds in a team.
 4. If the account can't be found or its user isn't in `list_users`, report it and continue.
 
 This also runs when the skill runs again for a bigger class, so new teams are added.
@@ -159,9 +161,9 @@ Tell the user both files hold live passwords and should be deleted once the acco
 ## 7. Next steps to suggest
 
 - The trainer signs in to the user portal with the platform administrator account to follow every team, read-only.
-- Hand out the slips. Each participant signs in to the user portal and sees their own team's databases. Writers can create tables and run notebooks; the team admin can also create databases and data shares. Getting started in the portal (`/#guide`) walks them through the browser, their own tools (DuckDB via `iceberg_connect.py`) and AI agents.
+- Hand out the slips. Each participant signs in to the user portal and sees their own team's databases. Writers can create tables in the **SQL** workbench (and run Python notebooks if the Notebooks extension is installed); the team admin can also create databases and data shares. Getting started in the portal (`/#guide`) walks them through the browser, their own tools (DuckDB via `iceberg_connect.py`) and AI agents.
 - For participants outside this machine's network, run the quick-share skill first or afterwards. Until then the addresses on the slips only work on this machine.
-- The new databases are empty. Tables come from the example notebooks in the user portal: on Notebooks, open a database and pick an example in the notebook picker, or from participants' own tools via `iceberg_connect.py`. The admin MCP server cannot create tables.
+- The new databases are empty. Tables can be created directly in the **SQL** workbench, loaded via the example notebooks if the **Notebooks (marimo)** extension is installed, or written from participants' own tools via `iceberg_connect.py`. The admin MCP server cannot create tables.
 - Data shares between teams are created by a team admin, in the user portal or through the user portal's MCP server.
 
 ## Cleanup (only when the user asks)

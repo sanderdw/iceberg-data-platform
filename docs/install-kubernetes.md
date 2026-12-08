@@ -1,8 +1,8 @@
 # Install on Kubernetes
 
 The Helm chart runs the same platform as the [Compose installation](install.md) on a Kubernetes
-cluster. It covers Apache Polaris, RustFS, Keycloak, Postgres and both portals, and starts notebooks
-as pods. Extensions have their own charts and install next to it.
+cluster. It covers Apache Polaris, RustFS, Keycloak, Postgres, both portals and the isolated
+`sql-worker`. Extensions (including Notebooks) have their own charts and install next to it.
 
 An AI agent can do these steps with you: the [`kubernetes-install`](agent-skills.md) skill checks the cluster, asks the choices below, installs after you approve each command, and verifies every host.
 
@@ -20,7 +20,7 @@ Plain HTTP sign-in only works on `localhost`, so a cluster needs HTTPS. Each por
 | Host | Serves |
 | --- | --- |
 | `admin.<domain>` | Administration portal |
-| `users.<domain>` | User portal and notebooks |
+| `users.<domain>` | User portal and SQL workbench |
 | `auth.<domain>` | Keycloak sign-in (only the `iceberg` realm) |
 | `catalog.<domain>` | Iceberg REST catalog for your own tools |
 | `s3.<domain>` | S3 endpoint for your own tools |
@@ -28,7 +28,7 @@ Plain HTTP sign-in only works on `localhost`, so a cluster needs HTTPS. Each por
 ## Install
 
 ```bash
-helm install iceberg oci://ghcr.io/sanderdw/charts/iceberg-data-platform --version 0.9.12 \
+helm install iceberg oci://ghcr.io/sanderdw/charts/iceberg-data-platform --version 1.0.0 \
   --namespace iceberg --create-namespace \
   --set baseDomain=data.example.com \
   --set ingress.className=traefik \
@@ -55,17 +55,17 @@ catalog and S3 addresses of your cluster.
 | What | Address | Sign-in |
 | --- | --- | --- |
 | Administration portal | `https://admin.<domain>` | `platform-admin` with the one-time password above |
-| User portal and notebooks | `https://users.<domain>` | A Keycloak account an administrator created |
+| User portal and SQL workbench | `https://users.<domain>` | A Keycloak account an administrator created |
 | API documentation | `/docs` on either portal | Portal session |
-| User MCP server | `https://users.<domain>/mcp` | Keycloak sign-in through the `iceberg-mcp` client |
+| User MCP server | `https://users.<domain>/mcp` | Keycloak sign-in through the `iceberg-user-mcp` client |
 | Administration MCP server | `https://admin.<domain>/mcp` | Keycloak sign-in, `platform-admin` role |
 | Iceberg REST catalog | `https://catalog.<domain>/api/catalog` | Keycloak token ([connect from your computer](connect.md)) |
 | S3 | `https://s3.<domain>` | Credentials the catalog hands out |
-| Extensions | `https://dbt.<domain>`, `https://ingest.<domain>`, `https://maintain.<domain>`, `https://cbi.<domain>`, each with `/mcp` | Keycloak account |
+| Extensions | `https://notebooks.<domain>`, `https://dbt.<domain>`, `https://ingest.<domain>`, `https://maintain.<domain>`, `https://cbi.<domain>`, each with `/mcp` | Keycloak account |
 | Keycloak administration console | `http://localhost:8080/admin` after `kubectl -n iceberg port-forward svc/keycloak 8080` | `admin` with `KEYCLOAK_ADMIN_PASSWORD` from the platform Secret |
 
-MCP clients still listen on `localhost` for their sign-in callback (`mcpCallbackPort`, 3010), as on
-Compose; see [AI agents](ai-agents.md). The Keycloak console is never published: it opens only through
+MCP clients on your computer still listen on `localhost` for their sign-in callback, on a port they
+choose, as on Compose; see [AI agents](ai-agents.md). The Keycloak console is never published: it opens only through
 the port-forward, for someone with access to the cluster. There is no pgAdmin and no RustFS console.
 
 Every credential is a key in the Secret `iceberg-platform`. With `demo=true` the demo accounts'
@@ -85,7 +85,7 @@ service. What the platform can use:
 | --- | --- | --- | --- |
 | **Postgres** (Polaris's catalog, Keycloak's users) | One Postgres pod with a block volume | Managed PostgreSQL, such as Scaleway Managed Database | Managed is better beyond a demo: backups, point-in-time recovery, high availability and upgrades, and it stays plain PostgreSQL. See [use a managed PostgreSQL](#use-a-managed-postgresql). |
 | **Object storage** (table data) | RustFS on a block volume | S3-compatible object storage, such as Scaleway Object Storage | Keep RustFS. The platform creates a storage account and policy per user through the RustFS administration API, and Polaris hands out short-lived credentials scoped to one table through STS. Provider object storage has neither in this form, so it cannot replace RustFS without giving up that access control. It does suit backups of the RustFS volume. |
-| **Notebook files** (per team and environment) | A volume per team from the default StorageClass | The provider's block storage, through its CSI driver | Already the provider's block storage. Choose a StorageClass that keeps volumes when their claim is deleted (`storageClass`, such as `sbs-default-retain` on Scaleway). The volumes are ReadWriteOnce, so the notebooks of one team and environment run on the same node. |
+| **Notebook files** (per team and environment) | A volume per team from the default StorageClass | The provider's block storage, through its CSI driver | Already the provider's block storage. Choose a StorageClass that keeps volumes when their claim is deleted (`notebooks.storageClass` on the Notebooks chart, such as `sbs-default-retain` on Scaleway). The volumes are ReadWriteOnce, so the notebooks of one team and environment run on the same node. |
 
 Whatever you choose, back up these together, because each needs the others to restore a working
 platform:
@@ -94,10 +94,11 @@ platform:
   `data-rustfs-0`;
 - the Secret `iceberg-platform`, and the extensions' Secrets `iceberg-dbt`, `iceberg-ingestion` (its
   `ING_SECRET_KEY` encrypts the stored source passwords), `iceberg-replication` (its `REP_SECRET_KEY`
-  likewise), `iceberg-maintenance` and `iceberg-conversationalbi`;
+  likewise), `iceberg-maintenance`, `iceberg-conversationalbi` and `iceberg-ml`;
 - the extensions' volumes `dbt-state` (projects and their Git repositories), `dbt-artifacts`,
-  `ing-state`, `ing-artifacts`, `rep-state`, `rep-artifacts`, `mnt-state` (policies and table health) and `mnt-artifacts`, and the
-  notebook volumes in `iceberg-notebooks`.
+  `ing-state`, `ing-artifacts`, `rep-state`, `rep-artifacts`, `mnt-state` (policies and table health),
+  `mnt-artifacts`, `cbi-state` (the conversations kept for live evaluation), `evaluations-state`,
+  `ml-state` (plans, runs and models) and `ml-artifacts`, and the notebook volumes in `iceberg-notebooks`.
 
 ### Use a managed PostgreSQL
 
@@ -131,7 +132,7 @@ needs no public endpoint.
 3. Install with the database's private address:
 
     ```bash
-    helm install iceberg oci://ghcr.io/sanderdw/charts/iceberg-data-platform --version 0.9.12 -n iceberg \
+    helm install iceberg oci://ghcr.io/sanderdw/charts/iceberg-data-platform --version 1.0.0 -n iceberg \
       --set baseDomain=data.example.com --set tls.clusterIssuer=letsencrypt-prod \
       --set postgres.external.enabled=true --set postgres.external.host=<private address> \
       --set postgres.external.existingSecret=iceberg-postgres --wait --timeout 15m
@@ -164,14 +165,14 @@ Install in this order, because the official chart's values come from the platfor
 needs a running Polaris:
 
 ```bash
-helm install iceberg oci://ghcr.io/sanderdw/charts/iceberg-data-platform --version 0.9.12 -n iceberg \
+helm install iceberg oci://ghcr.io/sanderdw/charts/iceberg-data-platform --version 1.0.0 -n iceberg \
   --create-namespace --set baseDomain=data.example.com --set tls.clusterIssuer=letsencrypt-prod \
   --set polaris.external.enabled=true --wait --timeout 15m
 kubectl -n iceberg get configmap iceberg-polaris-values -o jsonpath='{.data.values\.yaml}' > polaris-values.yaml
-helm install catalog polaris --repo https://downloads.apache.org/polaris/helm-chart --version 1.8.0 \
+helm install catalog polaris --repo https://downloads.apache.org/polaris/helm-chart --version 1.9.1 \
   -n iceberg -f polaris-values.yaml --wait --timeout 10m
 # Optional, now that Polaris runs: demo accounts and data.
-helm upgrade iceberg oci://ghcr.io/sanderdw/charts/iceberg-data-platform --version 0.9.12 -n iceberg \
+helm upgrade iceberg oci://ghcr.io/sanderdw/charts/iceberg-data-platform --version 1.0.0 -n iceberg \
   --reset-then-reuse-values --set demo=true --wait
 ```
 
@@ -199,26 +200,32 @@ extension gets the host `<host>.<domain>` and its own certificate.
 ```bash
 chart=oci://ghcr.io/sanderdw/charts
 # 1. Register the extensions you want, with their hosts.
-helm upgrade iceberg $chart/iceberg-data-platform --version 0.9.12 -n iceberg --reset-then-reuse-values \
+helm upgrade iceberg $chart/iceberg-data-platform --version 1.0.0 -n iceberg --reset-then-reuse-values \
+  --set extensions.notebooks.host=notebooks \
   --set extensions.dbt.host=dbt --set extensions.ingestion.host=ingest --set extensions.replication.host=replicate \
-  --set extensions.maintenance.host=maintain \
+  --set extensions.maintenance.host=maintain --set extensions.ml.host=ml \
   --set extensions.conversationalbi.host=cbi --set extensions.evaluations.host=eval --wait
 # 2. Install their charts, with the same ingress settings as the platform.
 common="-n iceberg --set ingress.className=traefik --set tls.clusterIssuer=letsencrypt-prod --wait"
-helm install dbt $chart/iceberg-dbt --version 0.1.4 $common
-helm install ingestion $chart/iceberg-ingestion --version 0.1.4 $common
+helm install notebooks $chart/iceberg-notebooks --version 0.1.0 $common
+helm install dbt $chart/iceberg-dbt --version 0.2.0 $common
+helm install ingestion $chart/iceberg-ingestion --version 0.2.0 $common
 # Replication (beta): list the networks of your operational databases.
-helm install replication $chart/iceberg-replication --version 0.0.1 $common \
+helm install replication $chart/iceberg-replication --version 0.0.2 $common \
   --set 'runs.allowedSourceNetworks={10.20.0.0/16}'
 # Maintenance (beta): snapshot expiry, compaction and orphan cleanup for the teams' tables.
-helm install maintenance $chart/iceberg-maintenance --version 0.0.1 $common
+helm install maintenance $chart/iceberg-maintenance --version 0.2.0 $common
 # Conversational BI reads its LLM from a Secret, so the key stays out of Helm's values.
 kubectl -n iceberg create secret generic conversationalbi-llm \
   --from-literal=LLM_MODEL=anthropic:claude-sonnet-5-5 --from-literal=ANTHROPIC_API_KEY="$ANTHROPIC_API_KEY"
-helm install conversationalbi $chart/iceberg-conversationalbi --version 0.1.6 $common \
+helm install conversationalbi $chart/iceberg-conversationalbi --version 0.2.0 $common \
   --set llm.existingSecret=conversationalbi-llm
 # Evaluations, after Conversational BI; an LLM judge is optional (judge.existingSecret).
-helm install evaluations $chart/iceberg-evaluations --version 0.1.1 $common
+helm install evaluations $chart/iceberg-evaluations --version 0.1.2 $common
+# Machine Learning: its chat's LLM from a Secret too (llm.existingSecret), or none for the API and MCP only.
+kubectl -n iceberg create secret generic ml-llm \
+  --from-literal=LLM_MODEL=anthropic:claude-sonnet-5-5 --from-literal=ANTHROPIC_API_KEY="$ANTHROPIC_API_KEY"
+helm install ml $chart/iceberg-ml --version 0.0.1 $common --set llm.existingSecret=ml-llm
 ```
 
 - **dbt and Ingestion** run every build or load as a Kubernetes Job in a namespace of their own
@@ -230,6 +237,9 @@ helm install evaluations $chart/iceberg-evaluations --version 0.1.1 $common
 - **Maintenance** (beta) runs every health check, dry run and maintenance run as a Job in
   `iceberg-maintenance-runs`, with the same isolation as on Docker. Its runs have no internet: they
   reach only the catalog, storage and the launcher.
+- **Machine Learning** runs every profile, training and scoring run as a Job in `iceberg-ml-runs`,
+  with the same isolation as on Docker. Its runs have no internet: they reach only the catalog, storage
+  and the launcher.
 - **Conversational BI** needs an LLM: `LLM_MODEL` is a Pydantic AI model string, next to its
   provider's variables, as in [change the model](conversational-bi.md#change-the-model). To change the
   model, replace the Secret and restart the gateway: `kubectl -n iceberg rollout restart deploy/cbi-gateway`.
@@ -265,7 +275,7 @@ addresses:
 
 ```bash
 kind create cluster
-helm pull oci://ghcr.io/sanderdw/charts/iceberg-data-platform --version 0.9.12 --untar
+helm pull oci://ghcr.io/sanderdw/charts/iceberg-data-platform --version 1.0.0 --untar
 helm install iceberg ./iceberg-data-platform -n iceberg --create-namespace \
   -f iceberg-data-platform/values-localhost.yaml --wait --timeout 15m
 for forward in portal:3000 users:3002 keycloak:8080 polaris:8181 rustfs:9000; do
@@ -301,7 +311,7 @@ kubectl -n iceberg logs deploy/keycloak
 
 The workloads are the Deployments `portal`, `users`, `bridge`, `keycloak`, `monitor` and `polaris`,
 and the StatefulSets `postgres` and `rustfs`; each extension adds its own (`dbt`, `ingestion`,
-`cbi-gateway`, `cbi-runtime`).
+`replication`, `maintenance`, `cbi-gateway`, `cbi-runtime`, `evaluations`, `ml`, `ml-runtime`).
 
 To collect the logs and traces in your own backend, set `otel.endpoint`; see
 [Send logs and traces to OpenTelemetry](observability.md#kubernetes).
@@ -324,12 +334,12 @@ kubectl -n iceberg logs job/keycloak-bootstrap
 ## Uninstall
 
 ```bash
-helm uninstall conversationalbi dbt ingestion replication maintenance -n iceberg   # the extensions you installed
+helm uninstall notebooks ml evaluations conversationalbi dbt ingestion replication maintenance -n iceberg   # the extensions you installed
 helm uninstall iceberg -n iceberg
 ```
 
 This removes the platform and the extensions, but keeps their Secrets (`iceberg-platform`,
-`iceberg-dbt`, `iceberg-ingestion`, `iceberg-replication`, `iceberg-maintenance`, `iceberg-conversationalbi`), the volumes with your data and the
+`iceberg-dbt`, `iceberg-ingestion`, `iceberg-replication`, `iceberg-maintenance`, `iceberg-conversationalbi`, `iceberg-ml`), the volumes with your data and the
 notebooks namespace `iceberg-notebooks` with the notebook files. Installing again with the same
 names finds them. To remove everything, delete the namespaces `iceberg` and `iceberg-notebooks`;
 this cannot be undone. A managed PostgreSQL is not part of the cluster: delete its databases yourself.

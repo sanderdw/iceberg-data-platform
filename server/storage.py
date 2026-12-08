@@ -18,6 +18,9 @@ from .models import ServiceError
 # The names the portal gives buckets: never a wildcard, path or ARN fragment.
 # A bucket is named after its catalog ID.
 BUCKET = re.compile(r"db-[0-9a-f]{32}")
+# The SQL workbench's saved queries: <prefix>/<team>/<environment>.json in this private bucket.
+SQL_STATE_BUCKET = "portal-sql-state"
+SQL_STATE_PREFIX = "saved-queries"
 
 
 def bucket_policy(buckets):
@@ -132,6 +135,17 @@ class RustFSStorage:
         except ServiceError as exc:
             if exc.status != 404:
                 raise
+
+    def delete_team_state(self, team):
+        """Delete a team's SQL workbench saved queries."""
+        try:
+            listed = self.call("list_objects_v2", Bucket=SQL_STATE_BUCKET, Prefix=f"{SQL_STATE_PREFIX}/{team}/")
+        except ServiceError as exc:
+            if exc.status == 404:
+                return
+            raise
+        for item in listed.get("Contents") or []:
+            self.call("delete_object", Bucket=SQL_STATE_BUCKET, Key=item["Key"])
 
     def bucket_database(self, bucket):
         tags = {t["Key"]: t["Value"] for t in self.call("get_bucket_tagging", Bucket=bucket)["TagSet"]}

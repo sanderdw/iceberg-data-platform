@@ -1,5 +1,5 @@
 # The Ingestion extension's service image: the API/MCP/page (ing-gateway) and the launcher. Context: extensions/ingestion.
-FROM ghcr.io/astral-sh/uv:0.13.8 AS uv
+FROM ghcr.io/astral-sh/uv:0.13.13 AS uv
 FROM python:3.14.10-slim
 COPY --from=uv /uv /usr/local/bin/uv
 WORKDIR /app
@@ -9,6 +9,7 @@ RUN --mount=type=cache,target=/root/.cache/uv uv sync --locked --no-dev --group 
 COPY ingestion ./ingestion
 COPY launcher ./launcher
 COPY contracts ./contracts
+COPY skills ./skills
 # The launcher (root, no capabilities) writes run artifacts; the gateway (10001) only reads them.
 RUN useradd --uid 10001 --create-home ingestion && mkdir -p /data/artifacts /artifacts && chown 10001:10001 /data
 USER 10001:10001

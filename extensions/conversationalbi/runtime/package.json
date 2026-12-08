@@ -1,20 +1,21 @@
 {
   "name": "iceberg-conversationalbi-runtime",
   "private": true,
-  "version": "0.1.6",
+  "version": "0.2.0",
   "type": "module",
   "scripts": {
     "start": "node server.mjs"
   },
   "dependencies": {
-    "@ag-ui/client": "1.0.4",
+    "@ag-ui/client": "1.0.5",
     "@copilotkit/runtime": "1.84.1"
   },
   "overrides": {
     "zod": "4.6.7",
-    "@hono/node-server": "2.1.6",
+    "@hono/node-server": "2.1.11",
     "graphql-scalars": "2.0.1",
     "undici": "6.29.1",
-    "@fastify/busboy": "3.2.5"
+    "@fastify/busboy": "3.2.7",
+    "cross-spawn": "7.1.2"
   }
 }

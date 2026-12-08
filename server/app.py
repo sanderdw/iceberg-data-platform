@@ -12,9 +12,12 @@ from urllib.parse import urlsplit
 import httpx
 from fastapi import Depends, FastAPI, Query, Request
 from fastapi import Path as PathParam
+from fastapi.concurrency import run_in_threadpool
 from fastapi.exceptions import RequestValidationError
 from fastapi.openapi.utils import get_openapi
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
+
+from scripts.setup import PLATFORM_ADMIN_ROLE
 
 from . import extensions
 from .mcp_admin import create_admin_mcp
@@ -27,6 +30,7 @@ from .models import (
     Memberships,
     ServiceError,
     TeamInput,
+    TeamUpdate,
     UserInput,
 )
 from .polaris import PolarisProvider
@@ -36,7 +40,9 @@ from .validation import validation_message
 PUBLIC = Path(__file__).resolve().parent.parent / "public"
 FILES = {"/": "index.html", "/app.js": "app.js", "/style.css": "style.css", "/favicon.svg": "favicon.svg",
          "/infrastructure.js": "infrastructure.js", "/identity.js": "identity.js", "/guide.js": "guide.js",
-         "/docs.js": "docs.js"}
+         "/docs.js": "docs.js", "/design-system.css": "design-system.css",
+         "/apps-menu.js": "apps-menu.js", "/apps-menu.css": "apps-menu.css",
+         "/account-menu.js": "account-menu.js", "/account-menu.css": "account-menu.css", "/sign-in.css": "sign-in.css"}
 FILES.update({f"/fonts/{name}.ttf": f"fonts/{name}.ttf" for name in ("doto", "space-grotesk", "space-mono")})
 
 
@@ -77,7 +83,7 @@ def create_app(provider=None, password=None, secure_cookie=None, *, oidc=None,
                     provider.close()
 
     app = FastAPI(
-        title="Iceberg Workspace API", version="0.9.12", lifespan=lifespan, docs_url=None, redoc_url=None,
+        title="Iceberg Workspace API", version="1.0.0", lifespan=lifespan, docs_url=None, redoc_url=None,
         description=(
             "Sign in to the administration portal first, then open /docs to call these APIs with your session. "
             "Writes require X-Portal-Request: 1 and Content-Type: application/json. "
@@ -106,6 +112,8 @@ def create_app(provider=None, password=None, secure_cookie=None, *, oidc=None,
         return app.openapi_schema
 
     app.openapi = admin_openapi
+    # A malformed extension registry stops the portal here rather than failing each overview.
+    extensions.public(os.environ)
     sessions, attempts = {}, {}
     # This local control plane intentionally runs one worker. Serializing reads and
     # mutations also prevents orphan memberships during concurrent team deletion.
@@ -121,20 +129,54 @@ def create_app(provider=None, password=None, secure_cookie=None, *, oidc=None,
                 raise ServiceError(409, "Finish setup or revocation before editing this user.")
             return principal
 
+    # Keycloak sessions: platform administrators get full access ("admin"), team administrators read-only
+    # access ("viewer"). The level is checked again on requests, at most a minute old.
+    access = {}
+    ACCESS_TTL = 60
+
+    def drop(session_id):
+        """End a session: its grant and its checked access level go together."""
+        access.pop(session_id, None)
+        return sessions.pop(session_id, None)
+
+    def access_level(claims):
+        roles = claims.get("resource_access", {}).get(oidc.client_id, {}).get("roles", [])
+        if PLATFORM_ADMIN_ROLE in roles:
+            return "admin"
+        # The account link the Bridge uses as well: a linked portal user, whose team roles decide.
+        try:
+            user = provider.user(provider.linked_user(claims))
+        except ServiceError as exc:
+            if exc.status == 403:
+                return None
+            raise
+        return "viewer" if any(m["role"] in ("admin", "bucket-admin") for m in user["memberships"]) else None
+
+    async def session_access(session_id, grant):
+        level, checked = access.get(session_id, (None, 0))
+        roles = grant.claims.get("resource_access", {}).get(oidc.client_id, {}).get("roles", [])
+        if PLATFORM_ADMIN_ROLE in roles:
+            level, checked = "admin", time.monotonic()
+        elif level != "viewer" or time.monotonic() - checked > ACCESS_TTL:
+            level, checked = await run_in_threadpool(access_level, grant.claims), time.monotonic()
+        access[session_id] = (level, checked)
+        return level
+
     if oidc:
         async def accept_oidc(request, claims, token, lifetime, grant):
-            roles = claims.get("resource_access", {}).get(oidc.client_id, {}).get("roles", [])
-            if "platform-admin" not in roles:
-                raise ServiceError(403, "Platform administrator access is required.")
-            sessions.pop(request.cookies.get(session_cookie), None)
+            level = await run_in_threadpool(access_level, claims)
+            if level is None:
+                raise ServiceError(403, "Administration is for platform administrators and team administrators.")
+            drop(request.cookies.get(session_cookie))
             session_id = secrets.token_urlsafe(32)
             sessions[session_id] = grant
+            access[session_id] = (level, time.monotonic())
             response = oidc.redirect(request.state.oidc_return_to)
             response.set_cookie(session_cookie, session_id, max_age=int(grant.expires - time.monotonic()), httponly=True,
                                 samesite="strict", secure=secure_cookie)
             return response
 
-        oidc.install(app, accept_oidc)
+        oidc.install(app, accept_oidc, "Administration")
 
     @app.exception_handler(ServiceError)
     async def service_error(request, exc):
@@ -149,13 +191,15 @@ def create_app(provider=None, password=None, secure_cookie=None, *, oidc=None,
         path, now = request.url.path, time.monotonic()
         for key, expiry in list(sessions.items()):
             if (expiry.expires if oidc else expiry) <= now:
-                sessions.pop(key, None)
+                drop(key)
         for key, (_, expiry) in list(attempts.items()):
             if expiry <= now:
                 attempts.pop(key, None)
         session_id = request.cookies.get(session_cookie)
         current = sessions.get(session_id)
         request.state.authenticated = bool(current) if oidc else (current or 0) > now
+        # The password sign-in (without Keycloak) is the platform administrator's.
+        request.state.access = "admin" if request.state.authenticated and not oidc else None
         try:
             if is_mcp_path(path):
                 # Bearer-token API for MCP clients: no cookies, CSRF checks or session lock. The
@@ -206,19 +250,23 @@ def create_app(provider=None, password=None, secure_cookie=None, *, oidc=None,
         if oidc and current and (protected or (path == "/api/session" and request.method == "GET")):
             try:
                 await oidc.renew(current)
-                roles = current.claims.get("resource_access", {}).get(oidc.client_id, {}).get("roles", [])
-                if "platform-admin" not in roles:
+                request.state.access = await session_access(session_id, current)
+                if request.state.access is None:
                     raise ServiceError(401, "Administrator access ended. Sign in again.")
                 if sessions.get(session_id) is not current:
                     raise ServiceError(401, "Sign in to continue.")
             except ServiceError as exc:
                 if exc.status == 401:
-                    sessions.pop(session_id, None)
+                    drop(session_id)
                     request.state.authenticated = False
                 if exc.status != 401 or protected:
                     raise
         if protected and not request.state.authenticated:
             raise ServiceError(401, "Sign in to continue.")
+        # Team administrators see everything and change nothing; signing out stays possible.
+        if (path.startswith("/api/") and request.method not in ("GET", "HEAD") and path != "/api/session"
+                and request.state.access == "viewer"):
+            raise ServiceError(403, "You have read-only access. Only platform administrators can change the platform.")
         if protected and path != "/api/infrastructure":
             async with mutation_lock:
                 return await call_next(request)
@@ -230,7 +278,17 @@ def create_app(provider=None, password=None, secure_cookie=None, *, oidc=None,
 
     @app.get("/api/session")
     async def session(request: Request):
-        return {"authenticated": request.state.authenticated, **({"loginUrl": "/auth/login"} if oidc else {}),
+        identity = {}
+        if oidc and request.state.authenticated:
+            current = sessions.get(request.cookies.get(session_cookie))
+            identity = {"user": current.claims.get("preferred_username") or current.claims.get("name", "")}
+        if request.state.authenticated:
+            # Where the user portal is: the Apps menu and the read-only bar link to it.
+            user_origin = os.environ.get("USER_ORIGIN", "http://localhost:3002")
+            identity |= {"access": request.state.access, "userPortalUrl": user_origin.rstrip("/"),
+                         "userPortalPages": extensions.portal_pages(user_origin)}
+        return {"authenticated": request.state.authenticated,
+                **identity, **({"loginUrl": "/auth/login"} if oidc else {}),
                 **({"userManagement": "keycloak"} if user_management else {})}
 
     @app.post("/api/session")
@@ -245,7 +303,7 @@ def create_app(provider=None, password=None, secure_cookie=None, *, oidc=None,
         if not hmac.compare_digest(data.password.encode(), password.encode()):
             raise ServiceError(401, "Incorrect password.")
         attempts.pop(key, None)
-        sessions.pop(request.cookies.get(session_cookie), None)
+        drop(request.cookies.get(session_cookie))
         id = secrets.token_urlsafe(32)
         sessions[id] = time.monotonic() + 28800
         response = JSONResponse({"authenticated": True})
@@ -256,8 +314,9 @@ def create_app(provider=None, password=None, secure_cookie=None, *, oidc=None,
 
     @app.delete("/api/session")
     async def logout(request: Request):
-        sessions.pop(request.cookies.get(session_cookie), None)
-        response = JSONResponse({"authenticated": False, **({"logoutUrl": oidc.logout_url} if oidc else {})})
+        grant = drop(request.cookies.get(session_cookie))
+        logout_url = oidc.logout_url(getattr(grant, "id_token", "")) if oidc else None
+        response = JSONResponse({"authenticated": False, **({"logoutUrl": logout_url} if oidc else {})})
         response.delete_cookie(session_cookie, httponly=True, samesite="strict", secure=secure_cookie)
         return response
 
@@ -328,7 +387,7 @@ def create_app(provider=None, password=None, secure_cookie=None, *, oidc=None,
         return provider.save_team(data)
 
     @app.patch("/api/teams/{id}")
-    def update_team(id: str, data: TeamInput):
+    def update_team(id: str, data: TeamUpdate):
         return provider.save_team(data, id)
 
     @app.delete("/api/teams/{id}")

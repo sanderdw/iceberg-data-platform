@@ -1,5 +1,5 @@
 # The Evaluations extension's image: the API, MCP server, page, scheduler and runs. Context: extensions/evaluations.
-FROM ghcr.io/astral-sh/uv:0.13.8 AS uv
+FROM ghcr.io/astral-sh/uv:0.13.13 AS uv
 FROM python:3.14.10-slim
 COPY --from=uv /uv /usr/local/bin/uv
 WORKDIR /app
@@ -9,6 +9,7 @@ RUN --mount=type=cache,target=/root/.cache/uv uv sync --locked --no-dev --group 
 COPY evaluations ./evaluations
 COPY examples ./examples
 COPY contracts ./contracts
+COPY skills ./skills
 RUN useradd --uid 10001 --create-home evaluations && mkdir -p /data && chown 10001:10001 /data
 USER 10001:10001
 ENV EVAL_STATE_DIR=/data PORT=3012 HOST=0.0.0.0

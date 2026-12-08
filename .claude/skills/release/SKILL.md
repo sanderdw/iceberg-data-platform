@@ -58,13 +58,15 @@ Read the `ignore` rules in `.github/dependabot.yml`, then apply the updates on t
 
 ## 3. Versions
 
-Bump the core as `releasing.md` lists it. For each extension (`conversationalbi`, `dbt`, `ingestion`, `replication`, `maintenance`, `evaluations`, `openmetadata`), read the version in its `pyproject.toml` and look for changes since its tag:
+Bump the core as `releasing.md` lists it. For each extension (`notebooks`, `conversationalbi`, `dbt`, `ingestion`, `replication`, `maintenance`, `evaluations`, `ml`, `openmetadata`), read the version in its `pyproject.toml` and look for changes since its tag:
 
 ```bash
 git diff --stat <id>-v<version> -- extensions/<id>
 ```
 
 Any change that ships, lock files included, needs a new patch version. Changed bundled files without a new tag fail the core release gate.
+
+A new Machine Learning version also needs its agent evaluation with an LLM (`uv run python -m scripts.agent_eval --release` in `extensions/ml`, with `llm.env`), with the pass rate per layer in its `CHANGELOG.md` section. Ask the user to run it, or run it when they allow the LLM cost.
 
 Then look for hard-coded leftovers of each old version. The OpenMetadata tests have them, including an escaped regex and a deliberately different version in the "other images" test:
 
@@ -152,7 +154,7 @@ Write `NOTES` from the release notes, in the sections of `.github/pull_request_t
 gh pr checks X.Y.Z --watch
 ```
 
-This pull request's CI is the only place the `keycloak`, `kubernetes`, `notebook-image` and `installers` jobs run. Confirm that the `<id>-ci.yml` of every bumped extension ran, because those are path-filtered. When something goes red, fix the cause and push; rerun without a change only for a clear infrastructure failure.
+This pull request's CI is the only place the `keycloak`, `kubernetes` and `installers` jobs run. Confirm that the `<id>-ci.yml` of every bumped extension ran, because those are path-filtered. When something goes red, fix the cause and push; rerun without a change only for a clear infrastructure failure.
 
 **Verify the changes against main.** Read what will actually land, not what you remember changing:
 
@@ -207,8 +209,10 @@ Wait for CI on `main`. Then tag in this order, only the extensions with a new ve
 4. `ingestion-vX.Y.Z`
 5. `replication-vX.Y.Z`
 6. `maintenance-vX.Y.Z`
-7. `openmetadata-vX.Y.Z`
-8. `vX.Y.Z`
+7. `ml-vX.Y.Z`
+8. `notebooks-vX.Y.Z`
+9. `openmetadata-vX.Y.Z`
+10. `vX.Y.Z`
 
 Use the annotated tag messages from `releasing.md`, and **one `git push` per tag**: GitHub fires no events when more than three tags arrive at once, so no workflow starts. Watch each workflow to green before the next tag:
 

@@ -14,7 +14,7 @@ import json
 import logging
 import tarfile
 import time
-from contextlib import AsyncExitStack
+from contextlib import AsyncExitStack, suppress
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -201,7 +201,10 @@ class RunManager:
         if phase == "waiting" and id in self.tasks:
             self.tasks[id].cancel()
         elif phase == "running":
-            await self.http.delete(f"/runs/{id}")
+            try:
+                await self.http.delete(f"/runs/{id}")
+            except httpx.HTTPError as exc:
+                raise DbtError(503, "The run launcher is unavailable. Try again shortly.", "unavailable") from exc
 
     async def wait(self, id, timeout):
         task = self.tasks.get(id)
@@ -269,9 +272,17 @@ class RunManager:
         state = {}
         while time.monotonic() < deadline:
             await asyncio.sleep(1.5)
-            state = (await self.http.get(f"/runs/{id}")).json()
+            try:
+                state = (await self.http.get(f"/runs/{id}")).json()
+            except (httpx.HTTPError, ValueError):
+                # A launcher restart or a slow answer: the run's container goes on, so keep asking until the deadline.
+                continue
             if state.get("state") == "finished":
                 break
+        if state.get("state") != "finished":
+            # Out of time, or the launcher lost track of it: make sure its container stops.
+            with suppress(httpx.HTTPError):
+                await self.http.delete(f"/runs/{id}")
         summary, nodes = await asyncio.to_thread(summarize, self.artifacts / id)
         summary = {**summary, "catalogs": catalogs, "principal": principal["id"], "timedOut": state.get("timedOut")}
         finished = time.time()
@@ -312,10 +323,11 @@ class RunManager:
         if response.status_code not in (200, 404):
             LOG.warning("The artifacts of %s could not be removed (%s).", id, response.status_code)
 
-    async def logs(self, id, tail=2000):
+    async def logs(self, id, limit=500):
+        """The last `limit` lines of a run's log."""
         path = self.artifacts / id / "out" / "dbt.log"
         if path.exists():
-            return path.read_text(errors="replace").splitlines()[-tail:]
-        response = await self.http.get(f"/runs/{id}/logs", params={"tail": tail})
+            return path.read_text(errors="replace").splitlines()[-limit:]
+        response = await self.http.get(f"/runs/{id}/logs", params={"tail": limit})
         return response.text.splitlines() if response.status_code == 200 else []
 

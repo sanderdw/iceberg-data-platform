@@ -20,7 +20,6 @@ from server.app import create_app
 from server.models import DatabaseInput, ServiceError, TeamInput, UserInput
 from server.oidc import OIDC, PENDING_PER_CLIENT
 from test.conftest import HEADERS, PASSWORD, MemoryPolaris, members
-from test.test_user_portal import FakeRuntime
 from user_portal.app import create_app as create_users
 from user_portal.directory import UserDirectory
 
@@ -61,9 +60,10 @@ def issuer():
                   **state["access_changes"]}
         sign = lambda claims: jwt.encode({"alg": "RS256", "kid": "test"}, claims, state["signing_key"])
         state["refresh_token"] = f"private-refresh-{state['calls']}"
+        state["id_token"] = sign(identity)
         return httpx2.Response(200, json={"token_type": "Bearer", "expires_in": 900,
                                         "refresh_token": state["refresh_token"], "refresh_expires_in": 1800,
-                                        "id_token": sign(identity), "access_token": sign(access)})
+                                        "id_token": state["id_token"], "access_token": sign(access)})
 
     oidc.client.client_kwargs["transport"] = httpx2.MockTransport(wire)
     create_session = oidc.session
@@ -114,7 +114,10 @@ def test_admin_login_pkce_single_use_and_logout(issuer):
         assert state["calls"] == 1
         assert client.delete("/api/session").status_code == 403  # Logout remains CSRF protected.
         response = client.delete("/api/session", headers=HEADERS)
-        assert response.json()["logoutUrl"].startswith(ISSUER)
+        logout = urlsplit(response.json()["logoutUrl"])
+        assert response.json()["logoutUrl"].startswith(ISSUER + "/protocol/openid-connect/logout?")
+        # Signed out with the ID token: Keycloak ends its session without a confirmation page.
+        assert parse_qs(logout.query)["id_token_hint"] == [state["id_token"]]
         assert client.get("/api/teams").status_code == 401
 
 
@@ -131,6 +134,7 @@ def test_admin_renews_rotating_tokens_without_replacing_session(issuer):
             assert state["form"]["refresh_token"] == [previous_refresh]
             assert state["calls"] == expected_calls
             assert grant.refresh_token == state["refresh_token"] != previous_refresh
+            assert grant.id_token == state["id_token"]  # The newest ID token signs out of Keycloak.
             assert client.cookies.get("portal_session") == cookie
             response = client.get("/api/session")
             assert response.json()["authenticated"]
@@ -212,18 +216,42 @@ def test_reject_invalid_identity_and_admin_role(issuer, kind, changes):
         assert client.get("/api/teams").status_code == 401
 
 
-def test_try_again_forces_keycloak_login_form(issuer):
+def test_a_refused_account_is_named_and_can_switch_to_another(issuer):
     oidc, state = issuer
     state["access_changes"] = {"resource_access": {}}
+    state["id_changes"] = {"preferred_username": "demo-<reader>"}
     with TestClient(create_app(MemoryPolaris(), PASSWORD, oidc=oidc)) as client:
         assert "prompt" not in parse_qs(urlsplit(client.get("/auth/login", follow_redirects=False).headers["location"]).query)
         failed = client.get(start(client, state), follow_redirects=False)
         assert failed.status_code == 403
-        retry = re.search(r'href="(/auth/login[^"]*)">Try again', failed.text).group(1)
-        location = client.get(retry, follow_redirects=False).headers["location"]
-        assert parse_qs(urlsplit(location).query)["prompt"] == ["login"]
+        assert 'href="/sign-in.css"' in failed.text and "This account has no access" in failed.text
+        # Who Keycloak signed in, escaped, and why this portal refuses them.
+        assert "<strong>demo-&lt;reader&gt;</strong>" in failed.text
+        assert "Administration is for platform administrators and team administrators." in failed.text
+        assert 'href="/auth/switch">Sign in with another account' in failed.text
+        switch = client.get("/auth/switch", follow_redirects=False)
+        assert switch.status_code == 303
+        query = parse_qs(urlsplit(switch.headers["location"]).query)
+        assert switch.headers["location"].startswith(ISSUER + "/protocol/openid-connect/logout?")
+        # The ID token lets Keycloak sign out without asking; the address returns to this portal.
+        assert query["id_token_hint"] == [state["id_token"]]
+        assert query["post_logout_redirect_uri"] == ["http://localhost:13000/"]
+        # One use: a second switch has no token, so Keycloak would ask first.
+        again = client.get("/auth/switch", follow_redirects=False)
+        assert "id_token_hint" not in parse_qs(urlsplit(again.headers["location"]).query)
         forged = client.get("/auth/login?prompt=none", follow_redirects=False).headers["location"]
         assert "prompt" not in parse_qs(urlsplit(forged).query)
+
+
+def test_an_expired_sign_in_offers_to_start_again(issuer):
+    oidc, state = issuer
+    with TestClient(create_app(MemoryPolaris(), PASSWORD, oidc=oidc)) as client:
+        expired = client.get("/auth/callback?state=gone&code=x", follow_redirects=False)
+        assert expired.status_code == 403 and "The sign-in expired" in expired.text
+        retry = re.search(r'href="(/auth/login[^"]*)">Sign in again', expired.text).group(1)
+        location = client.get(retry, follow_redirects=False).headers["location"]
+        assert parse_qs(urlsplit(location).query)["prompt"] == ["login"]
+        assert state["calls"] == 0
 
 
 def test_reject_forged_signature_and_unbound_callback(issuer):
@@ -293,38 +321,23 @@ def test_user_link_identity_permissions_and_token_expiry(issuer):
 
     directory.http.close()
     directory.http = httpx.Client(transport=httpx.MockTransport(wire))
-    runtime = FakeRuntime()
-    # The fake runtime's container answers at http://notebook:2718; its token requests come from there.
-    with TestClient(create_users(directory, runtime, oidc=oidc), client=("notebook", 50000)) as client:
+    with TestClient(create_users(directory, oidc=oidc)) as client:
         assert client.get(start(client, state), follow_redirects=False).status_code == 303
         workspace = client.get("/api/workspace").json()
         assert workspace["user"]["id"] == account["id"]
         assert workspace["activeRole"] == "reader"
         assert [t["id"] for t in workspace["teams"]] == [team]
         assert len(calls) == 1
-        # Renewal preserves the team, browser cookie and running notebook identity.
+        # Renewal preserves the team and browser cookie.
         cookie = client.cookies.get("iceberg_user_session")
-        notebook = client.post("/api/notebooks", headers=HEADERS, json={"database": workspace["databases"][0]["id"]}).json()
-        token_path = f"/internal/notebooks/{notebook['id']}/token"
-        assert client.get(token_path).status_code == 401
-        assert client.get(token_path, headers={"Authorization": "Bearer wrong"}).status_code == 401
-        # The right token from any other address is refused: it would be a renewal capability.
-        runtime.workspaces[notebook["id"]].upstream = "http://10.9.9.9:2718"
-        assert client.get(token_path, headers={"Authorization": "Bearer hidden-runtime-token"}).status_code == 401
-        runtime.workspaces[notebook["id"]].upstream = "http://notebook:2718"
-        # A forwarded request names its address itself; behind a trusted proxy it could claim the notebook's.
-        for header in ("X-Forwarded-For", "Forwarded"):
-            assert client.get(token_path, headers={"Authorization": "Bearer hidden-runtime-token",
-                                                   header: "notebook"}).status_code == 401
         state["sessions"][0].access_until = 0
-        response = client.get(token_path, headers={"Authorization": "Bearer hidden-runtime-token"})
-        assert response.status_code == 200
-        assert list(response.json()) == ["access_token"]
-        assert response.headers["cache-control"] == "no-store"
+        refreshed = client.get("/api/workspace").json()
         assert state["calls"] == 2
         assert client.cookies.get("iceberg_user_session") == cookie
-        refreshed = client.get("/api/workspace").json()
-        assert refreshed["activeTeam"] == team and refreshed["notebooks"][0]["id"] == notebook["id"]
+        assert refreshed["activeTeam"] == team
+        logout = client.delete("/api/session", headers=HEADERS).json()["logoutUrl"]
+        assert parse_qs(urlsplit(logout).query)["id_token_hint"] == [state["id_token"]]
+        assert client.get(start(client, state), follow_redirects=False).status_code == 303
         session = directory.login_oidc(
             {"sub": "subject-123", "iss": ISSUER, **state["access_changes"]}, "eyJ-token", 30, "test-session"
         )
@@ -333,6 +346,112 @@ def test_user_link_identity_permissions_and_token_expiry(issuer):
         with pytest.raises(ServiceError, match="expired"):
             directory.request(session, "/api/catalog/v1/config")
         principal["properties"]["portal.oidc-subject"] = "different-subject"
-        assert client.get(token_path, headers={"Authorization": "Bearer hidden-runtime-token"}).status_code == 403
         assert client.get("/api/workspace").status_code == 403
         assert client.get(start(client, state), follow_redirects=False).status_code == 403
+
+
+def team_member(provider, role):
+    """A portal user with `role` in a new team, and the account-link claims of their Keycloak token."""
+    from server.models import TeamInput, UserInput
+
+    team = provider.save_team(TeamInput(name=f"team-{role}"))["id"]
+    user = provider.create_user(UserInput(name=f"user-{role}", memberships=[{"team": team, "role": role}]))
+    path = f"/principals/{user['user']['id']}"
+    properties = provider.management(path)["properties"]
+    provider.update_properties(path, {**properties, "portal.oidc-subject": "subject-123", "portal.oidc-issuer": ISSUER,
+                                      "portal.identity-status": "linked"})
+    return {"resource_access": {"iceberg-admin": {"roles": []}},
+            "polaris": {"principal_name": user["user"]["id"], "principal_id": 0}}
+
+
+@pytest.mark.parametrize("status", ["pending", "revoking", None])
+def test_a_team_administrator_whose_link_is_not_active_is_refused(issuer, status):
+    oidc, state = issuer
+    provider = MemoryPolaris()
+    state["access_changes"] = team_member(provider, "admin")
+    path = f"/principals/{state['access_changes']['polaris']['principal_name']}"
+    properties = provider.management(path)["properties"]
+    if status:
+        properties = {**properties, "portal.identity-status": status}
+    else:  # Linked to another Keycloak account.
+        properties = {**properties, "portal.oidc-subject": "someone-else"}
+    provider.update_properties(path, properties)
+    with TestClient(create_app(provider, PASSWORD, oidc=oidc)) as client:
+        assert client.get(start(client, state), follow_redirects=False).status_code == 403
+
+
+def test_an_unlinked_account_sees_why_in_the_user_portal(issuer):
+    oidc, state = issuer
+    state["id_changes"] = {"preferred_username": "demo-outsider"}
+    directory = UserDirectory({})
+    directory.metadata.http.close()
+    directory.metadata = MemoryPolaris()
+    directory.metadata.http = httpx.Client()
+    with TestClient(create_users(directory, oidc=oidc)) as client:
+        failed = client.get(start(client, state), follow_redirects=False)
+        assert failed.status_code == 403
+        assert "<strong>demo-outsider</strong>" in failed.text and "Iceberg · Workspaces" in failed.text
+        assert "no user in the platform yet" in failed.text
+        assert client.get("/sign-in.css").status_code == 200
+        location = client.get("/auth/switch", follow_redirects=False).headers["location"]
+        assert parse_qs(urlsplit(location).query)["id_token_hint"] == [state["id_token"]]
+
+
+def test_team_administrators_get_read_only_access(issuer):
+    oidc, state = issuer
+    provider = MemoryPolaris()
+    state["access_changes"] = team_member(provider, "admin")
+    with TestClient(create_app(provider, PASSWORD, oidc=oidc)) as client:
+        assert client.get(start(client, state), follow_redirects=False).status_code == 303
+        session = client.get("/api/session").json()
+        assert session["access"] == "viewer"
+        # The read-only bar and the Apps menu send a team administrator to the user portal.
+        assert session["userPortalUrl"] and all(
+            page["url"].startswith(session["userPortalUrl"] + "/#") for page in session["userPortalPages"])
+        # Everything is visible.
+        for path in ("/api/overview", "/api/teams", "/api/users", "/api/databases"):
+            assert client.get(path).status_code == 200, path
+        # Nothing changes, whatever the request.
+        refused = client.post("/api/teams", json={"name": "new-team"}, headers=HEADERS)
+        assert refused.status_code == 403 and "read-only" in refused.json()["error"]
+        team = provider.list_teams()[0]["id"]
+        assert client.delete(f"/api/teams/{team}", headers=HEADERS).status_code == 403
+        assert len(provider.list_teams()) == 1
+        # Signing out still works.
+        assert client.delete("/api/session", headers=HEADERS).status_code == 200
+
+
+def test_only_platform_administrators_look_up_keycloak_accounts(issuer):
+    from server.identity import UserManagement
+    from test.test_identity_management import MemoryKeycloak
+
+    oidc, state = issuer
+    provider = MemoryPolaris()
+    app = create_app(provider, PASSWORD, oidc=oidc, user_management=UserManagement(MemoryKeycloak()))
+    with TestClient(app) as client:
+        assert client.get(start(client, state), follow_redirects=False).status_code == 303
+        assert client.get("/api/identity/accounts?username=alice").json() == []
+    state["access_changes"] = team_member(provider, "admin")
+    with TestClient(app) as client:
+        assert client.get(start(client, state), follow_redirects=False).status_code == 303
+        assert client.get("/api/users").status_code == 200
+        refused = client.get("/api/identity/accounts?username=alice")
+        assert refused.status_code == 403 and "platform administrators" in refused.json()["error"]
+
+
+def test_members_who_administer_no_team_are_refused(issuer):
+    oidc, state = issuer
+    provider = MemoryPolaris()
+    state["access_changes"] = team_member(provider, "writer")
+    with TestClient(create_app(provider, PASSWORD, oidc=oidc)) as client:
+        assert client.get(start(client, state), follow_redirects=False).status_code == 403
+        assert client.get("/api/teams").status_code == 401
+
+
+def test_platform_administrators_keep_full_access(issuer):
+    oidc, state = issuer
+    provider = MemoryPolaris()
+    with TestClient(create_app(provider, PASSWORD, oidc=oidc)) as client:
+        assert client.get(start(client, state), follow_redirects=False).status_code == 303
+        assert client.get("/api/session").json()["access"] == "admin"
+        assert client.post("/api/teams", json={"name": "new-team"}, headers=HEADERS).status_code in (200, 201)

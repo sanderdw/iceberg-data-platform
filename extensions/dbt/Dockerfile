@@ -1,5 +1,5 @@
 # The dbt extension's service image: the API/MCP/viewer (dbt-portal) and the launcher. Context: extensions/dbt.
-FROM ghcr.io/astral-sh/uv:0.13.8 AS uv
+FROM ghcr.io/astral-sh/uv:0.13.13 AS uv
 FROM python:3.14.10-slim
 COPY --from=uv /uv /usr/local/bin/uv
 RUN apt-get update && apt-get install -y --no-install-recommends git && rm -rf /var/lib/apt/lists/*
@@ -12,6 +12,7 @@ COPY launcher ./launcher
 COPY platform_macros ./platform_macros
 COPY templates ./templates
 COPY contracts ./contracts
+COPY skills ./skills
 # The launcher (root, no capabilities) writes run artifacts; the portal (10001) only reads them.
 RUN useradd --uid 10001 --create-home dbt && mkdir -p /data/artifacts /artifacts && chown 10001:10001 /data
 USER 10001:10001

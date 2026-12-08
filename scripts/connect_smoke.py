@@ -97,8 +97,7 @@ def main():
     namespace = "connect_smoke_" + str(int(time.time()))
 
     # The database ID comes from the MCP tools, as a user would read it in the portal.
-    port = os.environ.get("MCP_CALLBACK_PORT", "3010")
-    mcp_token = sign_in(issuer, "iceberg-mcp", f"http://localhost:{port}/callback", "demo-writer", passwords["writer"])
+    mcp_token = sign_in(issuer, "iceberg-user-mcp", "http://localhost:3010/callback", "demo-writer", passwords["writer"])
     _, (databases,) = asyncio.run(tools_as(users_url + "/mcp", mcp_token, [("list_databases", {})]))
     database = next(d["id"] for d in databases.structured_content["databases"] if d["name"] == "demo-demo")
 

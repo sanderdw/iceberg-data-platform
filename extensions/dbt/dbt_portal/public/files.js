@@ -16,7 +16,7 @@ const NEW_FILE = /^[A-Za-z0-9_][A-Za-z0-9_./-]{0,200}\.(sql|yml|yaml|csv|md)$/;
 async function renderFiles() {
   const id = project.id, ref = route.ref, token = ++detailToken;
   const writer = WRITERS.includes(project.role), onMain = ref === 'main';
-  const [listing, branches] = await Promise.all([
+  const [listing, {branches}] = await Promise.all([
     api(`/projects/${id}/files?ref=${encodeURIComponent(ref)}`), api(`/projects/${id}/branches`)]);
   if (token !== detailToken) return;
   filesAt = {revision: listing.revision, files: listing.files};
@@ -26,15 +26,15 @@ async function renderFiles() {
   const select = h('select', {'aria-label': 'Branch'}, ...names.map(name => h('option', {value: name, selected: name === ref, text: name})));
   select.onchange = () => go({ref: select.value});
   const toolbar = h('div', {class: 'toolbar'},
-    h('label', {class: 'branch'}, h('span', {class: 'eyebrow', text: 'Branch'}), select),
+    h('label', {class: 'branch'}, h('span', {text: 'Branch'}), select),
     h('span', {class: 'small', id: 'files-head', text: `${listing.files.length} files @ ${listing.revision.slice(0, 7)}`}),
-    writer ? h('div', {class: 'toolbar-actions'}, h('button', {type: 'button', class: 'quiet', onclick: () => newFile(), text: 'New file'})) : null);
+    writer ? h('div', {class: 'toolbar-actions'}, h('button', {type: 'button', class: 'button', onclick: () => newFile(), text: 'New file'})) : null);
 
   const tree = h('nav', {class: 'file-list', 'aria-label': 'Files'});
   let folder = null;
   for (const file of listing.files) {
     const parts = file.path.split('/'), dir = parts.slice(0, -1).join('/');
-    if (dir !== folder) { folder = dir; tree.append(h('p', {class: 'eyebrow', text: dir || '/'})); }
+    if (dir !== folder) { folder = dir; tree.append(h('p', {class: 'folder', text: dir || '/'})); }
     tree.append(h('button', {type: 'button', 'aria-current': String(file.path === route.file), title: file.path,
       onclick: () => go({file: file.path}, true), text: parts.at(-1)}));
   }
@@ -51,7 +51,7 @@ async function renderFiles() {
 
 async function openFile(pane, listing, editable) {
   const id = project.id, path = route.file, ref = route.ref, token = detailToken;
-  fill(pane, h('p', {class: 'eyebrow', text: 'Loading…'}));
+  fill(pane, h('p', {class: 'loading', role: 'status', text: 'Loading the file…'}));
   const file = await api(`/projects/${id}/files/${filePath(path)}?ref=${encodeURIComponent(listing.revision)}`);
   if (token !== detailToken) return;
   const status = h('p', {class: 'small', role: 'status'});
@@ -65,59 +65,55 @@ async function openFile(pane, listing, editable) {
   }
   const text = h('textarea', {class: 'code editor', spellcheck: 'false', rows: '24', 'aria-label': `Contents of ${path}`});
   text.value = file.content;
-  text.addEventListener('keydown', event => {
-    if (event.key !== 'Tab' || event.shiftKey) return;
-    event.preventDefault();
-    text.setRangeText('  ', text.selectionStart, text.selectionEnd, 'end');
-  });
+  const hint = tabIndents(text);
   const message = h('input', {type: 'text', value: `Edit ${path.split('/').at(-1)}`, autocomplete: 'off'});
-  const after = h('div', {class: 'tabs'});
-  const save = h('button', {type: 'button', text: 'Save'});
+  const after = h('div', {class: 'button-row'});
+  const save = h('button', {type: 'button', class: 'button primary', text: 'Save'});
   save.onclick = async () => {
     save.disabled = true;
     try {
       const result = await api(`/projects/${id}/commits`, {method: 'POST', body: JSON.stringify({
-        branch: ref, files: {[path]: text.value}, message: message.value.trim() || `Edit ${path}`, expected_revision: filesAt.revision})});
+        branch: ref, files: {[path]: text.value}, message: message.value.trim() || `Edit ${path}`, expectedRevision: filesAt.revision})});
       moved(result.revision); rememberBranch(ref);
       say(`Saved to ${ref} @ ${result.revision.slice(0, 7)}.`);
       branchActions(after, ref, say);
     } catch (error) {
-      say(error.code === 'stale_branch' ? `${ref} changed since you opened it. Copy your edits, then reload.` : error.message, true);
+      say(error.code === 'revision_conflict' ? `${ref} changed since you opened it. Copy your edits, then reload.` : error.message, true);
     } finally { save.disabled = false; }
   };
-  const remove = h('button', {type: 'button', class: 'danger', text: 'Delete file'});
+  const remove = h('button', {type: 'button', class: 'button danger', text: 'Delete file'});
   remove.onclick = async () => {
-    if (!confirm(`Delete ${path} on ${ref}?`)) return;
+    if (!await confirmDialog(`Delete ${path}?`, `A commit on ${ref} removes it. main keeps it until ${ref} is merged.`, 'Delete file', true)) return;
     try {
       await api(`/projects/${id}/commits`, {method: 'POST', body: JSON.stringify({
-        branch: ref, files: {[path]: null}, message: `Delete ${path}`, expected_revision: filesAt.revision})});
+        branch: ref, files: {[path]: null}, message: `Delete ${path}`, expectedRevision: filesAt.revision})});
       go({file: null}, true);
     } catch (error) { say(error.message, true); }
   };
-  fill(pane, heading, text,
-    h('label', {class: 'field'}, h('span', {class: 'eyebrow', text: 'Commit message'}), message),
-    h('div', {class: 'tabs'}, save, remove), status, after);
+  fill(pane, heading, text, hint,
+    h('label', {class: 'field'}, h('span', {text: 'Commit message'}), message),
+    h('div', {class: 'button-row'}, save, remove), status, after);
 }
 
 // On main a writer starts a branch from the revision shown, then edits there.
 function startBranch(path, revision, say) {
   const stem = path.split('/').at(-1).replace(/\.[^.]+$/, '');
   const name = h('input', {type: 'text', value: savedBranch() || `edit/${stem}`, spellcheck: 'false', autocomplete: 'off'});
-  const button = h('button', {type: 'button', text: 'Edit on this branch'});
+  const button = h('button', {type: 'button', class: 'button primary', text: 'Edit on this branch'});
   button.onclick = async () => {
     const branch = name.value.trim();
     if (!branch || branch === 'main') return say('Choose a branch other than main. main changes only through a merge.', true);
     button.disabled = true;
     try {
-      const existing = (await api(`/projects/${project.id}/branches`)).some(b => b.name === branch);
+      const existing = (await api(`/projects/${project.id}/branches`)).branches.some(b => b.name === branch);
       if (!existing) await api(`/projects/${project.id}/branches`, {method: 'POST', body: JSON.stringify({name: branch, source: revision})});
       rememberBranch(branch);
       go({ref: branch});
     } catch (error) { say(error.message, true); button.disabled = false; }
   };
   return h('div', {class: 'edit'},
-    h('label', {class: 'field'}, h('span', {class: 'eyebrow', text: 'main is read-only · edit on a branch'}), name),
-    h('div', {class: 'tabs'}, button));
+    h('label', {class: 'field'}, h('span', {text: 'main is read-only, so edit on a branch'}), name),
+    h('div', {class: 'button-row'}, button));
 }
 
 // After a save: build the branch in development, and for administrators merge it.
@@ -131,8 +127,9 @@ function branchActions(box, ref, say) {
     } catch (error) { say(error.message, true); }
   };
   const merge = async event => {
-    if (!confirm(`Merge ${ref} into main? Acceptance and production build main.`)) return;
-    event.currentTarget.disabled = true;
+    const button = event.currentTarget;
+    if (!await confirmDialog(`Merge ${ref} into main?`, 'Acceptance and production build main.', 'Merge')) return;
+    button.disabled = true;
     try {
       const result = await api(`/projects/${project.id}/merge`, {method: 'POST', body: JSON.stringify({branch: ref})});
       say(result.merged ? `Merged ${ref} into main @ ${result.revision.slice(0, 7)}.` : `main already contains ${ref}.`);
@@ -141,8 +138,8 @@ function branchActions(box, ref, say) {
     }
   };
   fill(box,
-    development?.enabled ? h('button', {class: 'quiet', type: 'button', onclick: build, text: 'Build branch in Development'}) : null,
-    ADMINS.includes(project.role) ? h('button', {class: 'quiet', type: 'button', onclick: merge, text: 'Merge to main'}) : null);
+    development?.enabled ? h('button', {class: 'button', type: 'button', onclick: build, text: 'Build branch in Development'}) : null,
+    ADMINS.includes(project.role) ? h('button', {class: 'button', type: 'button', onclick: merge, text: 'Merge to main'}) : null);
 }
 
 function moved(revision) {
@@ -159,7 +156,7 @@ function newFile() {
   }
   const path = h('input', {type: 'text', placeholder: 'models/marts/orders.sql', spellcheck: 'false', autocomplete: 'off'});
   const status = h('p', {class: 'small', role: 'status'});
-  const create = h('button', {type: 'button', text: 'Create'});
+  const create = h('button', {type: 'button', class: 'button primary', text: 'Create'});
   create.onclick = async () => {
     const value = path.value.trim();
     if (!NEW_FILE.test(value) || value.includes('..')) {
@@ -171,13 +168,13 @@ function newFile() {
     try {
       const extension = value.split('.').at(-1).replace('yaml', 'yml');
       await api(`/projects/${project.id}/commits`, {method: 'POST', body: JSON.stringify({
-        branch: route.ref, files: {[value]: TEMPLATES[extension]}, message: `Add ${value}`, expected_revision: filesAt.revision})});
+        branch: route.ref, files: {[value]: TEMPLATES[extension]}, message: `Add ${value}`, expectedRevision: filesAt.revision})});
       go({file: value}, true);
     } catch (error) { status.textContent = error.message; status.className = 'small error'; create.disabled = false; }
   };
   fill(pane, h('h2', {text: `New file on ${route.ref}`}),
-    h('label', {class: 'field'}, h('span', {class: 'eyebrow', text: 'Path'}), path),
+    h('label', {class: 'field'}, h('span', {text: 'Path'}), path),
     h('p', {class: 'small', text: 'Models go under models/, seeds (CSV) under seeds/, tests under tests/. A YAML file next to a model describes it and its columns.'}),
-    h('div', {class: 'tabs'}, create), status);
+    h('div', {class: 'button-row'}, create), status);
   path.focus();
 }

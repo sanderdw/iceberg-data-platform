@@ -14,6 +14,8 @@
     uv run iceberg_connect.py duckdb DATABASE    # SQL for the DuckDB CLI or DBeaver
     uv run iceberg_connect.py token              # a fresh access token
     uv run iceberg_connect.py logout             # revoke and forget the sign-in
+    uv run iceberg_connect.py init [FOLDER]      # a workspace for coding agents: AGENTS.md, skills, MCP servers
+    uv run iceberg_connect.py update [FOLDER]    # bring that workspace in line with the platform again
 
 From Python, next to this file:
 
@@ -260,9 +262,257 @@ def catalog(warehouse, **properties):
     })
 
 
+# A workspace: a folder on your computer where coding agents find this helper, AGENTS.md, the platform's
+# agent skills and its MCP servers. `init` sets it up from the user portal; `update` brings it in line again.
+STATE = Path(".iceberg") / "workspace.json"
+SKILLS_DIR = ".agents/skills"
+MARK = ("<!-- iceberg-platform:start -->", "<!-- iceberg-platform:end -->")
+TOML_MARK = ("# iceberg-platform:start", "# iceberg-platform:end")
+SCOPES = ["openid", "profile", "offline_access"]
+_SAFE_PATH = re.compile(r"[A-Za-z0-9_.][A-Za-z0-9._-]*(/[A-Za-z0-9_.][A-Za-z0-9._-]*)*")
+
+
+def _claude_json(server):
+    return {"type": "http", "url": server["url"], "oauth": {"clientId": server["clientId"]}}
+
+
+# Agent → (its project file, where the servers go in it, one server's entry, a new file's other keys).
+MCP_FILES = {
+    "claude": (".mcp.json", ("mcpServers",), _claude_json, {}),
+    "vscode": (".vscode/mcp.json", ("servers",), _claude_json, {}),
+    "copilot": (".github/mcp.json", ("mcpServers",), lambda server: {
+        "type": "http", "url": server["url"], "tools": ["*"], "oauthClientId": server["clientId"],
+        "oauthPublicClient": True}, {}),
+    "opencode": ("opencode.json", ("mcp", "servers"), lambda server: {
+        "type": "remote", "url": server["url"], "oauth": {
+            "client_id": server["clientId"], "scope": " ".join(SCOPES), "redirect_uri": "http://127.0.0.1:19876/callback"}},
+        {"$schema": "https://opencode.ai/config.json"}),
+    "antigravity": (".agents/mcp_config.json", ("mcpServers",), lambda server: {
+        "serverUrl": server["url"], "oauth": {"clientId": server["clientId"]}}, {}),
+}
+CODEX_FILE = ".codex/config.toml"
+AGENTS = ("claude", "codex", "vscode", "copilot", "opencode", "antigravity")
+
+
+def claude_pointer(skill, text):
+    """Claude Code reads .claude/skills only: a skill there with the same header that leads to the original."""
+    match = re.match(r"---\n(.*?\n)---\n", text, re.DOTALL)
+    if not match:
+        raise ValueError(f"The {skill} skill has no header.")
+    return (f"---\n{match[1]}---\n\nRead `{SKILLS_DIR}/{skill}/SKILL.md` and follow it. "
+            f"Paths in that skill are relative to `{SKILLS_DIR}/{skill}/`.\n")
+
+
+def _digest(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def _local(url):
+    return httpx.URL(url).host in ("localhost", "127.0.0.1", "::1")
+
+
+class Workspace:
+    """Writes what the portal lists into a folder, and never overwrites a file you changed."""
+
+    def __init__(self, root, http=None, out=sys.stdout):
+        self.root, self.http, self.out = Path(root), http or httpx.Client(timeout=30, follow_redirects=True), out
+        self.state_path = self.root / STATE
+
+    def _say(self, message):
+        print(message, file=self.out)
+
+    def state(self):
+        try:
+            return json.loads(self.state_path.read_text())
+        except (OSError, ValueError):
+            return None
+
+    def _target(self, path):
+        if not _SAFE_PATH.fullmatch(path) or ".." in path.split("/") or path.split("/")[0] in (".git", ".iceberg"):
+            raise ValueError(f"The platform listed an unsafe file name: {path!r}.")
+        return self.root / path
+
+    def _fetch(self, url):
+        response = self.http.get(url)
+        response.raise_for_status()
+        return response.content
+
+    def sync(self, manifest, agents=AGENTS, force=False):
+        """Bring the folder in line with the manifest. Returns the files and servers it set up."""
+        state = self.state() or {}
+        if state and state.get("portal") != manifest["portal"] and not force:
+            raise ValueError(f"{self.root} is a workspace for {state.get('portal')}. "
+                             "Choose another folder, or add --force to switch it to this platform.")
+        recorded = state.get("files", {}) if state.get("portal") == manifest["portal"] else {}
+        servers = manifest["mcp"]
+        for server in servers:
+            if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,63}", server["name"]):
+                raise ValueError(f"The platform listed an unsafe MCP server name: {server['name']!r}.")
+        files, listed = {}, set()
+        for entry in manifest["files"]:
+            self._target(entry["path"])
+            listed.add(entry["path"])
+            try:
+                files[entry["path"]] = self._fetch(entry["url"])
+            except httpx.HTTPError:
+                if not entry.get("extension"):
+                    raise
+                self._say(f"Skipped {entry['path']}: the {entry['extension']} extension did not serve it.")
+        for path in list(listed):
+            parts = path.split("/")
+            if path.startswith(SKILLS_DIR + "/") and len(parts) == 4 and parts[3] == "SKILL.md":
+                pointer = f".claude/skills/{parts[2]}/SKILL.md"
+                listed.add(pointer)
+                if path in files:
+                    files[pointer] = claude_pointer(parts[2], files[path].decode()).encode()
+
+        written = {}
+        for path, data in files.items():
+            if path == "AGENTS.md":
+                self._block(self.root / path, data.decode(), MARK)
+            elif self._write(path, data, recorded.get(path), force):
+                written[path] = _digest(data)
+            elif path in recorded:
+                written[path] = recorded[path]  # Kept as you changed it; still ours to update once it matches again.
+        claude = self.root / "CLAUDE.md"
+        if not claude.exists() or "@AGENTS.md" not in claude.read_text().splitlines():
+            self._block(claude, "@AGENTS.md\n", MARK)
+        for path, digest in recorded.items():
+            if path not in listed:
+                self._remove(path, digest)
+            elif path not in files:
+                written[path] = digest  # Its extension did not answer this time: keep the copy from before.
+
+        stale = [name for name in state.get("mcp", []) if name not in {server["name"] for server in servers}]
+        for agent in agents:
+            if agent == "codex":
+                self._codex(servers)
+            else:
+                self._mcp_json(agent, servers, stale)
+        self.state_path.parent.mkdir(parents=True, exist_ok=True)
+        self.state_path.write_text(json.dumps({
+            "portal": manifest["portal"], "files": dict(sorted(written.items())),
+            "mcp": [server["name"] for server in servers], "agents": list(agents)}, indent=2) + "\n")
+        local = [url for url in (manifest["portal"], *(server["url"] for server in servers)) if _local(url)]
+        if local:
+            self._say(f"Note: {local[0]} is on localhost, so this workspace works only on the computer "
+                      "that runs the platform.")
+        return files, servers
+
+    def _write(self, path, data, digest, force):
+        """Write a file unless you changed it since the last sync. False when your version stays."""
+        target = self._target(path)
+        if target.exists() and not force:
+            current = target.read_bytes()
+            if current == data:
+                return True
+            if _digest(current) != digest:
+                self._say(f"Kept your changes to {path}. Copy them to a file under another name, then run "
+                          "update again, or add --force to replace them.")
+                return False
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(data)
+        return True
+
+    def _remove(self, path, digest):
+        """A file the platform no longer lists, such as the skill of a removed extension."""
+        target = self._target(path)
+        if not target.exists():
+            return
+        if _digest(target.read_bytes()) != digest:
+            self._say(f"Kept {path}: the platform no longer provides it, but you changed it.")
+            return
+        target.unlink()
+        with contextlib.suppress(OSError):  # Empty skill folders go too, never a folder with your own files.
+            for folder in target.relative_to(self.root).parents:
+                if folder != Path("."):
+                    (self.root / folder).rmdir()
+
+    def _block(self, path, body, mark):
+        """Our part of a file you may also write in, between two marker lines."""
+        start, end = mark
+        block = f"{start}\n{body.rstrip()}\n{end}\n"
+        text = path.read_text() if path.exists() else ""
+        if start in text and end in text:
+            rest = text[text.index(end) + len(end):].lstrip("\n")
+            text = text[:text.index(start)] + block + ("\n" + rest if rest else "")
+        else:
+            text = (text.rstrip("\n") + "\n\n" if text.strip() else "") + block
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+
+    def _mcp_json(self, agent, servers, stale):
+        name, keys, entry, new = MCP_FILES[agent]
+        path = self.root / name
+        try:
+            document = json.loads(path.read_text()) if path.exists() else dict(new)
+        except ValueError:  # Such as JSON with comments, which VS Code allows.
+            document = None
+        node = document
+        for key in keys:
+            node = node.setdefault(key, {}) if isinstance(node, dict) else None
+        if not isinstance(node, dict):
+            self._say(f"Could not add the MCP servers to {name}, which is not plain JSON. "
+                      "Add them yourself: see the AI agents page of the documentation.")
+            return
+        for server in stale:
+            node.pop(server, None)
+        node.update({server["name"]: entry(server) for server in servers})
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(document, indent=2) + "\n")
+
+    def _codex(self, servers):
+        tables = []
+        for server in servers:
+            tables.append(f"[mcp_servers.{server['name']}]\nurl = {json.dumps(server['url'])}\n"
+                          f"scopes = {json.dumps(SCOPES)}\n\n[mcp_servers.{server['name']}.oauth]\n"
+                          f"client_id = {json.dumps(server['clientId'])}\n")
+        self._block(self.root / CODEX_FILE, "\n".join(tables), TOML_MARK)
+
+
+def workspace(directory, *, update=False, agents=None, force=False, login=True, http=None, out=sys.stdout):
+    """Set up (or update) a workspace for this platform: the files and MCP servers the portal lists.
+
+    Without `agents`, an update keeps the agents the workspace was set up for, and init takes them all.
+    """
+    folder = Workspace(directory, http, out)
+    state = folder.state()
+    if update and state is None:
+        raise ValueError(f"{directory} is not a workspace yet. Set it up with: uv run iceberg_connect.py init")
+    if agents is None:
+        agents = tuple((state or {}).get("agents") or AGENTS)
+    unknown = sorted(set(agents) - set(AGENTS))
+    if unknown:
+        raise ValueError(f"Unknown agent {unknown[0]}. Choose from {', '.join(AGENTS)}.")
+    response = folder.http.get(f"{PORTAL}/workspace.json")
+    response.raise_for_status()
+    files, servers = folder.sync(response.json(), agents, force)
+    where = "this folder" if Path(directory) == Path(".") else str(directory)
+    print(f"{'Updated' if update else 'Set up'} {where}: {len(files)} files, "
+          f"{len(servers)} MCP servers for {', '.join(agents)}.", file=out)
+    if login and not update:
+        try:
+            session().access_token()
+        except LoginRequired:
+            session().login(out=out)
+    hints = [hint for agent, hint in (("codex", "codex mcp login <server>"), ("opencode", "opencode mcp auth <server>"))
+             if agent in agents]
+    print(f"Start your coding agent in {where}. It signs in to each MCP server on first use"
+          + (f"; first run {' and '.join(hints)} for each server" if hints else "") + ".", file=out)
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description="Connect your own tools to the Iceberg platform.")
     commands = parser.add_subparsers(dest="command", required=True)
+    for name, help in (("init", "set up a folder for coding agents: this helper, AGENTS.md, skills and MCP servers"),
+                       ("update", "bring a workspace in line with the platform again")):
+        command = commands.add_parser(name, help=help)
+        command.add_argument("directory", nargs="?", default=".", help="the folder (default: the current one)")
+        command.add_argument("--agents", help=f"comma-separated agents to register the MCP servers for: {','.join(AGENTS)} "
+                             "(default: all for init, the same as before for update)")
+        command.add_argument("--force", action="store_true", help="replace files you changed")
+        if name == "init":
+            command.add_argument("--no-login", action="store_true", help="do not sign in afterwards")
     commands.add_parser("login", help="sign in with your browser")
     commands.add_parser("token", help="print a fresh access token")
     for name, help in (("shell", "open the DuckDB CLI with a database attached"),
@@ -274,7 +524,11 @@ def main(argv=None):
     commands.add_parser("logout", help="revoke and forget your sign-in")
     args = parser.parse_args(argv)
     try:
-        if args.command == "login":
+        if args.command in ("init", "update"):
+            agents = args.agents and tuple(filter(None, (agent.strip() for agent in args.agents.split(","))))
+            workspace(args.directory, update=args.command == "update", agents=agents or None, force=args.force,
+                      login=not getattr(args, "no_login", False))
+        elif args.command == "login":
             session().login()
         elif args.command == "token":
             print(session().access_token())

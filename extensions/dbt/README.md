@@ -1,6 +1,6 @@
 # dbt extension for the Iceberg Data Platform
 
-dbt v2 pipelines for the teams of an Iceberg Data Platform installation. It is **API and MCP first**:
+dbt v2 pipelines for the teams of an Iceberg Data Platform installation. It is API and MCP first:
 AI agents create projects, commit models, compile, build, test and schedule, and people watch
 the pipelines in a viewer, where writers can also edit a model on a branch.
 

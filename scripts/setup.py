@@ -6,12 +6,19 @@ import os
 import re
 import secrets
 from pathlib import Path
+from urllib.parse import urlsplit
 
 ROOT = Path(__file__).resolve().parent.parent
 
 
-MCP_CLIENT_ID = "iceberg-mcp"
+# One public client per MCP server, named after the server as agents register it: iceberg-<server>-mcp.
+USER_MCP_CLIENT_ID = "iceberg-user-mcp"
+ADMIN_MCP_CLIENT_ID = "iceberg-admin-mcp"
 CLI_CLIENT_ID = "iceberg-cli"
+# The portals' browser clients, and the client role that makes a platform administrator.
+ADMIN_CLIENT_ID = "iceberg-admin"
+USERS_CLIENT_ID = "iceberg-users"
+PLATFORM_ADMIN_ROLE = "platform-admin"
 DEFAULT_ROLES = "default-roles-iceberg"
 # Extension tokens carry this audience, never Polaris's: the bridge accepts them, Polaris does not.
 BRIDGE_AUDIENCE = "iceberg-bridge"
@@ -19,6 +26,19 @@ BRIDGE_URL = "http://bridge:3005"
 PLATFORM_NETWORK = "iceberg-platform_default"
 INTERNAL_ISSUER = "http://keycloak:8080/realms/iceberg"
 EXTENSION_ID = re.compile(r"^[a-z][a-z0-9]{1,23}$")
+# An extension's MCP client is iceberg-<id>-mcp, so these ids belong to the portals.
+RESERVED_IDS = ("user", "admin")
+
+
+def extension_client_id(extension):
+    """The confidential client an extension signs in with and calls the Bridge as."""
+    return f"ext-{extension}"
+
+
+def extension_mcp_client_id(extension):
+    """The public client agents use for an extension's MCP server."""
+    return f"iceberg-{extension}-mcp"
+
 # Sign-in is reachable from the internet once quick-share runs: lock an account for a minute after
 # 10 failed passwords, doubling up to 15 minutes. People choose their own passwords; no policy applies.
 REALM_SECURITY = {
@@ -26,6 +46,23 @@ REALM_SECURITY = {
     "waitIncrementSeconds": 60, "maxFailureWaitSeconds": 900, "maxDeltaTimeSeconds": 43200,
     "quickLoginCheckMilliSeconds": 1000, "minimumQuickLoginWaitSeconds": 60,
 }
+
+
+def realm_sessions(env):
+    """How long a sign-in with a refresh token keeps working: extensions, MCP agents and tools on your computer.
+
+    Like Snowflake's OAUTH_REFRESH_TOKEN_VALIDITY: access tokens stay short (15 minutes) and the refresh
+    token ends a fixed number of days after sign-in (OFFLINE_SESSION_DAYS, 1-90, default 90), or after
+    30 days without use. Signing out, disabling the user or removing the link in Keycloak ends it at once.
+    """
+    days = int(env.get("OFFLINE_SESSION_DAYS") or 90)
+    if not 1 <= days <= 90:
+        raise ValueError("OFFLINE_SESSION_DAYS must be between 1 and 90")
+    return {
+        "offlineSessionIdleTimeout": min(days, 30) * 86400,
+        "offlineSessionMaxLifespanEnabled": True,
+        "offlineSessionMaxLifespan": days * 86400,
+    }
 
 
 def mapper(name, kind, config):
@@ -60,26 +97,47 @@ def polaris_mappers():
     return mappers
 
 
-def mcp_client(callback_port):
-    """Public client for MCP clients such as Codex, GitHub Copilot and Claude Code: PKCE, loopback redirects.
+def remote_redirect_uris(value):
+    """The exact https callbacks of hosted MCP clients, such as https://claude.ai/api/mcp/auth_callback.
 
-    Agents choose their own callback: Claude Code listens on this fixed port, VS Code on
-    127.0.0.1:33418 or a random port, others on their own path. Keycloak retries an unmatched
+    Comma-separated in MCP_REDIRECT_URIS. Wildcards are refused: a hosted client's callback is
+    fixed, and a pattern would let any page on that host receive a sign-in code.
+    """
+    uris = [uri.strip() for uri in (value or "").split(",") if uri.strip()]
+    for uri in uris:
+        parts = urlsplit(uri)
+        if parts.scheme != "https" or not parts.hostname or "*" in uri or parts.query or parts.fragment:
+            raise ValueError(f"MCP_REDIRECT_URIS: {uri!r} is not an exact https callback URL")
+    return uris
+
+
+def mcp_client(client_id, name, redirect_uris=""):
+    """Public client of one MCP server for agents such as Codex, GitHub Copilot and Claude Code: PKCE, loopback redirects.
+
+    Agents choose their own callback: Claude Code and others a random port, VS Code
+    127.0.0.1:33418 or a random port, each on its own path. Keycloak retries an unmatched
     http loopback redirect without its port, so the two wildcard entries accept any local
-    port and path (RFC 8252 section 7.3) and never a remote host. The bootstrap service
-    reuses this definition to upgrade existing realms.
+    port and path (RFC 8252 section 7.3) and never a remote host. Hosted clients such as
+    Claude on the web and mobile return to their own server; `redirect_uris` (MCP_REDIRECT_URIS)
+    adds those exact callbacks. The bootstrap service reuses this definition to upgrade existing realms.
     """
     return {
-        "clientId": MCP_CLIENT_ID, "name": "MCP clients", "enabled": True, "protocol": "openid-connect",
+        "clientId": client_id, "name": name, "enabled": True, "protocol": "openid-connect",
         "publicClient": True, "standardFlowEnabled": True, "implicitFlowEnabled": False,
         "directAccessGrantsEnabled": False, "serviceAccountsEnabled": False,
-        "redirectUris": [f"http://localhost:{int(callback_port)}/callback", "http://localhost/*", "http://127.0.0.1/*"],
+        "redirectUris": ["http://localhost/*", "http://127.0.0.1/*", *remote_redirect_uris(redirect_uris)],
         "webOrigins": [],
         "attributes": {"pkce.code.challenge.method": "S256"},
         "defaultClientScopes": ["basic", "profile", "roles"],
         # MCP clients request offline_access for a refresh token that outlives the browser SSO session.
         "optionalClientScopes": ["offline_access"], "protocolMappers": polaris_mappers(),
     }
+
+
+def core_mcp_clients(redirect_uris=""):
+    """The MCP clients of the user portal and the administration portal; each portal accepts only its own."""
+    return [mcp_client(USER_MCP_CLIENT_ID, "MCP: user portal", redirect_uris),
+            mcp_client(ADMIN_MCP_CLIENT_ID, "MCP: administration portal", redirect_uris)]
 
 
 def cli_client():
@@ -107,21 +165,22 @@ def extension_client(extension, origin, secret):
     The bootstrap service creates it from PLATFORM_EXTENSIONS; the realm import never contains it.
     """
     return {
-        "clientId": f"ext-{extension}", "name": f"Extension: {extension}", "enabled": True,
+        "clientId": extension_client_id(extension), "name": f"Extension: {extension}", "enabled": True,
         "protocol": "openid-connect", "publicClient": False, "secret": secret,
         "standardFlowEnabled": True, "implicitFlowEnabled": False, "directAccessGrantsEnabled": False,
         "serviceAccountsEnabled": True,
         "redirectUris": [origin + "/auth/callback"], "webOrigins": [origin],
         "attributes": {"pkce.code.challenge.method": "S256", "post.logout.redirect.uris": origin + "/"},
-        "defaultClientScopes": ["basic", "profile", "roles"], "optionalClientScopes": [],
+        # The extension's own sign-in asks for offline_access, so work continues past the browser SSO session.
+        "defaultClientScopes": ["basic", "profile", "roles"], "optionalClientScopes": ["offline_access"],
         "protocolMappers": bridge_mappers(),
     }
 
 
-def extension_mcp_client(extension, callback_port):
+def extension_mcp_client(extension, redirect_uris=""):
     """Public PKCE client through which AI agents use an extension's MCP server, like `mcp_client`."""
     return {
-        **mcp_client(callback_port), "clientId": f"ext-{extension}-mcp", "name": f"Extension MCP: {extension}",
+        **mcp_client(extension_mcp_client_id(extension), f"Extension MCP: {extension}", redirect_uris),
         "protocolMappers": bridge_mappers(),
     }
 
@@ -140,8 +199,8 @@ def format_pairs(pairs):
 
 def realm(env):
     clients = []
-    for name, origin, secret in [("iceberg-admin", env["PORTAL_ORIGIN"], "PORTAL"),
-                                 ("iceberg-users", env["USER_ORIGIN"], "USERS")]:
+    for name, origin, secret in [(ADMIN_CLIENT_ID, env["PORTAL_ORIGIN"], "PORTAL"),
+                                 (USERS_CLIENT_ID, env["USER_ORIGIN"], "USERS")]:
         clients.append({
             "clientId": name, "enabled": True, "protocol": "openid-connect", "publicClient": False,
             "secret": "${OIDC_" + secret + "_SECRET}", "standardFlowEnabled": True,
@@ -152,7 +211,7 @@ def realm(env):
                            "post.logout.redirect.uris": origin + "/"},
             "defaultClientScopes": ["basic", "profile", "roles"], "protocolMappers": polaris_mappers(),
         })
-    clients.append(mcp_client(env["MCP_CALLBACK_PORT"]))
+    clients.extend(core_mcp_clients(env.get("MCP_REDIRECT_URIS", "")))
     clients.append(cli_client())
     users = [{
         "username": env["PLATFORM_ADMIN_USERNAME"], "enabled": True,
@@ -162,14 +221,14 @@ def realm(env):
         "credentials": [{"type": "password", "value": "${PLATFORM_ADMIN_PASSWORD}", "temporary": True}],
         # Imported users do not receive the realm default roles, which include offline_access.
         "realmRoles": [DEFAULT_ROLES],
-        "clientRoles": {"iceberg-admin": ["platform-admin"]},
+        "clientRoles": {ADMIN_CLIENT_ID: [PLATFORM_ADMIN_ROLE]},
     }]
     return {
         "realm": "iceberg", "enabled": True, "registrationAllowed": False,
         "resetPasswordAllowed": False, "rememberMe": False, "accessTokenLifespan": 900,
         "ssoSessionIdleTimeout": 1800, "ssoSessionMaxLifespan": 28800,
-        **REALM_SECURITY,
-        "roles": {"client": {"iceberg-admin": [{"name": "platform-admin"}]}},
+        **REALM_SECURITY, **realm_sessions(env),
+        "roles": {"client": {ADMIN_CLIENT_ID: [{"name": PLATFORM_ADMIN_ROLE}]}},
         "clients": clients, "users": users,
     }
 
@@ -217,8 +276,8 @@ def register_extension(root, extension, origin, handshake, listing=False):
 
     `listing` lets it read listed data shares to publish them in a data catalog (capability `listings`).
     """
-    if not EXTENSION_ID.match(extension):
-        raise SystemExit("An extension id is 2–24 lowercase letters or digits, starting with a letter.")
+    if not EXTENSION_ID.match(extension) or extension in RESERVED_IDS:
+        raise SystemExit("An extension id is 2–24 lowercase letters or digits, starting with a letter, and not user or admin.")
     if not re.match(r"^https?://[^/@?#]+/?$", origin):
         raise SystemExit("The extension origin is a scheme and host, such as http://localhost:3007.")
     config = root / ".env"
@@ -237,13 +296,12 @@ def register_extension(root, extension, origin, handshake, listing=False):
         "BRIDGE_CONTRACT": "1",
         "BRIDGE_URL": BRIDGE_URL,
         "BRIDGE_EXTENSION_ID": extension,
-        "BRIDGE_CLIENT_ID": f"ext-{extension}",
+        "BRIDGE_CLIENT_ID": extension_client_id(extension),
         "BRIDGE_CLIENT_SECRET": secrets_[extension],
-        "BRIDGE_MCP_CLIENT_ID": f"ext-{extension}-mcp",
+        "BRIDGE_MCP_CLIENT_ID": extension_mcp_client_id(extension),
         "OIDC_ISSUER": values["OIDC_ISSUER"],
         "OIDC_INTERNAL_ISSUER": INTERNAL_ISSUER,
         "EXTENSION_ORIGIN": registered[extension],
-        "MCP_CALLBACK_PORT": values.get("MCP_CALLBACK_PORT", "3010"),
         "PLATFORM_NETWORK": PLATFORM_NETWORK,
     }.items())
     if target.exists():
@@ -283,14 +341,13 @@ def setup(root=ROOT, demo=False):
             additions[key] = values[key] = value
 
     for key in ("KEYCLOAK_ADMIN_PASSWORD", "OIDC_PORTAL_SECRET", "OIDC_USERS_SECRET",
-                "OIDC_MANAGEMENT_SECRET", "PLATFORM_ADMIN_PASSWORD"):
+                "OIDC_MANAGEMENT_SECRET", "PLATFORM_ADMIN_PASSWORD", "SQL_WORKER_TOKEN"):
         default(key, secrets.token_hex(24))
     for key, value in {
         "PLATFORM_ADMIN_USERNAME": "platform-admin", "KEYCLOAK_PORT": "8080",
         "PORTAL_ORIGIN": f"http://localhost:{values.get('PORT', '3000')}",
         "USER_ORIGIN": f"http://localhost:{values.get('USER_PORT', '3002')}",
         "KEYCLOAK_ORIGIN": f"http://localhost:{values.get('KEYCLOAK_PORT', '8080')}",
-        "MCP_CALLBACK_PORT": "3010",
     }.items():
         default(key, value)
     default("OIDC_ISSUER", values["KEYCLOAK_ORIGIN"] + "/realms/iceberg")
@@ -316,9 +373,9 @@ def write_realm(path, env=os.environ):
 
     The import holds ${...} placeholders that Keycloak resolves from its own environment.
     """
-    values = {"PLATFORM_ADMIN_USERNAME": "platform-admin", "MCP_CALLBACK_PORT": "3010",
+    values = {"PLATFORM_ADMIN_USERNAME": "platform-admin",
               **{key: env[key] for key in ("PORTAL_ORIGIN", "USER_ORIGIN", "PLATFORM_ADMIN_USERNAME",
-                                           "MCP_CALLBACK_PORT") if env.get(key)}}
+                                           "MCP_REDIRECT_URIS") if env.get(key)}}
     target = Path(path)
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text(json.dumps(realm(values), indent=2) + "\n")

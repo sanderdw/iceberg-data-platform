@@ -1,6 +1,6 @@
 # Connect from your computer
 
-Use your own Python, DuckDB CLI or DBeaver instead of a notebook. You sign in as yourself, so your team role decides what you can read and write.
+Use your own Python, DuckDB CLI or DBeaver instead of a notebook. You sign in as yourself, so your team role decides what you can read and write. For a coding agent, [set up a workspace](ai-agents.md#set-up-a-workspace) instead: it includes `iceberg_connect.py`.
 
 In **Catalog**, select a database and open **Connect from your computer**:
 

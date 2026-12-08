@@ -1,6 +1,7 @@
 import { defineConfig } from '@playwright/test';
 import { loadEnvFile } from 'node:process';
 try { loadEnvFile('.env'); } catch { /* credentials may be supplied by CI */ }
+// No traces: the tests sign in with PORTAL_PASSWORD, which a trace keeps in its actions and request bodies.
 export default defineConfig({
   testDir: './test/browser', fullyParallel: false, workers: 1, timeout: 60000,
   use: { baseURL: 'http://127.0.0.1:3001', headless: true, viewport: { width: 1440, height: 1000 }, trace: 'off', screenshot: 'only-on-failure', actionTimeout: 10000,

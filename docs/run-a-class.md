@@ -12,10 +12,10 @@ You need:
 
 For a class, install on Kubernetes. Don't share a Compose installation on your laptop through the [`quick-share` skill](agent-skills.md), except for a short demo:
 
-- **Your own machine is exposed.** With Compose, the user portal mounts the Docker socket, which gives host-level access. Quick-share puts that portal on the internet, on the laptop you also use for everything else. The Kubernetes chart has no Docker socket: notebooks run as pods in their own namespace, held to the restricted Pod Security standard and NetworkPolicies.
+- **Your own machine is exposed.** With Compose, the monitoring collector and container-spawning extension launchers (such as Notebooks) mount the Docker socket, which gives host-level access. Quick-share puts the portals on the internet, on the laptop you also use for everything else. The Kubernetes charts have no Docker socket: extension runs and notebooks run as pods in their own namespaces, held to the restricted Pod Security standard and NetworkPolicies.
 - **Anyone with the address reaches the sign-in page.** Cloudflare offers no access control for quick tunnels, and their addresses are random and public.
 - **Quick tunnels are for testing only.** Cloudflare gives no uptime guarantee and a limit of 200 concurrent requests. The address changes whenever the tunnel restarts, so every slip you handed out stops working.
-- **Not everything is shared.** dbt and Ingestion are unreachable through the tunnels, and sign-in on `localhost` stops working until you end the session.
+- **Not everything is shared.** Only Conversational BI is shared: the other extensions are unreachable through the tunnels, and sign-in on `localhost` stops working until you end the session.
 
 A Kubernetes installation has stable HTTPS addresses with trusted certificates for every portal, and keeps the Keycloak administration console and the Polaris management API inside the cluster. See the [security model on Kubernetes](security.md#on-kubernetes).
 
@@ -28,15 +28,16 @@ Install the Iceberg Data Platform on my Kubernetes cluster for a class of <numbe
 Download the installation archive of the latest release from
 https://github.com/sanderdw/iceberg-data-platform/releases/latest, unpack it here,
 and follow its kubernetes-install skill in .agents/skills/kubernetes-install/SKILL.md.
-Set notebooks.max to the class size, and ask me which extensions the class needs.
+If the class uses Notebooks, set notebooks.maxConcurrent on its chart to the class size.
+Ask me which extensions the class needs.
 ```
 
 The archive holds the [`kubernetes-install` skill](agent-skills.md) and the other agent skills, so the agent works from the release you install. The skill checks the cluster, asks for the domain, certificates and PostgreSQL, and runs each command after you approve it. It ends by checking every host from outside and printing where to sign in.
 
 The prompt covers the two choices that matter for a class:
 
-- **Notebooks.** Each participant who opens a notebook runs one pod, and the chart allows 8 at once. Give the cluster room for one pod per participant, each requesting 512 MiB and using up to 2 GiB, or let its node pool scale out.
-- **Extensions.** Install only the ones the class uses. Conversational BI answers every participant's question on your LLM key, at your cost.
+- **SQL vs. Notebooks.** Every participant gets the built-in SQL workbench in the core user portal, with no pod per participant. If the class also uses Python notebooks, install the [Notebooks (marimo) extension](notebooks.md) and set `notebooks.maxConcurrent` on its chart to the class size (each open notebook runs one pod requesting 512 MiB and using up to 2 GiB). Each participant can run at most `notebooks.maxPerUser` notebooks at once, 3 by default.
+- **Extensions.** Install only the ones the class uses. Conversational BI and the Machine Learning chat answer every participant on your LLM key, at your cost.
 
 ## 2. Sign in as the platform administrator
 
@@ -46,7 +47,7 @@ Read the one-time password from the platform Secret:
 kubectl -n iceberg get secret iceberg-platform -o jsonpath='{.data.PLATFORM_ADMIN_PASSWORD}' | base64 -d; echo
 ```
 
-Open `https://admin.<domain>`, sign in as `platform-admin` and choose a new password. The overview shows no teams yet.
+Open `https://admin.<domain>`, sign in as `platform-admin` and choose a new password. The **Teams** page shows no teams yet.
 
 ## 3. Create the company
 
@@ -72,14 +73,14 @@ Before the class, check the address the participants will use, without spending 
 1. On a phone or another computer, scan the QR code on a slip, or open `https://users.<domain>`.
 2. Sign in as `platform-admin`.
 
-You see the company's teams under **Active team**, each with its two databases, and the **Getting started** page. The participants see the same, for their own team only.
+You see the company's teams under **Team**, each with its two databases, and the **Getting started** page. The participants see the same, for their own team only.
 
 ## 5. Teach the class
 
 1. Open the slips in a browser, print them on A4 and cut them apart. Hand one to each participant.
 2. Participants sign in, choose a password and follow **Getting started** in the user portal.
-3. Start them on **Notebooks** with example **01**, which creates the data that the later examples read. The [first steps](first-steps.md) tutorial follows the same path from step 5.
-4. Follow along in the user portal as `platform-admin`: switch the **Active team** to look at each team's databases, read-only.
+3. Start them on **SQL** to create their first Iceberg table (or on the **Notebooks** extension with example **01** if installed). The [first steps](first-steps.md) tutorial follows the same path from step 5.
+4. Follow along in the user portal as `platform-admin`: switch **Team** to look at each team's databases, read-only.
 
 Team Administrators can create more databases and share data with other teams, so a class can build a data product in one team and use it in another.
 

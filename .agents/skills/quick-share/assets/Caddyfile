@@ -7,9 +7,9 @@
 	}
 }
 
-# Administration portal and Keycloak sign-in. Keycloak stays off the user portal's address
-# because notebooks run user-authored content there. The Keycloak administration console and
-# master realm stay internal; the portals reach Keycloak's admin API at http://keycloak:8080.
+# Administration portal and Keycloak sign-in. Keycloak stays on its own origin separate from
+# the user portal. The Keycloak administration console and master realm stay internal; the portals
+# reach Keycloak's admin API at http://keycloak:8080.
 :8080 {
 	@internal path /admin /admin/* /realms/master /realms/master/*
 	@keycloak path /realms/* /resources/*

@@ -23,39 +23,38 @@ def members(teams, role="reader"):
 # What Polaris 1.8 returns for GET .../semantic-models/{name}: the model is a JSON string inside `document`.
 SEMANTIC_MODEL = {
     "document": {
-        "version": "0.2.0",
-        # A whole Ossie document: its version and a list with one model.
-        "semantic_model": json.dumps({"version": "0.2.0", "semantic_model": [
-            {
-                "name": "Analytics",
-                "description": "Events and their meaning",
-                "ai_context": {"instructions": "Count events per user.\nIgnore test users.", "synonyms": ["activity"]},
-                "datasets": [
-                    {
-                        "name": "EVENTS",
-                        "source": "lakehouse.analytics.events",
-                        "primary_key": ["id"],
-                        "fields": [
-                            {
-                                "name": "id",
-                                "datatype": "Integer",
-                                "expression": {"dialects": [{"dialect": "ANSI_SQL", "expression": "id"}]},
-                            }
-                        ],
-                    }
-                ],
-                "relationships": [
-                    {"name": "events_to_users", "from": "EVENTS", "to": "USERS", "from_columns": ["user_id"], "to_columns": ["id"]}
-                ],
-                "metrics": [
-                    {
-                        "name": "event_count",
-                        "datatype": "Integer",
-                        "expression": {"dialects": [{"dialect": "ANSI_SQL", "expression": "COUNT(*)"}]},
-                    }
-                ],
-            }
-        ]}),
+        "version": "0.3.0.dev0",
+        # A whole Apache Ossie 0.3.0.dev0 document: the model at its root.
+        "semantic_model": json.dumps({
+            "version": "0.3.0.dev0",
+            "name": "Analytics",
+            "description": "Events and their meaning",
+            "ai_context": {"instructions": "Count events per user.\nIgnore test users.", "synonyms": ["activity"]},
+            "datasets": [
+                {
+                    "name": "EVENTS",
+                    "source": "analytics.events",
+                    "primary_key": ["id"],
+                    "fields": [
+                        {"name": "id", "datatype": "Integer", "expression": {"sql": "id"}},
+                        {"name": "user_id", "datatype": "Integer", "expression": {"sql": "user_id"}},
+                    ],
+                    "metrics": [{"name": "users", "datatype": "Integer",
+                                 "expression": {"sql": "COUNT(DISTINCT user_id)"}}],
+                },
+            ],
+            "relationships": [
+                {"name": "events_to_users", "from": "EVENTS", "to": "USERS", "from_columns": ["user_id"],
+                 "to_columns": ["id"]}
+            ],
+            "metrics": [
+                {
+                    "name": "event_count",
+                    "datatype": "Integer",
+                    "expression": {"sql": "COUNT(*)", "dialects": [{"dialect": "DUCKDB", "expression": "count(*)"}]},
+                }
+            ],
+        }),
     },
     "entity-version": "3",
 }
@@ -65,9 +64,11 @@ class MemoryPolaris(PolarisProvider):
     """In-memory implementation of Polaris's wire protocol, not the domain rules."""
 
     def __init__(self):
-        self.env = {}
+        self.env = {"POLARIS_CLIENT_SECRET": "root-secret"}
         self.public_url = "http://localhost:8181"
         self.resources = {"catalogs": {}, "principals": {}, "principal-roles": {}}
+        # Each principal's current client secret, as Polaris keeps it.
+        self.principal_secrets = {}
         self.grants = set()
         # Catalog roles with their securable grants; `missing` are dropped tables and views.
         self.catalog_roles = {}
@@ -120,6 +121,9 @@ class MemoryPolaris(PolarisProvider):
             if name in objects:
                 raise ServiceError(409, "duplicate")
             resource.update(entityVersion=1, createTimestamp=1000000000000)
+            if kind == "principals":
+                resource["clientId"] = name
+                self.principal_secrets[name] = "secret"
             objects[name] = resource
             return (
                 {
@@ -160,9 +164,10 @@ class MemoryPolaris(PolarisProvider):
         if parts[0] == "principals" and parts[2] == "reset" and method == "POST":
             if parts[1] not in self.resources["principals"]:
                 raise ServiceError(404, "missing")
+            self.principal_secrets[parts[1]] = (body or {}).get("clientSecret") or "rotated-secret"
             return {
                 "principal": copy.deepcopy(self.resources["principals"][parts[1]]),
-                "credentials": {"clientId": parts[1], "clientSecret": "rotated-secret"},
+                "credentials": {"clientId": parts[1], "clientSecret": self.principal_secrets[parts[1]]},
             }
         if parts[0] != "catalogs" or parts[2] != "catalog-roles":
             return None

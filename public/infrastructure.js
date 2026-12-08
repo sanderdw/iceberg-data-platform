@@ -12,8 +12,11 @@ function metricState(section, maxAge = 60) {
   if (section.status !== 'online') return 'Unavailable';
   return !section.updatedAt || Date.now() - Date.parse(section.updatedAt) > maxAge * 1000 ? 'Stale' : 'Live';
 }
+// A state in words with its colour on the dot: green when it is live, red when it is gone, amber for anything in between.
 function metricBadge(status) {
-  return `<span class="metric-badge ${['Live', 'online', 'running'].includes(status) ? 'metric-good' : 'metric-warning'}">${esc(status)}</span>`;
+  const value = String(status || ''), tone = ['live', 'online', 'running'].includes(value.toLowerCase()) ? 'success'
+    : ['unavailable', 'offline', 'exited', 'dead'].includes(value.toLowerCase()) ? 'fail' : 'warning';
+  return `<span class="metric-badge"><span class="status-dot ${tone}"></span>${esc(value.charAt(0).toUpperCase() + value.slice(1))}</span>`;
 }
 function probeChart(history, name) {
   if (!history?.length) return '<span class="subtle">Awaiting samples</span>';
@@ -25,12 +28,12 @@ function probeChart(history, name) {
 }
 function renderInfrastructure() {
   const target = $('#page-content');
-  target.innerHTML = `<section class="infrastructure"><div class="panel-heading"><div><h2>Stack overview</h2><p id="monitor-updated" role="status">Collecting infrastructure metrics…</p></div><button class="button" id="monitor-refresh">${icon('refresh')}Refresh</button></div><div id="monitor-error" role="alert"></div><div id="monitor-content" aria-busy="true"><p class="explorer-note">Waiting for the monitoring service…</p></div></section>`;
+  target.innerHTML = `<section class="infrastructure"><div class="panel-heading"><div><h2>Stack overview</h2><p id="monitor-updated">Collecting infrastructure metrics…</p></div><button class="button quiet" id="monitor-refresh">${icon('refresh')}Refresh</button></div><div id="monitor-error" role="alert"></div><div id="monitor-content" aria-busy="true"><p class="explorer-note loading">Waiting for the monitoring service…</p></div></section>`;
   const content = $('#monitor-content'), error = $('#monitor-error'), updated = $('#monitor-updated'), refresh = $('#monitor-refresh');
   let snapshot, busy = false, bucketSort = 'bytes';
   const current = () => content.isConnected && state.data && state.page === 'infrastructure';
   const stamp = (section, age) => `${metricBadge(metricState(section, age))}<span class="subtle">Updated ${esc(metricTime(section?.updatedAt))}</span>`;
-  const card = (label, value, note) => `<article class="metric-card"><span>${esc(label)}</span><strong>${esc(value)}</strong><small>${esc(note)}</small></article>`;
+  const card = (label, value, note) => `<article class="metric-card card"><span>${esc(label)}</span><strong class="tabular">${esc(value)}</strong><small>${esc(note)}</small></article>`;
   function draw() {
     const { services, containers, postgres, storage, disk } = snapshot;
     const pg = postgres?.data || {}, buckets = storage?.data?.buckets || [], rows = containers?.data || [];
@@ -40,7 +43,13 @@ function renderInfrastructure() {
     const running = rows.filter(row => row.state === 'running');
     const cpu = running.length && running.every(row => Number.isFinite(row.cpuPercent)) ? running.reduce((sum, row) => sum + row.cpuPercent, 0) : null;
     const memory = running.length && running.every(row => Number.isFinite(row.memoryBytes)) ? running.reduce((sum, row) => sum + row.memoryBytes, 0) : null;
-    content.innerHTML = `<div class="metric-cards">
+    // The bucket heading with its sort is drawn once: a redraw would take the focus off the sort and its choice.
+    if (!$('#bucket-table')) {
+      content.innerHTML = `<div id="monitor-readings"></div><section class="metric-section"><div class="metric-heading"><h3>Buckets by database</h3><span id="bucket-stamp" class="metric-stamp"></span><select id="bucket-sort" aria-label="Sort buckets"><option value="bytes">Largest first</option><option value="database">Database name</option></select></div><div id="bucket-table"></div><p class="subtle metric-note">Scanned every 5 minutes. Current objects only; previous versions and incomplete uploads are excluded. Failed or oversized scans are unavailable, never counted as empty.</p></section>`;
+      const sort = $('#bucket-sort'); sort.value = bucketSort;
+      sort.onchange = () => { bucketSort = sort.value; draw(); };
+    }
+    $('#monitor-readings').innerHTML = `<div class="metric-cards">
       ${card('Healthy services', metricState(services) === 'Live' ? `${healthy} / ${probes.length + 1}` : '—', `${metricState(services)} · includes PostgreSQL`)}
       ${card('Container CPU', Number.isFinite(cpu) ? `${metricNumber(cpu)}%` : '—', `${metricState(containers)} · 100% = one CPU core`)}
       ${card('Container memory', metricBytes(memory), `${metricState(containers)} · excludes reclaimable file cache`)}
@@ -60,29 +69,31 @@ function renderInfrastructure() {
       const uptime = row.state === 'running' && row.startedAt ? Math.max(0, (Date.now() - Date.parse(row.startedAt)) / 60000) : null;
       return `<tr><td>${esc(row.name)}</td><td>${metricBadge(metricState(containers) !== 'Live' ? metricState(containers) : row.status === 'unavailable' ? 'Unavailable' : row.state)}</td><td>${metricNumber(row.cpuPercent)}%</td><td>${metricBytes(row.memoryBytes)} / ${metricBytes(row.memoryLimitBytes)}</td><td>${Number.isFinite(uptime) ? `${metricNumber(uptime < 60 ? uptime : uptime / 60)} ${uptime < 60 ? 'min' : 'hr'}` : '—'}</td><td>${metricNumber(row.restarts)}</td></tr>`;
     }).join('') || '<tr><td colspan="6">No container samples available.</td></tr>'}</tbody></table></div><p class="subtle metric-note">Stack containers only. An uncapped container shows the memory available from Docker as its limit.</p></section>
-    <section class="metric-section"><div class="metric-heading"><h3>Buckets by database</h3>${stamp(storage, 360)}<select id="bucket-sort" aria-label="Sort buckets"><option value="bytes">Largest first</option><option value="database">Database name</option></select></div><div class="table-scroll"><table><thead><tr><th>Database / bucket</th><th>Team</th><th>Current object size</th><th>Objects</th><th>Status</th></tr></thead><tbody>${[...buckets].sort((a, b) => bucketSort === 'bytes' ? (b.bytes ?? -1) - (a.bytes ?? -1) : a.database.localeCompare(b.database)).map(row => `<tr><td>${esc(row.database)}<small class="subtle">${esc(row.bucket)}</small></td><td>${esc(state.data.teams.find(team => team.id === row.team)?.name || row.team)}</td><td>${metricBytes(row.bytes)}</td><td>${metricNumber(row.objects)}</td><td>${metricBadge(metricState(storage, 360) === 'Live' ? row.status : metricState(storage, 360))}</td></tr>`).join('') || `<tr><td colspan="5">${storage?.data ? 'No managed buckets yet.' : 'No bucket samples available.'}</td></tr>`}</tbody></table></div><p class="subtle metric-note">Scanned every 5 minutes. Current objects only; previous versions and incomplete uploads are excluded. Failed or oversized scans are unavailable, never counted as empty.</p></section>`;
-    const sort = $('#bucket-sort'); sort.value = bucketSort;
-    sort.onchange = () => { bucketSort = sort.value; draw(); };
+    `;
+    $('#bucket-stamp').innerHTML = stamp(storage, 360);
+    $('#bucket-table').innerHTML = `<div class="table-scroll"><table><thead><tr><th>Database / bucket</th><th>Team</th><th>Current object size</th><th>Objects</th><th>Status</th></tr></thead><tbody>${[...buckets].sort((a, b) => bucketSort === 'bytes' ? (b.bytes ?? -1) - (a.bytes ?? -1) : a.database.localeCompare(b.database)).map(row => `<tr><td>${esc(row.database)}<small class="subtle">${esc(row.bucket)}</small></td><td>${esc(state.data.teams.find(team => team.id === row.team)?.name || row.team)}</td><td>${metricBytes(row.bytes)}</td><td>${metricNumber(row.objects)}</td><td>${metricBadge(metricState(storage, 360) === 'Live' ? row.status : metricState(storage, 360))}</td></tr>`).join('') || `<tr><td colspan="5">${storage?.data ? 'No managed buckets yet.' : 'No bucket samples available.'}</td></tr>`}</tbody></table></div>`;
   }
   async function poll() {
     stopInfrastructure();
     if (!current() || busy) return;
-    busy = true; refresh.disabled = true;
+    // aria-disabled, not disabled: a pressed Refresh keeps its focus, and busy already ignores a second press.
+    busy = true; refresh.setAttribute('aria-disabled', 'true');
     try {
       const result = await api('/infrastructure');
       if (!current()) return;
-      snapshot = result; error.textContent = ''; draw();
+      snapshot = result; error.replaceChildren(); draw();
       updated.textContent = `Received ${metricTime(result.sampledAt)} · auto-refresh every 15 seconds`;
     } catch (e) {
       if (!current()) return;
-      error.className = 'alert'; error.textContent = e.message;
+      // The alert speaks when the error changes, not again on every failed poll.
+      if (error.textContent !== e.message) { error.className = 'alert error'; error.textContent = e.message; }
       updated.textContent = snapshot ? 'Connection lost · showing last received readings' : 'Monitoring unavailable · retrying every 15 seconds';
       if (snapshot) {
         snapshot = { ...snapshot, ...Object.fromEntries(['services', 'postgres', 'containers', 'storage', 'disk'].map(key => [key, { ...snapshot[key], status: 'unavailable' }])) };
         draw();
       } else content.innerHTML = '<p class="explorer-note">No infrastructure readings available yet.</p>';
     } finally {
-      busy = false; refresh.disabled = false; content.setAttribute('aria-busy', 'false');
+      busy = false; refresh.removeAttribute('aria-disabled'); content.setAttribute('aria-busy', 'false');
       if (current()) infrastructureTimer = setTimeout(poll, 15000);
     }
   }

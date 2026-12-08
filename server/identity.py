@@ -6,9 +6,10 @@ import time
 from typing import Literal
 
 import httpx
-from fastapi import Query
+from fastapi import Query, Request
 from pydantic import Field, field_validator
 
+from scripts.setup import ADMIN_CLIENT_ID, PLATFORM_ADMIN_ROLE
 from server.models import Input, Membership, ServiceError, UserInput
 from server.polaris import enc
 
@@ -46,7 +47,7 @@ class KeycloakAdmin:
     def __init__(self, env=None):
         env = os.environ if env is None else env
         self.issuer = env["OIDC_ISSUER"].rstrip("/")
-        internal = env["OIDC_INTERNAL_ISSUER"].rstrip("/")
+        internal = env.get("OIDC_INTERNAL_ISSUER", env["OIDC_ISSUER"]).rstrip("/")
         base, realm = internal.rsplit("/realms/", 1)
         self.realm = realm
         self.url = base + "/admin/realms/" + enc(realm)
@@ -93,11 +94,11 @@ class KeycloakAdmin:
         return self.request("/users", params={"username": username, "exact": "true", "max": 20})
 
     def administrator(self, subject):
-        clients = self.request("/clients", params={"clientId": "iceberg-admin"})
+        clients = self.request("/clients", params={"clientId": ADMIN_CLIENT_ID})
         if len(clients) != 1:
             raise ServiceError(503, "The platform administrator client is unavailable.")
         roles = self.request(f"/users/{enc(subject)}/role-mappings/clients/{enc(clients[0]['id'])}/composite")
-        return any(role["name"] == "platform-admin" for role in roles)
+        return any(role["name"] == PLATFORM_ADMIN_ROLE for role in roles)
 
     @staticmethod
     def binding(account):
@@ -247,6 +248,7 @@ class UserManagement:
                 pass
             try:
                 self.update(provider, principal, {PREFIX + "status": "pending"})
+                provider.revoke_user_scope_roles(id)
                 provider.remove(role_path)
             except ServiceError:
                 pass
@@ -278,6 +280,7 @@ class UserManagement:
             if account and self.kc.administrator(subject):
                 raise ServiceError(409, "Remove this account's platform-administrator role in Keycloak before revoking it.")
         self.update(provider, principal, {PREFIX + "status": "revoking"})
+        provider.revoke_user_scope_roles(id)
         provider.remove(f"/principals/{enc(id)}/principal-roles/{enc(id)}")
         provider.remove(f"/principal-roles/{enc(id)}")
         if key := props.get("portal.bucket-access-key"):
@@ -304,7 +307,10 @@ class UserManagement:
 
     def install(self, app, provider):
         @app.get("/api/identity/accounts")
-        def accounts(username: str = Query(min_length=1, max_length=254)):
+        def accounts(request: Request, username: str = Query(min_length=1, max_length=254)):
+            # The lookup serves the link dialog, so read-only team administrators get no account details.
+            if request.state.access != "admin":
+                raise ServiceError(403, "Only platform administrators can look up Keycloak accounts.")
             return self.accounts(username)
 
         @app.post("/api/identity/users", status_code=201)

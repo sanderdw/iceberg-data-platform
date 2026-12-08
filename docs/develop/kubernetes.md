@@ -20,22 +20,24 @@ released with the extension.
 | `polaris-bootstrap` | An init container of the Polaris pod, or with `polaris.external` (the official Apache Polaris chart) a hook Job before the Keycloak bootstrap. The official chart's values are rendered to the ConfigMap `iceberg-polaris-values`; `POLARIS=official sh dev/kubernetes/kind_check.sh` tests that path |
 | `keycloak-bootstrap` on every `up` | A post-install and post-upgrade hook Job |
 | `.env.bridge` per extension | The Secret `iceberg-bridge-<id>`, from the `extensions` value |
-| Docker socket in `users`, `monitor` and the launchers | The backends below |
+| Docker socket in `monitor` and extension launchers | The backends below |
 
 ## Backends
 
 Every Docker-specific part has a switch whose default is Docker, so Compose behaves as before:
 
-- **Notebooks**: `NOTEBOOK_BACKEND=docker|kubernetes|none`. `user_portal/runtime_kubernetes.py` starts
-  one pod per session in `NOTEBOOK_NAMESPACE`. The team's storage is a ReadWriteOnce PVC, so sessions of
-  one team and environment share a node (pod affinity). The portal proxies to the pod IP, which keeps
-  the token endpoint's address check.
 - **Monitor**: `MONITOR_BACKEND=kubernetes` lists the pods of `MONITOR_NAMESPACES` and their
   `metrics.k8s.io` usage. It runs next to RustFS, which lets it mount the RustFS volume read-only.
-- **dbt, Ingestion and Maintenance launchers**: `LAUNCHER_BACKEND=kubernetes` runs one Job per run in
+- **Notebooks extension**: `LAUNCHER_BACKEND=kubernetes` in `extensions/notebooks/launcher/kubernetes.py`
+  starts one pod per notebook in `<namespace>-notebooks`. Each team and environment's storage is a
+  ReadWriteOnce PVC `iceberg-notebooks-work-<key>`, so notebooks of one team and environment share a node
+  (pod affinity). `nb-gateway`
+  proxies to the pod IP.
+- **Job-based extension launchers** (dbt, Ingestion, Replication, Maintenance and Machine Learning):
+  `LAUNCHER_BACKEND=kubernetes` runs one Job per run in
   `RUNS_NAMESPACE`. The runner fetches its staged `/work` from `GET /jobs/{id}/input` and returns `out/`
   with `PUT /jobs/{id}/output`, using a ticket that is valid for one run (see the dbt extension's
-  `DECISIONS.md`). dbt and Ingestion do this in `runner/remote.py`; Maintenance's Go runner does it in
+  `DECISIONS.md`). The Python runners do this in `runner/remote.py`; Maintenance's Go runner does it in
   `runner/remote.go` when `RUN_URL` is set. The launcher is a second container in the gateway's pod, so
   both share the artifacts volume. Only that container gets a service account token.
 
@@ -51,8 +53,7 @@ sh dev/kubernetes/tools.sh .local/bin && export PATH="$PWD/.local/bin:$PATH"
 kind create cluster
 docker build -t local/iceberg-data-platform-portal:dev .
 docker build -t local/iceberg-data-platform-users:dev -f user_portal/Dockerfile .
-docker build -t local/iceberg-data-platform-notebook:dev -f user_portal/notebook/Dockerfile .
-for image in portal users notebook; do kind load docker-image local/iceberg-data-platform-$image:dev; done
+for image in portal users; do kind load docker-image local/iceberg-data-platform-$image:dev; done
 helm install iceberg deploy/helm/iceberg-data-platform -n iceberg --create-namespace \
   -f deploy/helm/iceberg-data-platform/values-localhost.yaml \
   --set image.registry=local --set image.tag=dev --set image.pullPolicy=Never --wait --timeout 15m
@@ -60,9 +61,6 @@ helm install iceberg deploy/helm/iceberg-data-platform -n iceberg --create-names
 
 Port-forward the Services to the Compose ports, write `.env` with
 `python3 dev/kubernetes/local_env.py iceberg > .env`, and the smoke tests run unchanged.
-`dev/kubernetes/notebook_check.py` checks what a notebook pod can and cannot reach;
-`dev/kubernetes/notebook_check.py iceberg maintenance` checks that Maintenance runs reach only the catalog,
-storage and the launcher.
 
 ## Test on a cloud cluster
 

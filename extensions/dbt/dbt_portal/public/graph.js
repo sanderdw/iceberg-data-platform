@@ -106,6 +106,8 @@
     }
 
     render(nodes, edges, statuses = null) {
+      // A node that had focus has it again after the redraw.
+      const focused = this.svg.contains(document.activeElement) ? document.activeElement.closest('.node')?.dataset.id : null;
       this.edgeLayer.replaceChildren(); this.nodeLayer.replaceChildren(); this.nodes.clear(); this.edges = [];
       this.shape = layout(nodes, edges);
       const {coords} = this.shape;
@@ -136,9 +138,12 @@
         const title = el('title', {}, g); title.textContent = `${node.id}\n${status === 'external' ? 'read by dbt, not built' : status.replace('_', ' ')}`;
         g.addEventListener('click', event => { event.stopPropagation(); this.select(node.id); });
         g.addEventListener('keydown', event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); this.select(node.id); } });
+        // Tabbing to a node outside the visible part pans the graph to it.
+        g.addEventListener('focus', () => this.reveal(node.id));
         this.nodes.set(node.id, {node, g});
       }
       this.decorate();
+      if (focused && this.nodes.has(focused)) this.nodes.get(focused).g.focus({preventScroll: true});
     }
 
     select(id, {silent = false} = {}) {
@@ -153,6 +158,14 @@
       const box = this.svg.getBoundingClientRect(), width = Math.max(120, box.width - this.reserve);
       this.view.x = width / 2 - (at.x + W / 2) * this.view.k; this.view.y = box.height / 2 - (at.y + H / 2) * this.view.k;
       this.apply();
+    }
+
+    reveal(id) {
+      const at = this.shape && this.shape.coords.get(id);
+      if (!at) return;
+      const box = this.svg.getBoundingClientRect(), width = Math.max(120, box.width - this.reserve), {x, y, k} = this.view;
+      const left = x + at.x * k, top = y + at.y * k;
+      if (left < 0 || top < 0 || left + W * k > width || top + H * k > box.height) this.center(id);
     }
 
     highlight(query) { this.query = (query || '').trim().toLowerCase(); this.decorate(); }

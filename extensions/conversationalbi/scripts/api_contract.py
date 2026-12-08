@@ -12,6 +12,7 @@ def render():
     from conversationalbi.app import create_app
 
     env = {"OIDC_ISSUER": "http://localhost:8080/realms/iceberg", "BRIDGE_CLIENT_ID": "ext-conversationalbi",
+           "BRIDGE_MCP_CLIENT_ID": "iceberg-conversationalbi-mcp",
            "BRIDGE_CLIENT_SECRET": "unused", "LLM_MODEL": "test:flights", "BI_ALLOW_TEST_MODEL": "1"}
     app = create_app(Settings.from_env({**os.environ, **env}))
     return json.dumps(app.openapi(), indent=2) + "\n"

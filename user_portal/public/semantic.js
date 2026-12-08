@@ -201,7 +201,7 @@ function semanticDiagram(model, {onOpenTable} = {}) {
 
   const toolbar = element('div', undefined, 'sd-toolbar');
   const legend = element('p', 'PK primary key · FK join column · ◆ dimension · ◷ time dimension · crow’s foot marks the many side. Hover a dataset to follow its relationships.', 'hint');
-  const size = element('button', 'Actual size', 'quiet');
+  const size = element('button', 'Actual size', 'button quiet small');
   size.addEventListener('click', () => { const fit = wrap.classList.toggle('sd-fit'); size.textContent = fit ? 'Actual size' : 'Fit to width'; });
   toolbar.append(legend, size);
   const canvas = element('div', undefined, 'sd-canvas'); canvas.append(svg);
