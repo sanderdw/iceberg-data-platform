@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **A conversation stays yours.** Each person keeps their 500 most recent conversation ids; starting many
+  conversations no longer pushes out someone else's, which could let another person take it over.
+- **Fixed: the Helm chart's Ingress** used a misspelled `apiVersion`, so installing with `ingress.enabled` failed.
 - **Serves its agent skill** at `/workspace/SKILL.md`, without sign-in, so `iceberg_connect.py init` and `update`
   put it in a workspace on people's computers, next to the platform's skills.
 

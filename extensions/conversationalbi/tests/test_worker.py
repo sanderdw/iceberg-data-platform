@@ -86,6 +86,16 @@ def test_tickets_and_threads():
     assert threads.claim("t", "a") and threads.claim("t", "a") and not threads.claim("t", "b")
 
 
+def test_nobody_pushes_out_someone_elses_thread():
+    threads = ThreadOwners(per_person=3)
+    assert threads.claim("mine", "a")
+    assert all(threads.claim(f"spam-{n}", "b") for n in range(100))
+    assert not threads.claim("mine", "b") and threads.claim("mine", "a")
+    # Only a person's own oldest thread makes room.
+    assert all(threads.claim(f"new-{n}", "a") for n in range(3))
+    assert threads.claim("mine", "b")
+
+
 def test_a_result_too_large_stops_the_worker(tmp_path, monkeypatch):
     # A worker that keeps writing: the gateway must stop reading, and the worker, at the limit.
     (tmp_path / "chatty.py").write_text("import sys\nwhile True:\n    sys.stdout.write('x' * 65536)\n")

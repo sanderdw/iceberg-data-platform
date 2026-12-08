@@ -5,6 +5,8 @@
 The REST API and the MCP tools follow the platform's one set of conventions. Nothing of the old shapes
 is kept: update scripts and agent instructions.
 
+- **A conversation stays yours.** Each person keeps their 500 most recent conversation ids; starting many
+  conversations no longer pushes out someone else's, which could let another person take it over.
 - **The platform sign-in recovers by itself.** When the platform refuses the extension's own token, for example
   after Keycloak's keys change, the extension signs in again once. If that fails too, it answers 503
   `bridge_unavailable`, never a 401 that would sign you out.

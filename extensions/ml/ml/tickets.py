@@ -34,17 +34,26 @@ class RunTickets:
 
 
 class ThreadOwners:
-    def __init__(self, capacity=20000):
-        self.capacity = capacity
-        self._owners = OrderedDict()
+    """Who used each thread id first. A person keeps their `per_person` most recent threads; only their own
+    oldest record makes room for a new one, so nobody can push someone else's thread out."""
+
+    def __init__(self, per_person=500):
+        self.per_person = per_person
+        self._owners = {}
+        self._threads = {}
 
     def claim(self, thread_id, subject):
         """True when the thread is new or already this person's."""
         owner = self._owners.get(thread_id)
+        if owner is not None and owner != subject:
+            return False
+        mine = self._threads.setdefault(subject, OrderedDict())
         if owner is None:
             self._owners[thread_id] = subject
-            while len(self._owners) > self.capacity:
-                self._owners.popitem(last=False)
-            return True
-        self._owners.move_to_end(thread_id)
-        return owner == subject
+            mine[thread_id] = None
+            while len(mine) > self.per_person:
+                oldest, _ = mine.popitem(last=False)
+                del self._owners[oldest]
+        else:
+            mine.move_to_end(thread_id)
+        return True

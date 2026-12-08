@@ -190,14 +190,12 @@ jobs:
       - run: uv run --all-groups python -m scripts.smoke
       - run: uv run --all-groups python -m scripts.data_smoke
       - run: uv run --all-groups python -m scripts.share_smoke
-      - name: Preserve browser failure screenshots and traces
+      - name: Preserve browser failure screenshots
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: integration-failure-screenshots
-          path: |
-            test-results/**/*.png
-            test-results/**/trace.zip
+          path: test-results/**/*.png
           if-no-files-found: ignore
           retention-days: 7
       - name: Clean this runner's development stacks
