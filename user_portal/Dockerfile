@@ -1,4 +1,4 @@
-FROM node:22-alpine AS web
+FROM node:26-alpine AS web
 WORKDIR /web/sql_web
 COPY user_portal/sql_web/package.json user_portal/sql_web/package-lock.json ./
 RUN npm ci
