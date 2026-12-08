@@ -195,7 +195,7 @@
 <div class="slides">
 
 <section class="title">
-  <div class="label">Iceberg Data Platform · October 2026</div>
+  <div class="label">Iceberg Data Platform · December 2026</div>
   <h1 class="doto">An open lakehouse you actually own.</h1>
   <div class="meta-row">
     <p class="lede">Apache Iceberg as the table format, with every other building block open source, replaceable, and running on a single laptop.</p>
@@ -231,11 +231,11 @@
   <div class="layers principles">
     <div class="layer"><span class="n">1 · Clean UX</span><span class="d"><strong>One Design System.</strong> From sign-in to a SQL query in a few clicks, one design language in both portals and every extension, and a Getting started page in each.</span></div>
     <div class="layer"><span class="n">2 · API first</span><span class="d"><strong>The portal is just a client.</strong> Every button is a documented route with an OpenAPI schema, so a script can do everything a person can.</span></div>
-    <div class="layer"><span class="n">3 · AI native</span><span class="d"><strong>Agents are first-class users.</strong> Both portals serve MCP with the user's own identity, data products carry their meaning in a semantic model, and agent skills ship with the installer.</span></div>
+    <div class="layer"><span class="n">3 · AI native</span><span class="d"><strong>Agents are first-class users.</strong> Both portals serve MCP with the user's own identity, data products carry their meaning in a semantic model, and one command sets up a coding agent with the skills and MCP servers.</span></div>
     <div class="layer"><span class="n">4 · Open source</span><span class="d"><strong>No licences.</strong> Every building block is Apache-2.0 or MIT, and so is the platform. No vendor account and no trial clock.</span></div>
     <div class="layer"><span class="n">5 · Loosely coupled</span><span class="d"><strong>Open interfaces between the components.</strong> Iceberg REST, S3, OIDC and MCP, so you can replace one block without touching the others. Bigger capabilities come as extensions behind one contract, so the core stays small.</span></div>
   </div>
-  <aside class="notes">This is the lens for the rest of the talk. Clean UX: team members serve themselves; destructive actions ask for the exact name. API first: the UI has no private backdoor, the OpenAPI schema comes from the same code. AI native: MCP on both portals, tokens issued to each server's own MCP client, and agent skills in the Agent Skills format in the installation folder, such as semantic-model, notebooks, dbt-platform and ingestion. Loosely coupled: every connection between building blocks is an open standard, which is what makes swapping possible. The same idea one level up: Notebooks (marimo), Conversational BI, dbt pipelines, Ingestion, Replication, Maintenance, Evaluations, Machine Learning and OpenMetadata are extensions with their own release, and they reach the core only through Extension Bridge 1.1.0.</aside>
+  <aside class="notes">This is the lens for the rest of the talk. Clean UX: team members serve themselves; destructive actions ask for the exact name. API first: the UI has no private backdoor, the OpenAPI schema comes from the same code. AI native: MCP on both portals and every extension, tokens issued to each server's own MCP client, and agent skills in the Agent Skills format, such as semantic-model, notebooks, dbt-platform and ingestion. They come with the installer, and iceberg_connect.py init puts them, with AGENTS.md and the MCP servers, in a folder on any laptop that reaches a central platform. Loosely coupled: every connection between building blocks is an open standard, which is what makes swapping possible. The same idea one level up: Notebooks (marimo), Conversational BI, dbt pipelines, Ingestion, Replication, Maintenance, Evaluations, Machine Learning and OpenMetadata are extensions with their own release, and they reach the core only through Extension Bridge 1.1.0.</aside>
 </section>
 
 <section class="title">
@@ -303,14 +303,14 @@
       <tr><td>Catalog and permissions</td><td>Apache Polaris</td><td class="num">1.9.1</td><td class="mono">Apache-2.0</td><td>Lakekeeper, Nessie, Gravitino, Unity Catalog OSS, AWS Glue</td></tr>
       <tr><td>Identity (OIDC)</td><td>Keycloak</td><td class="num">26.8.2</td><td class="mono">Apache-2.0</td><td>Entra ID, Okta, any OIDC provider</td></tr>
       <tr><td>Object storage (S3 API)</td><td>RustFS</td><td class="num">1.0.7</td><td class="mono">Apache-2.0</td><td>AWS S3, MinIO, Ceph, Cloudflare R2, on-prem</td></tr>
-      <tr><td>Catalog metadata store</td><td>PostgreSQL</td><td class="num">18</td><td class="mono">PostgreSQL</td><td>Managed Postgres anywhere</td></tr>
+      <tr><td>Catalog metadata store</td><td>PostgreSQL</td><td class="num">19</td><td class="mono">PostgreSQL</td><td>Managed Postgres anywhere</td></tr>
       <tr><td>Query engine &amp; SQL workbench</td><td>DuckDB (isolated <code>sql-worker</code>), reads and writes</td><td class="num">2.0.1</td><td class="mono">MIT</td><td>Trino, Spark, Flink, Polars, ClickHouse</td></tr>
-      <tr><td>Portals and API</td><td>FastAPI, Python 3.14 (no Docker socket)</td><td class="num">0.162</td><td class="mono">MIT</td><td>Built here, deliberately thin.</td></tr>
+      <tr><td>Portals and API</td><td>FastAPI, Python 3.14 (no Docker socket)</td><td class="num">0.165</td><td class="mono">MIT</td><td>Built here, deliberately thin.</td></tr>
       <tr><td>Semantic models</td><td>Apache Ossie (incubating), stored by Polaris</td><td class="num">spec 0.3.0.dev0</td><td class="mono">Apache-2.0</td><td>Any tool that reads the open specification</td></tr>
       <tr><td>Agent interface</td><td>Model Context Protocol, Python SDK</td><td class="num">2.3</td><td class="mono">MIT</td><td>Any MCP client: Claude Code, IDEs, a custom agent</td></tr>
       <tr><td>Notebooks (extension)</td><td>marimo, PyIceberg, Polars, DuckDB, dlt (via Bridge 1.1.0 <code>user-tokens</code>)</td><td class="num">0.26.0</td><td class="mono">Apache-2.0</td><td>Jupyter, VS Code, any Python client</td></tr>
-      <tr><td>Conversational BI (extension)</td><td>Pydantic AI, CopilotKit, Chart.js, DuckDB</td><td class="num">2.66 · 1.84 · 4.6 · 2.0.1</td><td class="mono">MIT</td><td>Any LLM provider: OpenAI, Anthropic, Gemini, Bedrock</td></tr>
-      <tr><td>dbt pipelines (extension)</td><td>dbt v2 OSS on DuckDB</td><td class="num">2.0.8 · 2.0.1</td><td class="mono">Apache-2.0</td><td>Any dbt adapter for an Iceberg engine</td></tr>
+      <tr><td>Conversational BI (extension)</td><td>Pydantic AI, CopilotKit, Chart.js, DuckDB</td><td class="num">2.78 · 1.84 · 4.6 · 2.0.1</td><td class="mono">MIT</td><td>Any LLM provider: OpenAI, Anthropic, Gemini, Bedrock</td></tr>
+      <tr><td>dbt pipelines (extension)</td><td>dbt v2 OSS on DuckDB</td><td class="num">2.0.11 · 2.0.1</td><td class="mono">Apache-2.0</td><td>Any dbt adapter for an Iceberg engine</td></tr>
       <tr><td>Ingestion &amp; Replication (extensions)</td><td>dlt (API/SQL/files) · OLake (CDC, beta)</td><td class="num">1.32 · OLake</td><td class="mono">Apache-2.0</td><td>Airbyte, Meltano, Debezium, any Iceberg REST writer</td></tr>
       <tr><td>Maintenance &amp; ML (extensions)</td><td>Apache iceberg-go · XGBoost / scikit-learn</td><td class="num">Go · Python</td><td class="mono">Apache-2.0</td><td>Apache Amoro, Spark procedures, any ML runner</td></tr>
       <tr><td>Data catalog (extension)</td><td>OpenMetadata, fed through its REST API</td><td class="num">2.1.1</td><td class="mono">Apache-2.0</td><td>DataHub, Unity Catalog OSS, Apache Atlas</td></tr>
@@ -337,7 +337,7 @@
       <rect class="hi" x="280" y="280" width="240" height="100" rx="8"/><text class="hi" x="400" y="320" text-anchor="middle">User portal :3002</text><text class="sub" x="400" y="348" text-anchor="middle">FastAPI · catalog, SQL, shares</text>
       <rect x="600" y="160" width="220" height="80" rx="8"/><text x="710" y="195" text-anchor="middle">Keycloak</text><text class="sub" x="710" y="222" text-anchor="middle">OIDC · people and agents</text>
       <rect class="hi" x="600" y="300" width="220" height="80" rx="8"/><text class="hi" x="710" y="335" text-anchor="middle">Apache Polaris</text><text class="sub" x="710" y="362" text-anchor="middle">Iceberg REST · semantic models</text>
-      <rect x="920" y="300" width="240" height="80" rx="8"/><text x="1040" y="335" text-anchor="middle">PostgreSQL 18</text><text class="sub" x="1040" y="362" text-anchor="middle">catalog metadata only</text>
+      <rect x="920" y="300" width="240" height="80" rx="8"/><text x="1040" y="335" text-anchor="middle">PostgreSQL 19</text><text class="sub" x="1040" y="362" text-anchor="middle">catalog metadata only</text>
       <rect class="hi" x="920" y="420" width="240" height="80" rx="8"/><text class="hi" x="1040" y="455" text-anchor="middle">RustFS (S3)</text><text class="sub" x="1040" y="482" text-anchor="middle">buckets · saved SQL queries</text>
       <rect x="600" y="420" width="220" height="80" rx="8"/><text x="710" y="455" text-anchor="middle">sql-worker :3021</text><text class="sub" x="710" y="482" text-anchor="middle">isolated DuckDB 2.0.1</text>
       <line x1="200" y1="90" x2="280" y2="90"/>
@@ -430,9 +430,8 @@
   <h2>The catalog, for an AI agent</h2>
   <div class="cols-asym">
     <div>
-      <pre style="font-size:0.6em"><code data-noescape>claude mcp add --transport http \
-  --client-id iceberg-user-mcp \
-  iceberg-user http://localhost:3002/mcp</code></pre>
+      <pre style="font-size:0.6em"><code data-noescape>uv run https://users.example.com/iceberg_connect.py \
+  init iceberg</code></pre>
       <table class="api" style="margin-top:32px;font-size:0.62em"><tbody>
         <tr><td class="mono">list_databases</td><td>Teams, the role in each, owned and shared databases</td></tr>
         <tr><td class="mono">list_namespaces · list_tables</td><td>Only what the grants allow</td></tr>
@@ -446,14 +445,14 @@
       </tbody></table>
     </div>
     <ul style="font-size:0.9em">
+      <li>One command sets up a folder with <code>AGENTS.md</code>, the agent skills and the MCP servers, for Claude Code, Codex, Copilot, OpenCode and Antigravity.</li>
       <li>The agent signs in through Keycloak as <em>you</em>: a public client with PKCE, no secret to store.</li>
-      <li>Every call runs with your Polaris grants, so the agent sees exactly what you see and nothing more.</li>
+      <li>Every call runs with your Polaris grants, so the agent sees exactly what you see and nothing more; a shared database stays read-only.</li>
       <li>Governed questions go to <code>query_semantic_model</code> first so metrics stay agreed; ad-hoc read and write SQL are separate tools running in the isolated <code>sql-worker</code>.</li>
-      <li>A shared database stays read-only for the agent too.</li>
       <li>Destructive tools are marked as such, and the agent is told to ask before using them.</li>
     </ul>
   </div>
-  <aside class="notes">Any MCP client works: Claude Code, Codex, an IDE, or your own agent. The agent reads the model with describe_semantic_model and answers with query_semantic_model, which compiles the agreed metric SQL and runs it read-only with the user's grants. Model Context Protocol over streamable HTTP at /mcp on the user portal. Tokens must be issued to the iceberg-user-mcp client (azp check), so a browser session token cannot be replayed here. Signature, issuer, audience and expiry are verified and the user is mapped to their Polaris principal on every call. Keycloak accepts any loopback callback port and no remote host, unless an administrator adds a hosted client's exact callback.</aside>
+  <aside class="notes">The platform runs centrally; the command comes from Getting started in the user portal, with the platform's address filled in. iceberg_connect.py update brings the folder in line again later and keeps files you changed. Each extension serves its own skill, so a skill always matches the tools that extension runs. Any MCP client works: Claude Code, Codex, an IDE, or your own agent; for other agents, register the server address and client ID from Getting started. The agent reads the model with describe_semantic_model and answers with query_semantic_model, which compiles the agreed metric SQL and runs it read-only with the user's grants. Model Context Protocol over streamable HTTP at /mcp on the user portal. Tokens must be issued to the iceberg-user-mcp client (azp check), so a browser session token cannot be replayed here. Signature, issuer, audience and expiry are verified and the user is mapped to their Polaris principal on every call. Keycloak accepts any loopback callback port and no remote host, unless an administrator adds a hosted client's exact callback.</aside>
 </section>
 
 <section>
@@ -491,7 +490,7 @@
       <text class="never" x="520" y="482">secrets · storage keys · core source code</text><text class="never" x="520" y="502">container names · the Polaris management API</text>
     </svg>
   </div>
-  <aside class="notes">This is the loosely coupled principle one level up. The core stays small and Docker-socket-free: catalog, storage, identity, portals and the built-in SQL workbench. Heavier or specialized capabilities — Notebooks (marimo), Conversational BI, dbt pipelines, Ingestion (dlt), Replication (OLake), Maintenance, Evaluations, Machine Learning and OpenMetadata — are extensions with their own release, behind Bridge 1.1.0. Scheduled extensions use automation principals (one per team and environment, enabled by its admins). Interactive extensions like Notebooks use Bridge 1.1.0's user-tokens capability: a short-lived personal Polaris token minted for the signed-in user and scoped strictly to one team and one environment, so notebooks still sign in as the person while keeping the core lean. OpenMetadata uses only listings (metadata, never data). Any producer can describe a table with the table-property conventions, which the catalog shows as Produced by.</aside>
+  <aside class="notes">This is the loosely coupled principle one level up. The core stays small and Docker-socket-free: catalog, storage, identity, portals and the built-in SQL workbench. Heavier or specialized capabilities are extensions with their own release: Notebooks (marimo), Conversational BI, dbt pipelines, Ingestion (dlt), Replication (OLake), Maintenance, Evaluations, Machine Learning and OpenMetadata. They reach the core only through Bridge 1.1.0. Scheduled extensions use automation principals (one per team and environment, enabled by its admins). Interactive extensions like Notebooks use Bridge 1.1.0's user-tokens capability: a short-lived personal Polaris token minted for the signed-in user and scoped strictly to one team and one environment, so notebooks still sign in as the person while keeping the core lean. OpenMetadata uses only listings (metadata, never data). Any producer can describe a table with the table-property conventions, which the catalog shows as Produced by.</aside>
 </section>
 
 <section class="shot-slide">
@@ -511,7 +510,7 @@
       <li>The user portal, SQL workbench, Polaris and MCP all work with <em>that user's</em> Keycloak token. Core portals run as UID 10001 on a read-only root with <strong>no Docker socket</strong>.</li>
       <li>Free-form DuckDB SQL runs in an isolated <code>sql-worker</code> container with no platform secrets and no host filesystem access.</li>
       <li>Polaris vends short-lived, table-scoped S3 credentials; engines and notebooks never see bucket root keys.</li>
-      <li>Notebooks (marimo) runs on its own extension origin, with each session in an isolated container using Bridge 1.1.0 scoped personal tokens (<code>user-tokens</code>) — one team, one environment, read or write enforced by Polaris.</li>
+      <li>Notebooks (marimo) runs on its own extension origin, with each session in an isolated container using Bridge 1.1.0 scoped personal tokens (<code>user-tokens</code>): one team, one environment, read or write enforced by Polaris.</li>
     </ul>
     <ul>
       <li>Revoking a membership stops affected sessions within 30 seconds.</li>
@@ -528,15 +527,19 @@
   <p class="secondary">A load forecast written in a notebook, given meaning by its contract, shared, listed in a data catalog and asked about in a chat.</p>
 </section>
 
-<section>
-  <div class="label">03 · Demo · Notebook</div>
-  <h2>A notebook checks the data product, then writes it</h2>
-  <ul>
-    <li>Example notebook 09 runs in the Notebooks extension on the <code>grid-sensors</code> database, signed in as the person.</li>
-    <li>Polars generates the forecast lazily and derives the congestion outlook per asset, feeder and substation.</li>
-    <li>The contract's quality checks run as SQL. Only when every check has zero violations does the notebook write the eight Iceberg tables.</li>
-  </ul>
-  <aside class="notes">The demo product is a synthetic medium-voltage load forecast for network architects: six substations, 48 feeders and 288 assets, a forecast per asset, year and direction from 2026 to 2040, and a precomputed congestion outlook that says when each asset becomes congested and how badly. It is example notebook 09, which every team gets in its notebook workspace. One contract file, grid_forecast.product.yaml, defines the product: the tables, a description for every column, keys, joins, metrics and quality checks. The notebook generates every row, derives the congestion outlook and runs the contract's SQL checks; only when all of them pass does it write the eight Iceberg tables, partitioned by year. The notebook's engine is just an example: any engine with an Iceberg writer works the same way. Polaris checks sander's identity and vends storage credentials scoped to each table. A rerun overwrites the rows of the same tables, so their history and shares survive.</aside>
+<section class="shot-slide">
+  <div class="head"><span class="label">03 · Demo · Notebook</span><h2>A notebook checks the data product, then writes it</h2></div>
+  <div class="fig two">
+    <img class="shot" src="screenshots/63-user-notebook-polars.png" alt="Example notebook 09 in the Notebooks extension on the grid-sensors database: Polars expressions derive the congestion outlook per asset, feeder and substation">
+    <img class="shot" src="screenshots/66-user-notebook-polars-quality.png" alt="Example notebook 09: the contract's quality checks, run as SQL, all with zero violations, before the tables are written to Iceberg">
+  </div>
+  <aside class="notes">Example notebook 09 runs in the Notebooks extension on the grid-sensors database, in its own container, signed in as sander with a personal catalog token for one team and environment. The demo product is a synthetic medium-voltage load forecast for network architects: six substations, 48 feeders and 288 assets, a forecast per asset, year and direction from 2026 to 2040, and a precomputed congestion outlook that says when each asset becomes congested and how badly. It is example notebook 09, which every team gets in its notebook workspace. One contract file, grid_forecast.product.yaml, defines the product: the tables, a description for every column, keys, joins, metrics and quality checks. The notebook generates every row, derives the congestion outlook and runs the contract's SQL checks; only when all of them pass does it write the eight Iceberg tables, partitioned by year. The notebook's engine is just an example: any engine with an Iceberg writer works the same way. Polaris checks sander's identity and vends storage credentials scoped to each table. A rerun overwrites the rows of the same tables, so their history and shares survive.</aside>
+</section>
+
+<section class="shot-slide">
+  <div class="head"><span class="label">03 · Demo · SQL workbench</span><h2>The team checks the tables with SQL, in the browser</h2></div>
+  <div class="fig"><img class="shot" src="screenshots/78-user-sql-workbench.png" alt="SQL workbench in the user portal: a read-only DuckDB query on grid-sensors joins the congestion outlook to assets, feeders and substations and counts the offtake congestion points per substation, with the result grid below"></div>
+  <aside class="notes">The SQL page of the user portal runs DuckDB SQL on the team's databases and received shares, with the user's own grants. It starts in Read-only; writers switch to Write to create and change tables and views. Queries run in the sql-worker container, on an internal network with only Polaris, RustFS and the user portal: no internet, no platform secrets, and CREATE SECRET is refused. Saved queries are kept per team in RustFS, and results export as CSV or Parquet. AI agents get the same with run_sql_read and run_sql_write. This is ad-hoc SQL; the agreed answer comes from the semantic model on the next slide.</aside>
 </section>
 
 <section>
@@ -615,7 +618,7 @@
     <li><strong>Meaning belongs next to the data.</strong> A semantic model is part of the data product: owned by the team, checked before it is published, and shared and governed like the tables.</li>
     <li><strong>Self-service only works with clear ownership.</strong> Teams create, own and share their databases, while the platform team owns the building blocks.</li>
     <li><strong>Agents use the same front door.</strong> They get the same identity and grants as the people they work for.</li>
-    <li><strong>Keep the core small, grow through extensions.</strong> New capabilities such as Notebooks (marimo), Conversational BI, dbt pipelines, Ingestion, Replication, Maintenance, Machine Learning and OpenMetadata come with their own release, behind one versioned contract (Bridge 1.1.0).</li>
+    <li><strong>Keep the core small, grow through extensions.</strong> New capabilities such as Notebooks (marimo), Conversational BI, dbt pipelines, Ingestion, Replication, Maintenance, Evaluations, Machine Learning and OpenMetadata come with their own release, behind one versioned contract (Bridge 1.1.0).</li>
   </ul>
 </section>
 
