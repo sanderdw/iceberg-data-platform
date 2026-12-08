@@ -78,7 +78,7 @@ These matter most in classes.
 - The extensions' sign-in, Bridge client and launcher code, and the semantic query engine, are copied between projects by hand, and the copies already differ.
 - The token checks of the Bridge and the extensions have no unit tests; only the Docker smoke tests cover them.
 - The extensions' SQLite stores have no schema versions, and dbt keeps every run record.
-- The portals' REST APIs accept only a session cookie, so scripts have no first-class way to call them.
+- The portals' REST APIs accept only a session cookie, so scripts have no supported way to call them.
 
 *Priority: low.*
 

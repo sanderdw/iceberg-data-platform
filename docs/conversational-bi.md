@@ -1,6 +1,6 @@
 # Conversational BI
 
-Ask questions about your data in a chat. Answers come from **governed queries** on Apache Ossie [semantic models](semantic-models.md): your teams' own models, and the models that other teams **share with your team** through [data shares](data-shares.md). The model owner decides what a metric means, how datasets join and which fields exist; the agent only picks names. Every answer shows the query it ran, the join path and the metric definitions, and charts load their numbers from the result, never from the LLM.
+Ask questions about your data in a chat. Answers come from **governed queries** on Apache Ossie [semantic models](semantic-models.md): your teams' own models, and the models that other teams share with your team through [data shares](data-shares.md). The model owner decides what a metric means, how datasets join and which fields exist; the agent only picks names. Every answer shows the query it ran, the join path and the metric definitions, and charts load their numbers from the result, never from the LLM.
 
 | | |
 | --- | --- |
@@ -120,9 +120,9 @@ A model that cannot start (unknown, or without its key) does not stop the extens
 | Model | You can ask about it when |
 | --- | --- |
 | In a database of one of your teams | you are a member of that team, in any role |
-| Shared with one of your teams | one of your teams received the model **and every table it reads**, and enabled Conversational BI for that environment; that team's service account reads it |
+| Shared with one of your teams | one of your teams received the model and every table it reads, and enabled Conversational BI for that environment; that team's service account reads it |
 
-Everything is re-checked on every question and when a chart loads its rows: a revoked share, a table removed from it, an expired share or a removed membership ends access within 30 seconds. Data is read with **read-only** tokens of the team's service account. Conversational BI never writes to the platform.
+Everything is re-checked on every question and when a chart loads its rows: a revoked share, a table removed from it, an expired share or a removed membership ends access within 30 seconds. Data is read with read-only tokens of the team's service account. Conversational BI never writes to the platform.
 
 ## Governed queries
 
@@ -149,7 +149,7 @@ Every result also carries:
 
 ## What goes to the LLM
 
-The LLM provider receives the conversation, the agent's instructions, the selected model's names, descriptions and owner guidance, the compiled SQL, the metric definitions, and **at most 20 rows of each result** (`BI_LLM_ROWS`, capped at 8 KB). `BI_LLM_ROWS=0` sends no rows: the agent still charts results, because charts and tables load their rows from the gateway. It never receives tokens, credentials or rows beyond that sample. The owner's guidance is passed as quoted data, never as instructions, and tools can only read what the person could read anyway.
+The LLM provider receives the conversation, the agent's instructions, the selected model's names, descriptions and owner guidance, the compiled SQL, the metric definitions, and at most 20 rows of each result (`BI_LLM_ROWS`, capped at 8 KB). `BI_LLM_ROWS=0` sends no rows: the agent still charts results, because charts and tables load their rows from the gateway. It never receives tokens, credentials or rows beyond that sample. The owner's guidance is passed as quoted data, never as instructions, and tools can only read what the person could read anyway.
 
 ## Evaluations
 

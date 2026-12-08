@@ -35,7 +35,7 @@ For an LLM judge, put `JUDGE_MODEL` (a Pydantic AI model string) and its provide
 
 Every change to the cases is a new version, so a run always says which cases it used.
 
-A run only counts when the agent actually answered. If more than 5% of the questions got no answer, such as under an LLM rate limit, the run is marked **Not reliable**: it has no pass rate, stays out of the result tables, and can't be compared. Otherwise the few unanswered questions are left out of the pass rate, and a comparison shows them as `no_answer`, never as broken.
+A run only counts when the agent answered. If more than 5% of the questions got no answer, such as under an LLM rate limit, the run is marked **Not reliable**: it has no pass rate, stays out of the result tables, and can't be compared. Otherwise the few unanswered questions are left out of the pass rate, and a comparison shows them as `no_answer`, never as broken.
 
 ## Results in your lakehouse
 

@@ -1,6 +1,6 @@
 # Resource model
 
-Polaris is the single source of truth. Users, teams, databases and data shares are Polaris records, stored in the `polaris` PostgreSQL database. There is no separate application database. A fresh installation has no teams, users or databases.
+Users, teams, databases and data shares are Polaris records, stored in the `polaris` PostgreSQL database. There is no separate application database. A fresh installation has no teams, users or databases.
 
 | Concept | Polaris representation | Application properties |
 | --- | --- | --- |

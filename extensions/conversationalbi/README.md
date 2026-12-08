@@ -1,7 +1,7 @@
 # Conversational BI for the Iceberg Data Platform
 
 Ask questions about your data in a chat. Answers come from **governed queries** on Apache Ossie
-semantic models: your teams' own models, and the models that other teams **share with your team**
+semantic models: your teams' own models, and the models that other teams share with your team
 through data shares. The model owner decides what a metric means, how datasets join and which
 fields exist; the agent only picks names. Every answer shows the query it ran, the join path and
 the metric definitions, and charts load their numbers from the result, never from the LLM.

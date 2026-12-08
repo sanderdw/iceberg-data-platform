@@ -1,6 +1,6 @@
 # Publishing a release
 
-The `Release` workflow publishes two core container images (`ghcr.io/sanderdw/iceberg-data-platform-{portal,users}` — `sql-worker` reuses `users`), the Helm chart (`oci://ghcr.io/sanderdw/charts/iceberg-data-platform`) and the source and installation archives. Local tooling only prepares artifacts. A coding agent can run a whole release with the [`release` skill](https://github.com/sanderdw/iceberg-data-platform/blob/main/.claude/skills/release/SKILL.md).
+The `Release` workflow publishes two core container images (`ghcr.io/sanderdw/iceberg-data-platform-{portal,users}`; `sql-worker` reuses `users`), the Helm chart (`oci://ghcr.io/sanderdw/charts/iceberg-data-platform`) and the source and installation archives. Local tooling only prepares artifacts. A coding agent can run a whole release with the [`release` skill](https://github.com/sanderdw/iceberg-data-platform/blob/main/.claude/skills/release/SKILL.md).
 
 | Channel | Published by | Release | Image tags | Installer |
 | --- | --- | --- | --- | --- |

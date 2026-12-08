@@ -1,6 +1,6 @@
 # dbt pipelines
 
-dbt v2 pipelines for your teams' tables. The extension is **API and MCP first**: AI agents create projects, commit models, compile, build, test and schedule, and people watch the pipelines in a viewer, where writers can also edit a model on a branch.
+dbt v2 pipelines for your teams' tables. The extension is API and MCP first: AI agents create projects, commit models, compile, build, test and schedule, and people watch the pipelines in a viewer, where writers can also edit a model on a branch.
 
 | | |
 | --- | --- |

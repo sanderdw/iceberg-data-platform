@@ -2,7 +2,7 @@
 
 **Notebooks** is an [extension](extensions.md) that runs interactive [marimo](https://marimo.io/) Python notebooks against your team's Iceberg databases and received shares. It runs at http://localhost:3016 (or `https://notebooks.<domain>` on Kubernetes) and opens from **Apps** in the header.
 
-Unlike scheduled extensions that run as a team service account, every notebook session signs in **as you**: the Notebooks gateway asks the [Extension Bridge](develop/extension-bridge.md) (`POST /bridge/v1/teams/{team}/tokens`) for a short-lived Polaris catalog token scoped to **your** Keycloak identity, **one** team and **one** environment. Readers stay read-only in Polaris; writers can write only where their own role allows it.
+Unlike scheduled extensions that run as a team service account, every notebook session signs in as you: the Notebooks gateway asks the [Extension Bridge](develop/extension-bridge.md) (`POST /bridge/v1/teams/{team}/tokens`) for a short-lived Polaris catalog token scoped to your Keycloak identity, one team and one environment. Readers stay read-only in Polaris; writers can write only where their own role allows it.
 
 ## Install
 

@@ -84,7 +84,7 @@ default) for one, and only then reports "Query slots are busy" or "Preview slots
 **Why MCP calls wait:** Agents often ask several questions at once. When MCP calls failed straight
 away, four of six parallel questions failed, and agents retried in a loop or gave up.
 
-The portal's own **Preview** button still fails at once with HTTP 429, because a person can simply
+The portal's own **Preview** button still fails at once with HTTP 429, because a person can
 click again. Raise `USER_QUERY_SLOTS` when the host has the memory for it. Both settings are in
 [configuration](configuration.md).
 

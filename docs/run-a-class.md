@@ -36,7 +36,7 @@ The archive holds the [`kubernetes-install` skill](agent-skills.md) and the othe
 
 The prompt covers the two choices that matter for a class:
 
-- **SQL vs. Notebooks.** Every participant gets the built-in **SQL** workbench immediately in the core user portal, with zero per-user pod overhead. If the class also uses Python notebooks, install the [Notebooks (marimo) extension](notebooks.md) and set `notebooks.maxConcurrent` on its chart to the class size (each open notebook runs one pod requesting 512 MiB and using up to 2 GiB). Each participant can run at most `notebooks.maxPerUser` notebooks at once, 3 by default.
+- **SQL vs. Notebooks.** Every participant gets the built-in SQL workbench in the core user portal, with no pod per participant. If the class also uses Python notebooks, install the [Notebooks (marimo) extension](notebooks.md) and set `notebooks.maxConcurrent` on its chart to the class size (each open notebook runs one pod requesting 512 MiB and using up to 2 GiB). Each participant can run at most `notebooks.maxPerUser` notebooks at once, 3 by default.
 - **Extensions.** Install only the ones the class uses. Conversational BI and the Machine Learning chat answer every participant on your LLM key, at your cost.
 
 ## 2. Sign in as the platform administrator
