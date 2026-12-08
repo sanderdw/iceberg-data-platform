@@ -1,6 +1,6 @@
 # The isolated run image. Built with context extensions/ml. Each run reaches only the platform's catalog
 # and storage, on an internal network without internet.
-FROM ghcr.io/astral-sh/uv:0.13.12 AS uv
+FROM ghcr.io/astral-sh/uv:0.13.13 AS uv
 FROM python:3.14.10-slim
 COPY --from=uv /uv /usr/local/bin/uv
 WORKDIR /opt/runner

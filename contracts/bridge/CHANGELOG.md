@@ -1,12 +1,12 @@
 # Bridge contract changelog
 
-## 1.1.0 - unreleased
+## 1.1.0 - 2026-12-08
 
 Additive change (see [COMPATIBILITY.md](COMPATIBILITY.md)):
 
 - Added capability `user-tokens` and `POST /teams/{team}/tokens` (`operationId: createUserCatalogToken`): mints a short-lived Polaris catalog token acting as the signed-in user (`portal-...`), scoped strictly to one team, one environment, and the requested `read` or `write` access level (including read-only team shares received in that environment). Requires a live linked user token, team membership, sufficient role for `write` (else 403 `forbidden_role`), and an active extension enablement for that team and environment (else 409 `extension_not_enabled`). A membership change while the token is minted answers 409 `conflict`. The token lasts `POLARIS_TOKEN_LIFETIME`, reported in `expiresIn`.
 
-## 1.0.0 - unreleased
+## 1.0.0 - 2026-12-08
 
 Released with core 1.0.0. The first stable contract (see [COMPATIBILITY.md](COMPATIBILITY.md)).
 

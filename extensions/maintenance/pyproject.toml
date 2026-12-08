@@ -1,6 +1,6 @@
 [project]
 name = "iceberg-maintenance"
-version = "0.0.1"
+version = "0.2.0"
 description = "Maintenance for the Iceberg Data Platform (beta): snapshot expiry, compaction, dangling deletes, manifests and orphan files for a team's Iceberg tables, with a UI, API and MCP server"
 readme = "README.md"
 license = "Apache-2.0"

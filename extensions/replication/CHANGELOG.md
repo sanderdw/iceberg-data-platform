@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.0.2 - 2026-12-08
 
 The REST API and the MCP tools follow the platform's one set of conventions. Nothing of the old shapes
 is kept: update scripts and agent instructions.

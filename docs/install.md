@@ -39,7 +39,7 @@ The installer can also add [Notebooks (marimo)](notebooks.md), [Conversational B
 Replace `latest/download` with `download/vX.Y.Z`. The bundle, Compose files and images are all pinned to that version:
 
 ```bash
-curl -fsSL https://github.com/sanderdw/iceberg-data-platform/releases/download/v0.9.12/install.sh | sh
+curl -fsSL https://github.com/sanderdw/iceberg-data-platform/releases/download/v1.0.0/install.sh | sh
 ```
 
 ## Test a branch

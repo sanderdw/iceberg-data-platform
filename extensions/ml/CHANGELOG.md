@@ -1,18 +1,14 @@
 # Changelog
 
-## Unreleased
-
-- **A conversation stays yours.** Each person keeps their 500 most recent conversation ids; starting many
-  conversations no longer pushes out someone else's, which could let another person take it over.
-- **Fixed: the Helm chart's Ingress** used a misspelled `apiVersion`, so installing with `ingress.enabled` failed.
-- **Serves its agent skill** at `/workspace/SKILL.md`, without sign-in, so `iceberg_connect.py init` and `update`
-  put it in a workspace on people's computers, next to the platform's skills.
-
-## 0.0.1 - 2026-12-01
+## 0.0.1 - 2026-12-08
 
 The first release: classification and regression on one table or view, for analysts who are new to machine
 learning. Needs the platform 1.0.0 or later (Bridge contract `>=1.0,<2`).
 
+- **A conversation stays yours.** Each person keeps their 500 most recent conversation ids, and nobody else
+  can take one over by starting many conversations.
+- **Serves its agent skill** at `/workspace/SKILL.md`, without sign-in, so `iceberg_connect.py init` and `update`
+  put it in a workspace on people's computers, next to the platform's skills.
 - **A launcher restart leaves a run running.** While a run goes on, a launcher that restarts or answers slowly
   doesn't end it as failed; a run that never reports back is stopped at its deadline. Stopping a run while the
   launcher is unreachable answers 503 `unavailable`.

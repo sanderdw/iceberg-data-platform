@@ -2,8 +2,8 @@ apiVersion: v2
 name: iceberg-maintenance
 description: Maintenance (beta) for the Iceberg Data Platform - the maintenance gateway and its launcher, with runs as Kubernetes Jobs.
 type: application
-version: 0.0.1
-appVersion: "0.0.1"
+version: 0.2.0
+appVersion: "0.2.0"
 kubeVersion: ">=1.32.0-0"
 home: https://sanderdw.github.io/iceberg-data-platform/maintenance/
 sources:

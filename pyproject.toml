@@ -1,6 +1,6 @@
 [project]
 name = "iceberg-platform-portal"
-version = "0.9.12"
+version = "1.0.0"
 description = "Team-based Apache Iceberg administration, catalog, SQL workbench and data sharing"
 readme = "README.md"
 license = "Apache-2.0"

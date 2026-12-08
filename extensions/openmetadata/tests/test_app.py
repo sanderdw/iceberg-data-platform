@@ -7,8 +7,8 @@ from tests.conftest import TOKEN, settings
 def test_without_openmetadata_settings_nothing_runs():
     with TestClient(create_app(settings(om_token=""))) as client:
         assert client.get("/api/health").json() == {"status": "ok", "sync": "not_configured", "lastErrorCode": None,
-                                                    "version": "0.1.4"}
-        assert client.get("/api/status").json() == {"version": "0.1.4", "state": "not_configured"}
+                                                    "version": "0.1.5"}
+        assert client.get("/api/status").json() == {"version": "0.1.5", "state": "not_configured"}
 
 
 def test_status_shows_counts_never_secrets():
@@ -40,4 +40,4 @@ def test_health_names_a_failing_sync_but_stays_up():
         response = client.get("/api/health")
     assert response.status_code == 200
     assert response.json() == {"status": "ok", "sync": "error", "lastErrorCode": "incompatible_contract",
-                               "version": "0.1.4"}
+                               "version": "0.1.5"}

@@ -3,7 +3,7 @@
 Keep your tables in shape: expire old snapshots, compact small data files, clean up delete files and manifests, and remove orphan files in a team's Apache Iceberg databases, on a schedule or on demand. The rules are [Apache Polaris policies](https://polaris.apache.org/), so the catalog holds them and every engine sees them; Maintenance runs them. People use the table health page; AI agents and scripts use the same capabilities through MCP and a REST API.
 
 !!! warning "Beta"
-    Maintenance 0.0.1 is the first version. Its runner uses an unreleased commit of [Apache iceberg-go](https://github.com/apache/iceberg-go). Try it on development databases first, and dry-run every policy.
+    Maintenance is in beta. Its runner uses an unreleased commit of [Apache iceberg-go](https://github.com/apache/iceberg-go). Try it on development databases first, and dry-run every policy.
 
 | | |
 | --- | --- |

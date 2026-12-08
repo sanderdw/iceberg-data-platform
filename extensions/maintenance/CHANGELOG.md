@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.0 - 2026-12-08
 
 The REST API and the MCP tools follow the platform's one set of conventions, and policies moved into
 Apache Polaris. Nothing of the old shapes or the old state is kept: set the policies again, and update

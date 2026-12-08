@@ -1,6 +1,6 @@
 [project]
 name = "iceberg-dbt"
-version = "0.1.4"
+version = "0.2.0"
 description = "dbt v2 pipelines for the Iceberg Data Platform: an API and MCP server for agents, and pipeline visualization"
 readme = "README.md"
 license = "Apache-2.0"

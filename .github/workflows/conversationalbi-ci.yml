@@ -39,7 +39,7 @@ jobs:
           persist-credentials: false
       - uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e # v10.4.1
         with:
-          version: '0.13.12'
+          version: '0.13.13'
           enable-cache: true
           cache-dependency-glob: extensions/conversationalbi/uv.lock
       - run: uv sync --locked
@@ -120,7 +120,7 @@ jobs:
           persist-credentials: false
       - uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e # v10.4.1
         with:
-          version: '0.13.12'
+          version: '0.13.13'
           enable-cache: true
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -206,7 +206,7 @@ jobs:
       - uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e # v10.4.1
         if: steps.core.outputs.tag
         with:
-          version: '0.13.12'
+          version: '0.13.13'
       - name: Start that platform release with the flights product
         if: steps.core.outputs.tag
         env:

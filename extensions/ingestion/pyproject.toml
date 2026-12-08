@@ -1,6 +1,6 @@
 [project]
 name = "iceberg-ingestion"
-version = "0.1.4"
+version = "0.2.0"
 description = "Ingestion (dlt) for the Iceberg Data Platform: declarative dlt pipelines that load REST APIs, databases and files into Iceberg, with a UI, API and MCP server"
 readme = "README.md"
 license = "Apache-2.0"

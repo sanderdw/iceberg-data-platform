@@ -7,7 +7,7 @@ service account and stops. People use the replications page; AI agents and scrip
 capabilities through MCP and a REST API. For REST APIs, files and one-time loads, use Ingestion
 (dlt).
 
-**0.0.1 is the first, beta release:** PostgreSQL only, and OLake has open issues that affect some
+**Replication is in beta:** PostgreSQL only, and OLake has open issues that affect some
 tables (see the known issues in [DECISIONS.md](DECISIONS.md)).
 
 This is an extension: its own Compose project (`iceberg-replication`) and Helm chart (`deploy/helm/iceberg-replication`, published as `oci://ghcr.io/sanderdw/charts/iceberg-replication`), dependencies, images, version

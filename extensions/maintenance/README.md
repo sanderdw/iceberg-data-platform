@@ -6,7 +6,7 @@ policies are Apache Polaris policies: a team administrator sets them per databas
 or tables, here or in Polaris itself; Maintenance runs them, on a schedule or on demand. People use the table
 health page, and AI agents and scripts use the same capabilities through MCP and a REST API.
 
-**0.0.1 is the first, beta release.** The runner pins a `main` commit of
+**Maintenance is in beta.** The runner pins a `main` commit of
 [Apache iceberg-go](https://github.com/apache/iceberg-go), whose maintenance actions are not all
 released yet. The platform's installer adds it with Docker Compose (`ICEBERG_EXTENSIONS=maintenance`), and on
 Kubernetes it has its own Helm chart. See [DECISIONS.md](DECISIONS.md).
