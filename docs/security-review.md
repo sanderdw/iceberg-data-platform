@@ -19,7 +19,7 @@ The portals read a database's owning team and environment from its Polaris catal
 
 ### Code a team member wrote runs with the viewer's session
 
-- **Notebooks** run on the Notebooks extension's own address (`:3016`, `notebooks.<domain>`), so notebook output can't reach the user portal's session, for example to create databases or data shares. Output a notebook renders still runs with the Notebooks session of whoever opens it, so teammates must trust each other's notebooks. *A known trade-off; the user portal is not affected.*
+- **Notebooks** run on the Notebooks extension's own address (`:3016`, `notebooks.<domain>`), so notebook output can't reach the user portal's session, for example to create databases or data shares. Notebook pages share that address with the Notebooks API, though, so output a notebook renders, such as a widget, runs with the Notebooks session of whoever opens it. A notebook a team member saved in the shared team folder can then read and write the viewer's files, and start notebooks in the viewer's other teams and environments and run code there with the viewer's access. Serving notebook pages from a hostname of their own, as JupyterHub does with subdomains, removes it. Until then, people should open only notebooks they trust. *A known limit; priority: medium.*
 - **The dbt docs site** runs scripts on the dbt viewer's address. Since 0.9.9 it serves only successful docs runs of a revision that was the head of `main`, so the risk is limited to code an Administrator merged. A separate origin, or a sandboxed page, removes it. *Priority: medium.*
 
 ### Data and text from other teams are trusted too far
@@ -60,6 +60,7 @@ These matter most in classes.
 - Keycloak clients keep the default full scope, so tokens of other first-party clients also carry the `platform-admin` role.
 - The extensions' browser sign-in keeps its state on the server only, not bound to the browser, which allows signing a victim in to the attacker's account.
 - A flood of sign-in attempts from many addresses can push out other people's sign-ins in progress.
+- The extensions keep their sign-ins in memory. Restarting or upgrading an extension signs everyone out of it, and the refresh tokens of those sign-ins stay in Keycloak as offline sessions, unrevoked, until 30 days without use end them. A shared session store, or revoking at shutdown, removes it.
 - Rotating the portal client secrets or the Keycloak administrator password in `.env` breaks sign-in or startup, because Keycloak only reads them when the realm is first created.
 
 *Priority: low to medium.*

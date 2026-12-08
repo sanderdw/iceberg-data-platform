@@ -32,7 +32,9 @@ Each notebook runs for one database in its own isolated container (a dedicated P
 
 A notebook belongs to you, not to the browser tab that started it. It keeps renewing its catalog token as long as you have a credential at the Notebooks gateway: your browser session, or else a bearer token you sent to its API or MCP server within the last few minutes. Your browser session lasts up to 90 days and ends after 30 days without use; you sign in again only when Keycloak refuses to renew it. Signing out stops your notebooks, unless you still have such a bearer token. When a team administrator removes you from the team or lowers your role, your running notebooks follow at their next token renewal, and disabling Notebooks for an environment stops the notebooks running there.
 
-Running notebooks are kept in the gateway's memory, so restarting the Notebooks gateway stops them all. The files in the team's volume stay.
+Running notebooks and sign-ins are kept in the gateway's memory, so restarting or upgrading the Notebooks gateway stops every notebook and signs everyone out. The files in the team's volume stay. The next page you open signs you in again without asking, as long as your Keycloak sign-in in this browser lasts.
+
+**Open only notebooks you trust.** A notebook page opens on the Notebooks address itself, so code in a notebook's output, such as a widget, runs with your Notebooks session when you open it. A notebook a teammate saved in the team's folder can therefore use the Notebooks API as you: read and write files, and start notebooks in your other teams and environments and run code in them with your access. Serving notebook pages from a hostname of their own, as JupyterHub does with subdomains, would close this; Notebooks doesn't do that. The user portal and the other extensions run on other addresses and are not affected.
 
 Notebooks have internet access. Packages you install with marimo's package installer (uv) go to `/tmp/packages` and disappear when the container stops. For permanent dependencies, add them to `extensions/notebooks/pyproject.toml` (`runner` group) and rebuild the runner image.
 
