@@ -41,7 +41,7 @@ dev = [
 ]
 data = ["pyiceberg[pyarrow,duckdb]>=0.12.0", "numpy>=2.5.5"]
 # The documentation site; see docs/develop/contributing.md.
-docs = ["zensical==0.1.4"]
+docs = ["zensical==0.1.5"]
 users = [
     "duckdb==2.0.1",
     "pytz>=2026.6",
