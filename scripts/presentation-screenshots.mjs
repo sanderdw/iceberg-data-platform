@@ -667,7 +667,7 @@ try {
     await input.fill(CBI_QUESTION);
     await input.press('Enter');
     await bi.locator('.query-card').first().waitFor({timeout: 120000});
-    await bi.locator('.gen-card canvas[role=img]').first().waitFor({timeout: 120000});
+    await bi.locator('.chart-box canvas[role=img]').first().waitFor({timeout: 120000});
     // Chart labels are drawn on the canvas, so a feeder name in the page text means the written answer has arrived.
     await bi.getByText(/Dockside-4 Church/).first().waitFor({timeout: 120000});
     await bi.waitForTimeout(3000);
@@ -689,7 +689,7 @@ try {
     await input.fill(POLARS_QUESTION);
     await input.press('Enter');
     await bi.locator('.query-card').first().waitFor({timeout: 120000});
-    await bi.locator('.gen-card canvas[role=img]').first().waitFor({timeout: 120000}).catch(() => {});
+    await bi.locator('.chart-box canvas[role=img]').first().waitFor({timeout: 120000}).catch(() => {});
     // The written answer names the substation with the most congestion points.
     await bi.getByText(/Dunmore|SS-DUN/).first().waitFor({timeout: 120000});
     await bi.waitForTimeout(3000);

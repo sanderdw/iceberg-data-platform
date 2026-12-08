@@ -1,6 +1,6 @@
 # Presentation
 
-reveal.js deck about the platform, with screenshots captured from a fresh local stack on 2026-12-08; the Conversational BI answers (55, 56, 76, 77) are still from 2026-10-14.
+reveal.js deck about the platform, with screenshots captured from a fresh local stack on 2026-12-08.
 
 - `index.html`, the deck. Styled after the [Nothing design skill](https://github.com/dominikmartn/nothing-design-skill): OLED black, Doto for hero moments, Space Grotesk body, Space Mono labels, no shadows or gradients. reveal.js 6.0 loads from cdnjs, so an internet connection is needed the first time.
 - `grid/`, the demo data and the agent session: `grid_sensors.py` writes a synthetic SCADA export (Parquet), `load.sql` loads it with the DuckDB CLI, `semantic-models/grid_sensors/` holds the semantic-model skill's work files, and `transcript.md` the session. The deck no longer shows this agent run; the semantic-models promo and the capture script's grid sensor shots still use it.
