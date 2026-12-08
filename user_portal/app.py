@@ -37,7 +37,7 @@ from .mcp_server import create_mcp
 from .preview import run_preview
 from .sql.executor import SqlExecutor
 from .sql.service import SqlService
-from .sql.store import SqlStore
+from .sql.store import RustFsSavedQueryBackend, SqlStore
 
 PUBLIC = Path(__file__).parent / "public"
 # Served from the administration portal's public/ (the design system and the menus are copies of contracts/ there).
@@ -133,7 +133,8 @@ def create_app(
 ):
     directory = directory or UserDirectory(os.environ)
     if sql_service is None:
-        sql_store = SqlStore(getattr(directory.metadata, "storage", None))
+        cache_mb = max(16, int(float(os.environ.get("SQL_RESULT_CACHE_MB") or 128)))
+        sql_store = SqlStore(RustFsSavedQueryBackend(directory.metadata.storage), cache_bytes=cache_mb * 1024 * 1024)
         sql_exec = sql_executor or SqlExecutor(os.environ)
         sql_service = SqlService(directory, sql_store, sql_exec, os.environ)
     sessions, attempts = {}, {}

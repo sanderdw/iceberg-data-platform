@@ -12,7 +12,7 @@ Out of the box every portal listens on `127.0.0.1` only. This skill starts two f
 - **Participants** need only the user portal address. It also carries the Iceberg catalog and S3 storage, so DuckDB, PyIceberg and DBeaver on their own laptops work too.
 - **The administration address** serves the administration portal and Keycloak sign-in.
 - **With Conversational BI installed**, a third tunnel gives the chat its own address. Participants open it from the link in the user portal.
-- **Only Conversational BI is shared.** The other extensions (dbt, Ingestion, Replication, Maintenance, Evaluations, Machine Learning) keep the local sign-in address in their `.env.bridge`, so signing in to their pages and MCP servers fails while the session runs. Undo restores it. Tell the user this when `PLATFORM_EXTENSIONS` in `.env` has an entry other than `conversationalbi=`.
+- **Only Conversational BI is shared.** The other extensions (Notebooks, dbt, Ingestion, Replication, Maintenance, Evaluations, Machine Learning) keep the local sign-in address in their `.env.bridge`, so signing in to their pages and MCP servers fails while the session runs. Undo restores it. Tell the user this when `PLATFORM_EXTENSIONS` in `.env` has an entry other than `conversationalbi=`.
 
 A small gateway in front of the tunnels routes each request and keeps internal consoles off the internet.
 

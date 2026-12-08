@@ -34,4 +34,4 @@ Concepts:
 - [Architecture](architecture.md): components, authorization boundaries and the repository layout.
 - [Keycloak](keycloak.md): realm, clients, configuration and deployment boundaries.
 
-Extension internals: [Conversational BI](conversational-bi.md), [dbt pipelines](dbt.md), [Ingestion (dlt)](ingestion.md), [Replication (OLake)](replication.md), [Maintenance](maintenance.md), [OpenMetadata](openmetadata.md), [Evaluations](evaluations.md) and [Machine Learning](machine-learning.md).
+Extension internals: [Notebooks](notebooks.md), [Conversational BI](conversational-bi.md), [dbt pipelines](dbt.md), [Ingestion (dlt)](ingestion.md), [Replication (OLake)](replication.md), [Maintenance](maintenance.md), [OpenMetadata](openmetadata.md), [Evaluations](evaluations.md) and [Machine Learning](machine-learning.md).

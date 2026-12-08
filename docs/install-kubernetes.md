@@ -85,7 +85,7 @@ service. What the platform can use:
 | --- | --- | --- | --- |
 | **Postgres** (Polaris's catalog, Keycloak's users) | One Postgres pod with a block volume | Managed PostgreSQL, such as Scaleway Managed Database | Managed is better beyond a demo: backups, point-in-time recovery, high availability and upgrades, and it stays plain PostgreSQL. See [use a managed PostgreSQL](#use-a-managed-postgresql). |
 | **Object storage** (table data) | RustFS on a block volume | S3-compatible object storage, such as Scaleway Object Storage | Keep RustFS. The platform creates a storage account and policy per user through the RustFS administration API, and Polaris hands out short-lived credentials scoped to one table through STS. Provider object storage has neither in this form, so it cannot replace RustFS without giving up that access control. It does suit backups of the RustFS volume. |
-| **Notebook files** (per team and environment) | A volume per team from the default StorageClass | The provider's block storage, through its CSI driver | Already the provider's block storage. Choose a StorageClass that keeps volumes when their claim is deleted (`storageClass`, such as `sbs-default-retain` on Scaleway). The volumes are ReadWriteOnce, so the notebooks of one team and environment run on the same node. |
+| **Notebook files** (per team and environment) | A volume per team from the default StorageClass | The provider's block storage, through its CSI driver | Already the provider's block storage. Choose a StorageClass that keeps volumes when their claim is deleted (`notebooks.storageClass` on the Notebooks chart, such as `sbs-default-retain` on Scaleway). The volumes are ReadWriteOnce, so the notebooks of one team and environment run on the same node. |
 
 Whatever you choose, back up these together, because each needs the others to restore a working
 platform:
@@ -299,33 +299,6 @@ helm upgrade iceberg oci://ghcr.io/sanderdw/charts/iceberg-data-platform --versi
 version added; `--reuse-values` would leave those empty. Update an extension the same way with its own
 chart and version. The portals and Keycloak run as one instance each and restart in place, so they are
 unavailable for a minute during an upgrade.
-
-### From 0.x to 1.0.0
-
-In 1.0.0, notebooks moved out of the platform chart into the Notebooks extension's chart
-`iceberg-notebooks`. The 0.x platform chart created the namespace `<namespace>-notebooks` and keeps it
-after the upgrade, still owned by the platform release. The Notebooks chart creates a namespace with
-the same name, so its `helm install` fails Helm's ownership check. Before you install it, do one of
-these:
-
-- Delete the old namespace. This also deletes the notebook files of 0.x:
-
-    ```bash
-    kubectl delete namespace iceberg-notebooks
-    ```
-
-- Hand the namespace to the Notebooks release (here `notebooks`, installed in `iceberg`):
-
-    ```bash
-    kubectl annotate namespace iceberg-notebooks meta.helm.sh/release-name=notebooks \
-      meta.helm.sh/release-namespace=iceberg --overwrite
-    kubectl label namespace iceberg-notebooks app.kubernetes.io/managed-by=Helm --overwrite
-    ```
-
-Either way, the Notebooks extension does not use the 0.x notebook volumes: it stores files in new
-volumes named `iceberg-notebooks-work-*`, and the old `iceberg-workspaces-work-*` volumes are not picked
-up. To keep old files, copy them into the new volume yourself, for example from a temporary pod that
-mounts both. See the [changelog](changelog.md) for the other upgrade notes.
 
 ## Restart and logs
 

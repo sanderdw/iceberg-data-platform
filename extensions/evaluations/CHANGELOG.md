@@ -6,6 +6,9 @@ The REST API and the MCP tools follow the platform's one set of conventions. Not
 is kept: update scripts and agent instructions. It needs the Conversational BI release with the same
 conventions in its evaluation API.
 
+- **The platform sign-in recovers by itself.** When the platform refuses the extension's own token, for example
+  after Keycloak's keys change, the extension signs in again once. If that fails too, it answers 503
+  `bridge_unavailable`, never a 401 that would sign you out.
 - **The Iceberg Data Platform Design System.** The pages follow the platform's design system
   (docs/develop/design-system.md): Doto for the page title, Space Grotesk for other text, pill buttons with a
   held-back tonal blue for the main action, and sentence case throughout, in both themes.

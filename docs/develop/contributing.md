@@ -68,7 +68,7 @@ npm run test:mcp-admin
 npm run test:connect
 ```
 
-`scripts.bridge_smoke` checks the Extension Bridge with a registered extension; see its docstring. Each extension in `extensions/` has its own tests and CI; see [Notebooks](../notebooks.md), [Conversational BI](conversational-bi.md#development), [dbt](dbt.md#development), [Ingestion](ingestion.md#development), [Replication](replication.md#development), [Maintenance](maintenance.md#run-from-source), [Evaluations](evaluations.md#development), [Machine Learning](machine-learning.md#development) and [OpenMetadata](openmetadata.md#development).
+`scripts.bridge_smoke` checks the Extension Bridge with a registered extension; see its docstring. Each extension in `extensions/` has its own tests and CI; see [Notebooks](notebooks.md#development), [Conversational BI](conversational-bi.md#development), [dbt](dbt.md#development), [Ingestion](ingestion.md#development), [Replication](replication.md#development), [Maintenance](maintenance.md#run-from-source), [Evaluations](evaluations.md#development), [Machine Learning](machine-learning.md#development) and [OpenMetadata](openmetadata.md#development).
 
 ## Documentation
 

@@ -17,6 +17,7 @@ import httpx
 
 from user_portal.sql.parser import ParsedStatement, ViewCreateSpec, ViewDropSpec, parse_statements
 from user_portal.sql_worker.catalog_proxy import CatalogProxy
+from user_portal.sql_worker.job import WorkerJob
 
 MAX_JS_INT = 2**53 - 1
 POLARIS_HEADERS = {"Polaris-Realm": "POLARIS"}
@@ -361,25 +362,26 @@ def resolve_view_warehouse(
     return warehouse, spec_namespace
 
 
-def run_job(job: dict) -> dict:
+def run_job(job: WorkerJob | dict) -> dict:
     import duckdb
 
     started = time.perf_counter()
-    mode = job["mode"]
-    catalog_token = job["catalogToken"]
-    catalog_uri = job["catalogUri"].rstrip("/")
-    internal_s3 = job["internalS3Endpoint"].rstrip("/")
-    public_s3 = set(job.get("publicS3Endpoints") or [])
-    owned_dbs = job.get("ownedDatabases") or []
-    shared_dbs = job.get("sharedDatabases") or []
-    default_db = job.get("defaultDatabase")
-    row_limit = int(job.get("limit", 1000))
-    max_bytes = int(job.get("maxBytes", 8 * 1024 * 1024))
-    threads = int(job.get("threads", 2))
-    memory = str(job.get("memory", "1GB"))
+    job = WorkerJob.model_validate(job)
+    mode = job.mode
+    catalog_token = job.catalogToken
+    catalog_uri = job.catalogUri.rstrip("/")
+    internal_s3 = job.internalS3Endpoint.rstrip("/")
+    public_s3 = set(job.publicS3Endpoints)
+    owned_dbs = job.ownedDatabases
+    shared_dbs = job.sharedDatabases
+    default_db = job.defaultDatabase
+    row_limit = job.limit
+    max_bytes = job.maxBytes
+    threads = job.threads
+    memory = job.memory
 
     try:
-        statements: list[ParsedStatement] = parse_statements(job["sql"])
+        statements: list[ParsedStatement] = parse_statements(job.sql)
     except ValueError as exc:
         return {"ok": False, "error": str(exc), "errorCode": "invalid_sql", "durationMs": 0}
 
@@ -559,9 +561,9 @@ if __name__ == "__main__":
     except OSError:
         pass
     try:
-        payload = json.load(sys.stdin)
+        payload = WorkerJob.model_validate_json(sys.stdin.read())
         # CPU seconds: every thread busy for the whole timeout, plus start-up.
-        cpu = int(payload.get("timeout", 60)) * int(payload.get("threads", 2)) + 30
+        cpu = payload.timeout * payload.threads + 30
         resource.setrlimit(resource.RLIMIT_AS, (8 * 1024**3, 8 * 1024**3))
         resource.setrlimit(resource.RLIMIT_CPU, (cpu, cpu))
         result = run_job(payload)

@@ -212,7 +212,12 @@ class LauncherClient:
                 message = response.json().get("error") or "Marimo could not start."
             except ValueError:
                 message = "Marimo could not start."
-            raise NotebooksError(response.status_code, message)
+            if response.status_code == 409:  # A conflict the person can act on: slots in use, already starting.
+                raise NotebooksError(409, message)
+            # Anything else (a wrong launcher token, a refused payload) is this installation's fault, never the
+            # person's: a 401 here would sign them out.
+            LOG.warning("The launcher refused a start (%s): %s", response.status_code, message)
+            raise NotebooksError(503, "The notebook launcher is unavailable. Try again shortly.", "unavailable")
         workspace = Workspace(
             id=id,
             owner_subject=owner_subject,

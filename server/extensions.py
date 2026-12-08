@@ -6,12 +6,10 @@ environment, so no service depends on another to know which extensions exist.
 listed data shares to a data catalog (Bridge capability `listings`).
 """
 
-import re
 from urllib.parse import urlsplit
 
-EXTENSION_ID = re.compile(r"^[a-z][a-z0-9]{1,23}$")
-# The portals' MCP clients are iceberg-user-mcp and iceberg-admin-mcp, so no extension may take these ids.
-RESERVED_IDS = ("user", "admin")
+# The names are the installer's, so registration and the running platform can't disagree.
+from scripts.setup import EXTENSION_ID, RESERVED_IDS, extension_client_id, extension_mcp_client_id
 
 
 def origin(url):
@@ -50,11 +48,11 @@ def listing_extensions(env):
 
 
 def client_id(extension):
-    return f"ext-{extension}"
+    return extension_client_id(extension)
 
 
 def mcp_client_id(extension):
-    return f"iceberg-{extension}-mcp"
+    return extension_mcp_client_id(extension)
 
 
 # How the platform's own extensions are named in the Apps menus of the portals and of every extension (Bridge

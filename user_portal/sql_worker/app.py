@@ -8,27 +8,11 @@ import sys
 import tempfile
 from pathlib import Path
 
-from fastapi import FastAPI, Header, HTTPException
-from pydantic import BaseModel
+from fastapi import Depends, FastAPI, Header, HTTPException
+
+from user_portal.sql_worker.job import WorkerJob
 
 ROOT = Path(__file__).resolve().parent.parent.parent
-
-
-class RunRequest(BaseModel):
-    queryId: str
-    mode: str
-    sql: str
-    catalogToken: str
-    catalogUri: str
-    internalS3Endpoint: str
-    publicS3Endpoints: list[str] = []
-    ownedDatabases: list[dict] = []
-    sharedDatabases: list[dict] = []
-    defaultDatabase: str | None = None
-    limit: int = 1000
-    timeout: int = 60
-    threads: int = 2
-    memory: str = "1GB"
 
 
 def create_worker_app(worker_token: str | None = None) -> FastAPI:
@@ -39,7 +23,8 @@ def create_worker_app(worker_token: str | None = None) -> FastAPI:
     active: dict[str, asyncio.subprocess.Process] = {}
     cancelled: set[str] = set()
 
-    def check_auth(x_worker_token: str | None):
+    # A dependency, so a caller without the token is refused before its request body is read.
+    def check_auth(x_worker_token: str | None = Header(default=None)):
         if not secrets.compare_digest(x_worker_token or "", token):
             raise HTTPException(status_code=403, detail="Forbidden")
 
@@ -47,9 +32,8 @@ def create_worker_app(worker_token: str | None = None) -> FastAPI:
     def health():
         return {"status": "ok", "active": len(active)}
 
-    @app.post("/run")
-    async def run_query(req: RunRequest, x_worker_token: str | None = Header(default=None)):
-        check_auth(x_worker_token)
+    @app.post("/run", dependencies=[Depends(check_auth)])
+    async def run_query(req: WorkerJob):
         with tempfile.TemporaryDirectory(prefix="sql-runner-") as home:
             env = {
                 "PATH": os.defpath,
@@ -74,7 +58,7 @@ def create_worker_app(worker_token: str | None = None) -> FastAPI:
             try:
                 stdout, _stderr = await asyncio.wait_for(
                     proc.communicate(json.dumps(req.model_dump()).encode("utf-8")),
-                    timeout=max(5, min(req.timeout, 600)),
+                    timeout=req.timeout,
                 )
             except TimeoutError:
                 proc.kill()
@@ -106,9 +90,8 @@ def create_worker_app(worker_token: str | None = None) -> FastAPI:
                     "errorCode": "worker_error",
                 }
 
-    @app.post("/cancel/{query_id}")
-    async def cancel_query(query_id: str, x_worker_token: str | None = Header(default=None)):
-        check_auth(x_worker_token)
+    @app.post("/cancel/{query_id}", dependencies=[Depends(check_auth)])
+    async def cancel_query(query_id: str):
         proc = active.get(query_id)
         if not proc:
             return {"cancelled": False}

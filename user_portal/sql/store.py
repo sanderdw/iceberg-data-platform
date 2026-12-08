@@ -8,7 +8,6 @@ under a lock, so two people cannot save the same name at once. Deleting a team d
 import csv
 import io
 import json
-import os
 import re
 import tempfile
 import threading
@@ -155,20 +154,15 @@ class MemorySavedQueryBackend:
 
 
 class SqlStore:
-    """Saved queries in RustFS (or memory in tests) + in-memory query history and result cache."""
+    """Saved queries in a backend (RustFS in the portal, memory in tests) + in-memory query history and result cache."""
 
-    def __init__(self, storage=None, *, cache_bytes: int | None = None):
-        if storage is not None and hasattr(storage, "s3") and hasattr(storage, "call"):
-            self._saved = RustFsSavedQueryBackend(storage)
-        else:
-            self._saved = MemorySavedQueryBackend()
+    def __init__(self, saved=None, *, cache_bytes: int = 128 * 1024 * 1024):
+        self._saved = saved or MemorySavedQueryBackend()
         self._saved_lock = threading.Lock()
         self._lock = threading.Lock()
         self._runs: OrderedDict[str, dict] = OrderedDict()
         # query id -> (expires, columns, rows, size in bytes); the total size stays within cache_bytes.
         self._results: OrderedDict[str, tuple[float, list[dict], list[list], int]] = OrderedDict()
-        if cache_bytes is None:
-            cache_bytes = max(16, int(float(os.environ.get("SQL_RESULT_CACHE_MB") or 128))) * 1024 * 1024
         self.cache_bytes = cache_bytes
 
     # --- Saved Queries ---

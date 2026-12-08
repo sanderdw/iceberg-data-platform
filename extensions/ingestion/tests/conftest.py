@@ -130,6 +130,8 @@ class FakeLauncher:
         self.hold = False
         self.killed = []
         self.on_start = None
+        # outages: how many status checks fail as if the launcher were restarting.
+        self.outages = 0
 
     def handler(self, request):
         if request.method == "POST" and request.url.path == "/runs":
@@ -159,6 +161,9 @@ class FakeLauncher:
         if request.method == "GET" and request.url.path.endswith("/logs"):
             return httpx.Response(200, text=self.log)
         if request.method == "GET" and request.url.path.startswith("/runs/"):
+            if self.outages:
+                self.outages -= 1
+                raise httpx.ConnectError("The launcher is restarting.", request=request)
             id = request.url.path.split("/")[2]
             if self.hold and id not in self.killed:
                 return httpx.Response(200, json={"state": "running"})

@@ -1771,6 +1771,32 @@ class PolarisProvider:
                     raise
         return read_role, write_role, shares_role
 
+    def linked_user(self, claims):
+        """The platform user a Keycloak token belongs to: the one account-link rule of portals, Bridge and MCP.
+
+        The token's `polaris` claim names a portal principal (principal_id 0 means: look it up by name), and that
+        principal is linked to exactly this subject and issuer, and is not being set up or revoked. Otherwise 403.
+        """
+        mapping = claims.get("polaris") or {}
+        name = mapping.get("principal_name")
+        if not isinstance(name, str) or not name.startswith("portal-"):
+            raise ServiceError(403, "This account has no user in the platform yet. Ask a platform administrator to add it.")
+        if mapping.get("principal_id") != 0:
+            raise ServiceError(403, "This account is linked to the platform incorrectly. "
+                                    "Ask a platform administrator to link it again.")
+        try:
+            principal = self.require_user(f"/principals/{enc(name)}")
+        except ServiceError as exc:
+            if exc.status == 404:
+                raise ServiceError(403, "This account's platform user no longer exists.") from None
+            raise
+        p = principal["properties"]
+        if (p.get("portal.oidc-subject") != claims.get("sub") or p.get("portal.oidc-issuer") != claims.get("iss")
+                or p.get("portal.identity-status", "linked") != "linked"):
+            raise ServiceError(403, "This account is no longer linked to its platform user. "
+                                    "Ask a platform administrator to link it again.")
+        return principal
+
     def issue_user_token(self, user_id, team, environment, role, access):
         """A personal Polaris token for `user_id`, scoped to one team and environment (Bridge and SQL workbench).
 

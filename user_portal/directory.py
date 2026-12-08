@@ -59,7 +59,7 @@ class UserDirectory:
         self.metadata = PolarisProvider(env, RustFSStorage(env))
         self.http = httpx.Client(timeout=15)
         self.url = env.get("POLARIS_URL", "http://polaris:8181").rstrip("/")
-        self.s3_endpoint = env.get("USER_S3_ENDPOINT", "http://rustfs:9000")
+        self.s3_endpoint = env.get("S3_INTERNAL_ENDPOINT", "http://rustfs:9000")
 
     def close(self):
         self.metadata.close()
@@ -427,15 +427,7 @@ class UserDirectory:
         return response.json() if response.content else {}
 
     def login_oidc(self, claims, token, lifetime, session_id):
-        mapping = claims.get("polaris", {})
-        name = mapping.get("principal_name")
-        if not isinstance(name, str) or not name.startswith("portal-"):
-            raise ServiceError(403, "This account has no user in the platform yet. Ask a platform administrator to add it.")
-        principal = self.metadata.require_user(f"/principals/{enc(name)}")
-        # Polaris's management API does not expose numeric entity IDs. Zero
-        # requests lookup by the immutable portal principal name, not username.
-        if mapping.get("principal_id") != 0:
-            raise ServiceError(403, "This account is linked to the platform incorrectly. Ask a platform administrator to link it again.")
+        principal = self.metadata.linked_user(claims)
         user = self.metadata.user(principal)
         until = time.monotonic() + lifetime
         session = UserSession(

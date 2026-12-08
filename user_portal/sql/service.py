@@ -11,6 +11,7 @@ from dataclasses import replace
 from starlette.concurrency import run_in_threadpool
 
 from server.models import ENVIRONMENTS, ServiceError
+from user_portal.sql_worker.job import WorkerJob
 
 from .parser import parse_statements
 from .store import serialize_csv, serialize_parquet
@@ -354,23 +355,23 @@ class SqlService:
             sql_text=sql,
         )
 
-        worker_payload = {
-            "queryId": run_record["id"],
-            "mode": mode,
-            "sql": sql,
-            "catalogToken": catalog_token,
-            "catalogUri": catalog_uri,
-            "internalS3Endpoint": self.s3_internal,
-            "publicS3Endpoints": public_s3,
-            "ownedDatabases": owned,
-            "sharedDatabases": shared,
-            "defaultDatabase": resolved_default,
-            "limit": row_limit,
-            "maxBytes": self.max_result_bytes,
-            "timeout": query_timeout,
-            "threads": self.duckdb_threads,
-            "memory": self.duckdb_memory,
-        }
+        worker_payload = WorkerJob(
+            queryId=run_record["id"],
+            mode=mode,
+            sql=sql,
+            catalogToken=catalog_token,
+            catalogUri=catalog_uri,
+            internalS3Endpoint=self.s3_internal,
+            publicS3Endpoints=public_s3,
+            ownedDatabases=owned,
+            sharedDatabases=shared,
+            defaultDatabase=resolved_default,
+            limit=row_limit,
+            maxBytes=self.max_result_bytes,
+            timeout=query_timeout,
+            threads=self.duckdb_threads,
+            memory=self.duckdb_memory,
+        ).model_dump()
 
         try:
             outcome = await self.executor.execute(scoped.user_id, worker_payload)

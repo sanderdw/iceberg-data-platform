@@ -45,27 +45,27 @@ try {
   await input.fill("Which carrier has the worst average departure delay?");
   await input.press("Enter");
   await page.locator(".query-card").first().waitFor({ timeout: 60000 });
-  await page.locator(".gen-card canvas[role=img]").first().waitFor({ timeout: 60000 });
+  await page.locator(".chart-card canvas[role=img]").first().waitFor({ timeout: 60000 });
   await page.getByText(/highest average departure delay/).first().waitFor({ timeout: 60000 });
 
   const card = await page.locator(".query-card").first().innerText();
   if (!card.includes("average_departure_delay") || !card.includes("CARRIER.name")) throw new Error("The query card misses the query: " + card);
-  if (!/DATA AS OF \d{2} [A-Z]{3} \d{4} \d{2}:\d{2} UTC/.test(card)) throw new Error("The query card does not date its data: " + card);
+  if (!/Data as of \d{1,2} [A-Z][a-z]{2} \d{4} \d{2}:\d{2} UTC/.test(card)) throw new Error("The query card does not date its data: " + card);
   await page.locator(".query-card summary", { hasText: "SQL" }).first().click();
   const sql = await page.locator(".query-card pre").first().innerText();
   if (!/LEFT JOIN "CARRIER"/.test(sql)) throw new Error("The SQL does not join CARRIER: " + sql);
-  const label = await page.locator(".gen-card canvas[role=img]").first().getAttribute("aria-label");
-  if (!/average_departure_delay by CARRIER\.name, 3 rows/.test(label ?? "")) throw new Error("Unexpected chart label: " + label);
-  const painted = await page.locator(".gen-card canvas").first().evaluate((c) => {
+  const label = await page.locator(".chart-card canvas[role=img]").first().getAttribute("aria-label");
+  if (!/: average departure delay by name, 3 rows\./.test(label ?? "")) throw new Error("Unexpected chart label: " + label);
+  const painted = await page.locator(".chart-card canvas").first().evaluate((c) => {
     const data = c.getContext("2d").getImageData(0, 0, c.width, c.height).data;
     let lit = 0;
     for (let i = 3; i < data.length; i += 4) if (data[i] > 0) lit++;
     return lit;
   });
   if (painted < 500) throw new Error("The chart canvas is empty.");
-  await page.locator(".gen-card", { has: page.locator("canvas") }).first().screenshot({ path: `${out}/03-chart.png` });
-  await page.getByRole("button", { name: "SHOW DATA" }).first().click();
-  await page.locator(".gen-card table").first().waitFor();
+  await page.locator(".chart-card", { has: page.locator("canvas") }).first().screenshot({ path: `${out}/03-chart.png` });
+  await page.getByRole("button", { name: "Show the data" }).first().click();
+  await page.locator(".chart-card table").first().waitFor();
   await page.screenshot({ path: `${out}/02-answer.png`, fullPage: true });
 
   const csp = problems.filter((p) => /Content Security Policy|Refused to/i.test(p));

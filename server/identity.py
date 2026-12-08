@@ -9,6 +9,7 @@ import httpx
 from fastapi import Query, Request
 from pydantic import Field, field_validator
 
+from scripts.setup import ADMIN_CLIENT_ID, PLATFORM_ADMIN_ROLE
 from server.models import Input, Membership, ServiceError, UserInput
 from server.polaris import enc
 
@@ -46,7 +47,7 @@ class KeycloakAdmin:
     def __init__(self, env=None):
         env = os.environ if env is None else env
         self.issuer = env["OIDC_ISSUER"].rstrip("/")
-        internal = env["OIDC_INTERNAL_ISSUER"].rstrip("/")
+        internal = env.get("OIDC_INTERNAL_ISSUER", env["OIDC_ISSUER"]).rstrip("/")
         base, realm = internal.rsplit("/realms/", 1)
         self.realm = realm
         self.url = base + "/admin/realms/" + enc(realm)
@@ -93,11 +94,11 @@ class KeycloakAdmin:
         return self.request("/users", params={"username": username, "exact": "true", "max": 20})
 
     def administrator(self, subject):
-        clients = self.request("/clients", params={"clientId": "iceberg-admin"})
+        clients = self.request("/clients", params={"clientId": ADMIN_CLIENT_ID})
         if len(clients) != 1:
             raise ServiceError(503, "The platform administrator client is unavailable.")
         roles = self.request(f"/users/{enc(subject)}/role-mappings/clients/{enc(clients[0]['id'])}/composite")
-        return any(role["name"] == "platform-admin" for role in roles)
+        return any(role["name"] == PLATFORM_ADMIN_ROLE for role in roles)
 
     @staticmethod
     def binding(account):

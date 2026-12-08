@@ -7,7 +7,7 @@ import time
 from contextlib import AsyncExitStack, asynccontextmanager
 from pathlib import Path
 from typing import Annotated
-from urllib.parse import quote, urlsplit
+from urllib.parse import urlsplit
 
 import httpx
 from fastapi import Depends, FastAPI, Query, Request
@@ -16,6 +16,8 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.exceptions import RequestValidationError
 from fastapi.openapi.utils import get_openapi
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
+
+from scripts.setup import PLATFORM_ADMIN_ROLE
 
 from . import extensions
 from .mcp_admin import create_admin_mcp
@@ -110,6 +112,8 @@ def create_app(provider=None, password=None, secure_cookie=None, *, oidc=None,
         return app.openapi_schema
 
     app.openapi = admin_openapi
+    # A malformed extension registry stops the portal here rather than failing each overview.
+    extensions.public(os.environ)
     sessions, attempts = {}, {}
     # This local control plane intentionally runs one worker. Serializing reads and
     # mutations also prevents orphan memberships during concurrent team deletion.
@@ -130,25 +134,28 @@ def create_app(provider=None, password=None, secure_cookie=None, *, oidc=None,
     access = {}
     ACCESS_TTL = 60
 
+    def drop(session_id):
+        """End a session: its grant and its checked access level go together."""
+        access.pop(session_id, None)
+        return sessions.pop(session_id, None)
+
     def access_level(claims):
         roles = claims.get("resource_access", {}).get(oidc.client_id, {}).get("roles", [])
-        if "platform-admin" in roles:
+        if PLATFORM_ADMIN_ROLE in roles:
             return "admin"
-        # The account link the Bridge uses as well: a portal user, whose team roles decide.
-        mapping = claims.get("polaris") or {}
-        name = mapping.get("principal_name")
-        if not isinstance(name, str) or not name.startswith("portal-") or mapping.get("principal_id") != 0:
-            return None
+        # The account link the Bridge uses as well: a linked portal user, whose team roles decide.
         try:
-            user = provider.user(provider.require_user(f"/principals/{quote(name, safe='')}"))
-        except ServiceError:
-            return None
+            user = provider.user(provider.linked_user(claims))
+        except ServiceError as exc:
+            if exc.status == 403:
+                return None
+            raise
         return "viewer" if any(m["role"] in ("admin", "bucket-admin") for m in user["memberships"]) else None
 
     async def session_access(session_id, grant):
         level, checked = access.get(session_id, (None, 0))
         roles = grant.claims.get("resource_access", {}).get(oidc.client_id, {}).get("roles", [])
-        if "platform-admin" in roles:
+        if PLATFORM_ADMIN_ROLE in roles:
             level, checked = "admin", time.monotonic()
         elif level != "viewer" or time.monotonic() - checked > ACCESS_TTL:
             level, checked = await run_in_threadpool(access_level, grant.claims), time.monotonic()
@@ -160,7 +167,7 @@ def create_app(provider=None, password=None, secure_cookie=None, *, oidc=None,
             level = await run_in_threadpool(access_level, claims)
             if level is None:
                 raise ServiceError(403, "Administration is for platform administrators and team administrators.")
-            sessions.pop(request.cookies.get(session_cookie), None)
+            drop(request.cookies.get(session_cookie))
             session_id = secrets.token_urlsafe(32)
             sessions[session_id] = grant
             access[session_id] = (level, time.monotonic())
@@ -184,8 +191,7 @@ def create_app(provider=None, password=None, secure_cookie=None, *, oidc=None,
         path, now = request.url.path, time.monotonic()
         for key, expiry in list(sessions.items()):
             if (expiry.expires if oidc else expiry) <= now:
-                sessions.pop(key, None)
-                access.pop(key, None)
+                drop(key)
         for key, (_, expiry) in list(attempts.items()):
             if expiry <= now:
                 attempts.pop(key, None)
@@ -251,7 +257,7 @@ def create_app(provider=None, password=None, secure_cookie=None, *, oidc=None,
                     raise ServiceError(401, "Sign in to continue.")
             except ServiceError as exc:
                 if exc.status == 401:
-                    sessions.pop(session_id, None)
+                    drop(session_id)
                     request.state.authenticated = False
                 if exc.status != 401 or protected:
                     raise
@@ -297,7 +303,7 @@ def create_app(provider=None, password=None, secure_cookie=None, *, oidc=None,
         if not hmac.compare_digest(data.password.encode(), password.encode()):
             raise ServiceError(401, "Incorrect password.")
         attempts.pop(key, None)
-        sessions.pop(request.cookies.get(session_cookie), None)
+        drop(request.cookies.get(session_cookie))
         id = secrets.token_urlsafe(32)
         sessions[id] = time.monotonic() + 28800
         response = JSONResponse({"authenticated": True})
@@ -308,8 +314,7 @@ def create_app(provider=None, password=None, secure_cookie=None, *, oidc=None,
 
     @app.delete("/api/session")
     async def logout(request: Request):
-        grant = sessions.pop(request.cookies.get(session_cookie), None)
-        access.pop(request.cookies.get(session_cookie), None)
+        grant = drop(request.cookies.get(session_cookie))
         logout_url = oidc.logout_url(getattr(grant, "id_token", "")) if oidc else None
         response = JSONResponse({"authenticated": False, **({"logoutUrl": logout_url} if oidc else {})})
         response.delete_cookie(session_cookie, httponly=True, samesite="strict", secure=secure_cookie)

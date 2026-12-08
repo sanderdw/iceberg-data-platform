@@ -5,6 +5,9 @@
 The REST API and the MCP tools follow the platform's one set of conventions. Nothing of the old shapes
 is kept: update scripts and agent instructions.
 
+- **The platform sign-in recovers by itself.** When the platform refuses the extension's own token, for example
+  after Keycloak's keys change, the extension signs in again once. If that fails too, it answers 503
+  `bridge_unavailable`, never a 401 that would sign you out.
 - **Signed in from the user portal.** Opened while you are signed in to Keycloak, for example from the
   user portal's Apps menu, the page signs you in without asking; **Sign in** shows only when Keycloak does
   not know you.

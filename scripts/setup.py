@@ -15,6 +15,10 @@ ROOT = Path(__file__).resolve().parent.parent
 USER_MCP_CLIENT_ID = "iceberg-user-mcp"
 ADMIN_MCP_CLIENT_ID = "iceberg-admin-mcp"
 CLI_CLIENT_ID = "iceberg-cli"
+# The portals' browser clients, and the client role that makes a platform administrator.
+ADMIN_CLIENT_ID = "iceberg-admin"
+USERS_CLIENT_ID = "iceberg-users"
+PLATFORM_ADMIN_ROLE = "platform-admin"
 DEFAULT_ROLES = "default-roles-iceberg"
 # Extension tokens carry this audience, never Polaris's: the bridge accepts them, Polaris does not.
 BRIDGE_AUDIENCE = "iceberg-bridge"
@@ -24,6 +28,17 @@ INTERNAL_ISSUER = "http://keycloak:8080/realms/iceberg"
 EXTENSION_ID = re.compile(r"^[a-z][a-z0-9]{1,23}$")
 # An extension's MCP client is iceberg-<id>-mcp, so these ids belong to the portals.
 RESERVED_IDS = ("user", "admin")
+
+
+def extension_client_id(extension):
+    """The confidential client an extension signs in with and calls the Bridge as."""
+    return f"ext-{extension}"
+
+
+def extension_mcp_client_id(extension):
+    """The public client agents use for an extension's MCP server."""
+    return f"iceberg-{extension}-mcp"
+
 # Sign-in is reachable from the internet once quick-share runs: lock an account for a minute after
 # 10 failed passwords, doubling up to 15 minutes. People choose their own passwords; no policy applies.
 REALM_SECURITY = {
@@ -150,7 +165,7 @@ def extension_client(extension, origin, secret):
     The bootstrap service creates it from PLATFORM_EXTENSIONS; the realm import never contains it.
     """
     return {
-        "clientId": f"ext-{extension}", "name": f"Extension: {extension}", "enabled": True,
+        "clientId": extension_client_id(extension), "name": f"Extension: {extension}", "enabled": True,
         "protocol": "openid-connect", "publicClient": False, "secret": secret,
         "standardFlowEnabled": True, "implicitFlowEnabled": False, "directAccessGrantsEnabled": False,
         "serviceAccountsEnabled": True,
@@ -165,7 +180,7 @@ def extension_client(extension, origin, secret):
 def extension_mcp_client(extension, redirect_uris=""):
     """Public PKCE client through which AI agents use an extension's MCP server, like `mcp_client`."""
     return {
-        **mcp_client(f"iceberg-{extension}-mcp", f"Extension MCP: {extension}", redirect_uris),
+        **mcp_client(extension_mcp_client_id(extension), f"Extension MCP: {extension}", redirect_uris),
         "protocolMappers": bridge_mappers(),
     }
 
@@ -184,8 +199,8 @@ def format_pairs(pairs):
 
 def realm(env):
     clients = []
-    for name, origin, secret in [("iceberg-admin", env["PORTAL_ORIGIN"], "PORTAL"),
-                                 ("iceberg-users", env["USER_ORIGIN"], "USERS")]:
+    for name, origin, secret in [(ADMIN_CLIENT_ID, env["PORTAL_ORIGIN"], "PORTAL"),
+                                 (USERS_CLIENT_ID, env["USER_ORIGIN"], "USERS")]:
         clients.append({
             "clientId": name, "enabled": True, "protocol": "openid-connect", "publicClient": False,
             "secret": "${OIDC_" + secret + "_SECRET}", "standardFlowEnabled": True,
@@ -206,14 +221,14 @@ def realm(env):
         "credentials": [{"type": "password", "value": "${PLATFORM_ADMIN_PASSWORD}", "temporary": True}],
         # Imported users do not receive the realm default roles, which include offline_access.
         "realmRoles": [DEFAULT_ROLES],
-        "clientRoles": {"iceberg-admin": ["platform-admin"]},
+        "clientRoles": {ADMIN_CLIENT_ID: [PLATFORM_ADMIN_ROLE]},
     }]
     return {
         "realm": "iceberg", "enabled": True, "registrationAllowed": False,
         "resetPasswordAllowed": False, "rememberMe": False, "accessTokenLifespan": 900,
         "ssoSessionIdleTimeout": 1800, "ssoSessionMaxLifespan": 28800,
         **REALM_SECURITY, **realm_sessions(env),
-        "roles": {"client": {"iceberg-admin": [{"name": "platform-admin"}]}},
+        "roles": {"client": {ADMIN_CLIENT_ID: [{"name": PLATFORM_ADMIN_ROLE}]}},
         "clients": clients, "users": users,
     }
 
@@ -281,9 +296,9 @@ def register_extension(root, extension, origin, handshake, listing=False):
         "BRIDGE_CONTRACT": "1",
         "BRIDGE_URL": BRIDGE_URL,
         "BRIDGE_EXTENSION_ID": extension,
-        "BRIDGE_CLIENT_ID": f"ext-{extension}",
+        "BRIDGE_CLIENT_ID": extension_client_id(extension),
         "BRIDGE_CLIENT_SECRET": secrets_[extension],
-        "BRIDGE_MCP_CLIENT_ID": f"iceberg-{extension}-mcp",
+        "BRIDGE_MCP_CLIENT_ID": extension_mcp_client_id(extension),
         "OIDC_ISSUER": values["OIDC_ISSUER"],
         "OIDC_INTERNAL_ISSUER": INTERNAL_ISSUER,
         "EXTENSION_ORIGIN": registered[extension],

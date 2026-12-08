@@ -487,6 +487,31 @@ def test_launcher_client_removes_a_start_it_gave_up_on():
     assert len(deleted) == 1 and deleted[0].startswith("/notebooks/")
 
 
+@pytest.mark.parametrize(("refusal", "expected"), [
+    ((409, "All notebook slots are in use. Close a notebook first."), (409, "All notebook slots are in use.")),
+    # A wrong launcher token is the installation's fault: a 401 would sign the person out.
+    ((401, "Launcher token required."), (503, "The notebook launcher is unavailable.")),
+    ((422, "Invalid request."), (503, "The notebook launcher is unavailable.")),
+])
+def test_a_launcher_refusal_reaches_the_person_only_as_a_conflict(refusal, expected):
+    def handler(request: httpx.Request):
+        if request.method == "POST":
+            return httpx.Response(refusal[0], json={"error": refusal[1]})
+        return httpx.Response(200, json={"stopped": True})
+
+    async def run():
+        lc = LauncherClient(
+            make_settings(),
+            http=httpx.AsyncClient(base_url="http://nb-launcher:3026", transport=httpx.MockTransport(handler)),
+        )
+        with pytest.raises(NotebooksError) as error:
+            await lc.start(**start_args())
+        assert error.value.status == expected[0] and str(error.value).startswith(expected[1])
+        await lc.close()
+
+    asyncio.run(run())
+
+
 def test_concurrent_starts_of_the_same_notebook_start_once():
     async def run():
         launches = []

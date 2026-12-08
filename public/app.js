@@ -163,7 +163,7 @@ function renderPage() {
   if (keycloakUsers) {
     if (!isDb) $('.panel-heading p').textContent = 'Keycloak accounts with access to team databases.';
     if (!isDb) $('.filter-note').textContent = 'Sign-in with Keycloak · permissions managed here';
-    $('.bottom-callout p').textContent = 'Sign in to Workspaces to browse catalogs, run marimo notebooks and manage team data shares.';
+    $('.bottom-callout p').textContent = 'Sign in to Workspaces to browse catalogs, run SQL and manage team data shares.';
   }
   if (isDb) { $('#team-filter').onchange = e => { state.team = e.target.value; saveAdminRoute(true); renderTable(); }; $('#env-filter').onchange = e => { state.environment = e.target.value; saveAdminRoute(true); renderTable(); }; }
   $('#refresh').onclick = load;

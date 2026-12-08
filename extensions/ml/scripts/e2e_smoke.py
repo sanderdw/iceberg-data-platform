@@ -133,7 +133,8 @@ async def scoring_and_promotion(admin, writer, reader, portal, team, model, plan
     check(any(i["name"] == "customers" for i in inputs), "lineage names the scored table")
     rows = await portal.call("preview_rows", database=development["id"], namespace=["ml_predictions"],
                              table="churn_scores", limit=3)
-    check(len(rows["rows"]) == 3 and "reason_1" in rows["columns"], "predictions carry the reasons")
+    columns = [c["name"] for c in rows["columns"]]
+    check(len(rows["rows"]) == 3 and "reason_1" in columns, "predictions carry the reasons")
 
     print("Promotion")
     await writer.refused("promote_plan", "invalid_environment", plan=plan["id"], environment="production")

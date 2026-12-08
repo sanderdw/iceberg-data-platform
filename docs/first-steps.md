@@ -20,7 +20,7 @@ The Users page now lists `alex` as an Administrator of `analytics`. That is all 
 
 ## 3. Sign in as the team member
 
-Sign out of the administration portal first: signing in to the user portal can fail while you are still signed in there.
+Sign out of the administration portal first. Otherwise Keycloak signs you in to the user portal as `platform-admin`, which has no access there; the portal then offers **Sign in with another account**.
 
 Open the user portal at http://localhost:3002 and sign in as `alex` with the temporary password, then choose a new one. Check that **Team** is `analytics` and **Environment** is Development.
 

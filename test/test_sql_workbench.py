@@ -68,6 +68,10 @@ class FakeS3Storage:
         raise AssertionError(f"Unexpected S3 op: {operation}")
 
 
+# The limits the SQL service always sets on a worker job.
+JOB_LIMITS = {"limit": 1000, "maxBytes": 8 * 1024 * 1024, "timeout": 60, "threads": 2, "memory": "512MB"}
+
+
 class FakeSqlExecutor:
     def __init__(self):
         self.last_payload = None
@@ -132,7 +136,7 @@ def test_sql_parser_classifies_read_write_views_and_blocks_dangerous_commands():
 
 def test_rustfs_saved_query_store_and_exports():
     s3 = FakeS3Storage()
-    store = SqlStore(s3)
+    store = SqlStore(RustFsSavedQueryBackend(s3))
     assert isinstance(store._saved, RustFsSavedQueryBackend)
 
     created = store.create_saved_query(
@@ -223,7 +227,7 @@ def test_deleting_a_team_deletes_its_saved_queries():
     team = p.save_team(TeamInput(name="energy"))["id"]
     other = p.save_team(TeamInput(name="other"))["id"]
     p.create_user(UserInput(name="alice", memberships=members([other], "writer")))
-    store = SqlStore(p.storage)
+    store = SqlStore(RustFsSavedQueryBackend(p.storage))
     for t in (team, other):
         store.create_saved_query(team=t, environment="development", name="q", description="", sql_text="SELECT 1",
                                  default_database=None, author_id="u", author_name="u")
@@ -360,7 +364,7 @@ def test_sql_worker_runner_enforces_local_filesystem_lock_and_proxy_scrubbing():
     ) == {"config": {"s3.endpoint": "http://rustfs:9000"}}
 
     # Verify runner executes read SQL in-memory and blocks LocalFileSystem access
-    ok = run_job({
+    ok = run_job({**JOB_LIMITS,
         "queryId": "q-test",
         "mode": "read",
         "sql": "SELECT 42 AS answer, 'ok' AS status",
@@ -372,7 +376,7 @@ def test_sql_worker_runner_enforces_local_filesystem_lock_and_proxy_scrubbing():
     })
     assert ok["ok"] is True and ok["rows"] == [[42, "ok"]]
 
-    blocked = run_job({
+    blocked = run_job({**JOB_LIMITS,
         "queryId": "q-test-fs",
         "mode": "read",
         "sql": "SELECT * FROM read_csv('/etc/passwd')",
@@ -426,7 +430,7 @@ def test_personal_catalog_tokens_are_reused_until_the_scope_changes():
 def test_runner_caps_result_bytes_and_binds_only_named_shares():
     from user_portal.sql_worker.runner import MAX_TEXT_CHARS, referenced_names
 
-    capped = run_job({
+    capped = run_job({**JOB_LIMITS,
         "queryId": "q-bytes", "mode": "read",
         "sql": "SELECT repeat('x', 1000) AS t FROM range(5000)",
         "catalogToken": "t", "catalogUri": "http://127.0.0.1:9/api/catalog", "internalS3Endpoint": "http://rustfs:9000",
@@ -434,7 +438,7 @@ def test_runner_caps_result_bytes_and_binds_only_named_shares():
     })
     assert capped["ok"] and capped["truncated"] and 90 <= len(capped["rows"]) < 100
 
-    huge = run_job({
+    huge = run_job({**JOB_LIMITS,
         "queryId": "q-cell", "mode": "read", "sql": "SELECT repeat('y', 200000) AS t",
         "catalogToken": "t", "catalogUri": "http://127.0.0.1:9/api/catalog", "internalS3Endpoint": "http://rustfs:9000",
     })
@@ -444,13 +448,29 @@ def test_runner_caps_result_bytes_and_binds_only_named_shares():
     assert {"sales_shared", "partner"} <= names and "other_share" not in names
 
     # A share the SQL does not name is never loaded (its catalog is unreachable here).
-    ok = run_job({
+    ok = run_job({**JOB_LIMITS,
         "queryId": "q-lazy", "mode": "read", "sql": "SELECT 1",
         "catalogToken": "t", "catalogUri": "http://127.0.0.1:9/api/catalog", "internalS3Endpoint": "http://rustfs:9000",
         "sharedDatabases": [{"id": "db-9", "name": "far", "sqlName": "far",
                              "sharedObjects": [{"kind": "table", "namespace": ["a"], "name": "b"}]}],
     })
     assert ok["ok"], ok
+
+
+def test_the_worker_hands_every_limit_to_the_runner_and_refuses_unknown_fields():
+    from fastapi.testclient import TestClient
+
+    from user_portal.sql_worker.app import create_worker_app
+
+    token = "w" * 32
+    job = {**JOB_LIMITS, "queryId": "q-http", "mode": "read", "sql": "SELECT repeat('x', 1000) AS t FROM range(5000)",
+           "catalogToken": "t", "catalogUri": "http://127.0.0.1:9/api/catalog", "internalS3Endpoint": "http://rustfs:9000",
+           "limit": 5000, "maxBytes": 100_000}
+    with TestClient(create_worker_app(worker_token=token)) as client:
+        result = client.post("/run", json=job, headers={"X-Worker-Token": token}).json()
+        assert result["ok"] and result["truncated"] and len(result["rows"]) < 100, result
+        refused = client.post("/run", json={**job, "maxBytez": 1}, headers={"X-Worker-Token": token})
+        assert refused.status_code == 422
 
 
 def test_sql_worker_refuses_to_start_or_run_without_its_token():

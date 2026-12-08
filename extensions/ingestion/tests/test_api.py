@@ -299,6 +299,14 @@ def test_one_run_per_pipeline_and_cancel(stack):
     assert finished.status_code == 409 and finished.json()["code"] == "run_finished"
 
 
+def test_a_launcher_restart_while_a_run_goes_on_does_not_fail_it(stack):
+    pipeline = ready(stack)
+    stack.launcher.outages = 2
+    run = stack.call("POST", f"/pipelines/{pipeline['id']}/runs", "bob", json={"wait": 30}).json()
+    assert run["status"] == "success" and run["error"] is None
+    assert stack.launcher.outages == 0 and stack.launcher.killed == []
+
+
 def test_changing_where_a_pipeline_connects_removes_its_secrets(stack):
     pipeline = ready(stack)
     path = f"/pipelines/{pipeline['id']}"

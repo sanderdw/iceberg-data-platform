@@ -14,7 +14,7 @@ import json
 import logging
 import tarfile
 import time
-from contextlib import AsyncExitStack
+from contextlib import AsyncExitStack, suppress
 from pathlib import Path
 
 import httpx
@@ -174,7 +174,11 @@ class RunManager:
         if phase == "waiting" and id in self.tasks:
             self.tasks[id].cancel()
         elif phase == "running":
-            await self.http.delete(f"/runs/{id}")
+            try:
+                await self.http.delete(f"/runs/{id}")
+            except httpx.HTTPError as exc:
+                raise MaintenanceError(503, "The run launcher is unavailable. Try again shortly.",
+                                       "unavailable") from exc
 
     async def wait(self, id, timeout):
         """The run when it is final or after `timeout` seconds, whichever comes first. Waiting never fails on
@@ -243,9 +247,17 @@ class RunManager:
         launched = {}
         while time.monotonic() < deadline:
             await asyncio.sleep(1.5)
-            launched = (await self.http.get(f"/runs/{id}")).json()
+            try:
+                launched = (await self.http.get(f"/runs/{id}")).json()
+            except (httpx.HTTPError, ValueError):
+                # A launcher restart or a slow answer: the run's container goes on, so keep asking until the deadline.
+                continue
             if launched.get("state") == "finished":
                 break
+        if launched.get("state") != "finished":
+            # Out of time, or the launcher lost track of it: make sure its container stops.
+            with suppress(httpx.HTTPError):
+                await self.http.delete(f"/runs/{id}")
         result = await asyncio.to_thread(read_result, self.artifacts / id)
         summary = {**summarize(result), "principal": principal["id"], "timedOut": launched.get("timedOut")}
         if id in self.stopping:

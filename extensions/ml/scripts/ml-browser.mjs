@@ -61,7 +61,7 @@ try {
   await answer.fill(target);
   await page.getByRole("button", { name: "Answer" }).click();
   await page.getByRole("region", { name: "Profile" }).waitFor({ timeout: 120000 });
-  check(await page.getByText("YOUR DATA AS MACHINE LEARNING SEES IT").isVisible(), "the profile card loads its numbers by id");
+  check(await page.getByText("Your data as machine learning sees it").isVisible(), "the profile card loads its numbers by id");
   // The Approve button is in the plan panel next to the conversation, never in a message that scrolls away.
   const dock = page.getByRole("region", { name: "Plan and training" });
   const approve = dock.getByRole("button", { name: "Approve and train" });
@@ -73,7 +73,7 @@ try {
   check(await page.locator(".cite .finding").first().isVisible(), "a citation opens its evidence");
   await page.screenshot({ path: `${out}/plan.png`, fullPage: true });
   await approve.click();
-  await dock.getByText(/TRAIN · (QUEUED|RUNNING|SUCCESS)/).waitFor({ timeout: 60000 });
+  await dock.getByText(/Training run · (Queued|Running|Done)/).waitFor({ timeout: 60000 });
   check(await dock.locator(".run-bar, .run-words").first().isVisible(), "the plan panel shows the training run as it goes");
   await page.getByText("A model finds patterns").waitFor({ timeout: 300000 });
   check(await page.getByRole("region", { name: "Why this model" }).isVisible(), "the agent explains the report after training");

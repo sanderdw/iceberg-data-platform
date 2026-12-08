@@ -5,6 +5,8 @@ import os
 import tomllib
 from pathlib import Path
 
+from scripts.setup import ADMIN_CLIENT_ID, USERS_CLIENT_ID
+
 # Health checks would drown the traces. The sign-in callback carries its one-time code in the URL.
 UNTRACED = "health$,/auth/callback"
 
@@ -86,7 +88,7 @@ def identity(portal):
     from .oidc import OIDC
 
     env = dict(os.environ)
-    env.setdefault("OIDC_CLIENT_ID", "iceberg-admin" if portal == "admin" else "iceberg-users")
+    env.setdefault("OIDC_CLIENT_ID", ADMIN_CLIENT_ID if portal == "admin" else USERS_CLIENT_ID)
     env.setdefault("OIDC_CLIENT_SECRET", env.get(f"OIDC_{'PORTAL' if portal == 'admin' else 'USERS'}_SECRET", ""))
     env.setdefault("OIDC_ORIGIN", env.get(f"{'PORTAL' if portal == 'admin' else 'USER'}_ORIGIN", ""))
     if not env["OIDC_CLIENT_SECRET"]:

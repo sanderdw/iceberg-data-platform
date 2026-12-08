@@ -16,12 +16,7 @@ class SqlExecutor:
         self.worker_token = env.get("SQL_WORKER_TOKEN", "")
         self.max_concurrent = max(1, int(float(env.get("SQL_MAX_CONCURRENT") or 4)))
         self.max_per_user = max(1, int(float(env.get("SQL_MAX_PER_USER") or 2)))
-        self.max_query_timeout = max(10, int(float(env.get("SQL_MAX_QUERY_TIMEOUT") or 300)))
-        self.http = http or httpx.AsyncClient(
-            base_url=self.worker_url,
-            timeout=httpx.Timeout(30.0, read=float(self.max_query_timeout) + 30.0),
-            trust_env=False,
-        )
+        self.http = http or httpx.AsyncClient(base_url=self.worker_url, timeout=30.0, trust_env=False)
         self._global_active = 0
         self._user_active: dict[str, int] = defaultdict(int)
         self._lock = asyncio.Lock()
@@ -41,7 +36,9 @@ class SqlExecutor:
             self._global_active += 1
             self._user_active[user_id] += 1
         try:
-            response = await self.http.post("/run", json=payload, headers=self._headers())
+            # Waits as long as the job may run, plus time to start it and return the result.
+            response = await self.http.post("/run", json=payload, headers=self._headers(),
+                                            timeout=httpx.Timeout(30.0, read=payload["timeout"] + 30.0))
             if response.is_error:
                 raise ServiceError(502, "The SQL query worker failed to run this query.")
             # The size of the result as received, which the result cache counts against its budget.

@@ -6,7 +6,7 @@ Short answers, each with a link to the page that has the details.
 
 ### Can I run it in production?
 
-No. This is an educational local development platform. It has not had an independent security audit, only the latest release receives fixes, each portal runs as one replica, and with Compose the user portal mounts the Docker socket. The [Kubernetes chart](install-kubernetes.md) replaces that socket with narrow namespace rights and HTTPS, but the rest still applies. Reuse the architecture and the choices behind it, not the installation itself. See the [security model](security.md) and [deploying beyond localhost](security.md#deploying-beyond-localhost).
+No. This is an educational local development platform. It has not had an independent security audit, only the latest release receives fixes, each portal runs as one replica, and with Compose the monitoring collector and the extension launchers mount the Docker socket. The [Kubernetes chart](install-kubernetes.md) replaces that socket with narrow namespace rights and adds HTTPS, but the rest still applies. Reuse the architecture and the choices behind it, not the installation itself. See the [security model](security.md) and [deploying beyond localhost](security.md#deploying-beyond-localhost).
 
 ## Install and run
 
@@ -39,6 +39,10 @@ Yes, on a [Kubernetes installation](install-kubernetes.md): it has stable public
 ### I'm a team Administrator. Why can't I change anything in the administration portal?
 
 Team Administrators have read-only access there: you can look at every page and change nothing. Changing the platform needs the Keycloak role `iceberg-admin/platform-admin`, which no team role grants, including the Administrator role. Manage your own team's databases and data shares in the [user portal](user-portal.md). See the [administration guide](admin-guide.md#read-only-access-for-team-administrators).
+
+### Keycloak signs me in as the wrong account.
+
+Keycloak remembers who signed in last in this browser, for example `platform-admin` from the administration portal. When a portal refuses that account, it names the account and why. Choose **Sign in with another account**: it signs you out of Keycloak in this browser and lets you choose an account. In an extension, use **Sign out** first. See [signing in](extensions.md#signing-in).
 
 ### What can Read, Read & write and Administrator do?
 

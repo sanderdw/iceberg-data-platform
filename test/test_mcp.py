@@ -231,7 +231,7 @@ def test_tools_use_the_callers_grants(stack, monkeypatch):
         "database": database, "namespace": ["analytics"], "model": "revenue", "include_definition": True,
     })
     assert '"EVENTS"' in result.structured_content["definition"]
-    run = Mock(return_value={"columns": ["id"], "rows": [["1"]], "snapshotId": SNAPSHOT, "limit": 3})
+    run = Mock(return_value={"columns": [{"name": "id", "type": "INTEGER"}], "rows": [["1"]], "snapshotId": SNAPSHOT, "limit": 3})
     monkeypatch.setattr("user_portal.mcp_server.run_preview", run)
     result = call(stack, stack.token, "preview_rows", {"database": database, "namespace": ["analytics"], "table": "events", "limit": 3})
     assert result.structured_content["rows"] == [["1"]]
@@ -427,7 +427,7 @@ def test_query_slots_wait_briefly_before_reporting_busy(stack, monkeypatch):
         """Two previews at once, while the preview in a slot takes `seconds`."""
         def run(prepared):
             time.sleep(seconds)
-            return {"columns": ["id"], "rows": [["1"]], "snapshotId": SNAPSHOT, "limit": 3}
+            return {"columns": [{"name": "id", "type": "INTEGER"}], "rows": [["1"]], "snapshotId": SNAPSHOT, "limit": 3}
 
         async def calls():
             access = await KeycloakVerifier(stack.oidc, "iceberg-user-mcp").verify_token(stack.token)

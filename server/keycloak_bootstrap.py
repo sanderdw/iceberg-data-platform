@@ -7,11 +7,13 @@ import httpx
 
 # The installer ships scripts/setup.py on its own, so the client definition lives there.
 from scripts.setup import (
+    ADMIN_CLIENT_ID,
     ADMIN_MCP_CLIENT_ID,
     CLI_CLIENT_ID,
     DEFAULT_ROLES,
     REALM_SECURITY,
     USER_MCP_CLIENT_ID,
+    USERS_CLIENT_ID,
     cli_client,
     core_mcp_clients,
     extension_client,
@@ -175,7 +177,7 @@ def main():
             response = kc.get(prefix + "/clients")
             response.raise_for_status()
             for client in response.json():
-                if client["clientId"] in ("iceberg-admin", "iceberg-users", USER_MCP_CLIENT_ID, ADMIN_MCP_CLIENT_ID, CLI_CLIENT_ID,
+                if client["clientId"] in (ADMIN_CLIENT_ID, USERS_CLIENT_ID, USER_MCP_CLIENT_ID, ADMIN_MCP_CLIENT_ID, CLI_CLIENT_ID,
                                           *extension_clients):
                     kc.put(prefix + "/clients/" + client["id"] + "/default-client-scopes/" + basic).raise_for_status()
             response = kc.get(prefix + "/users/profile")
@@ -205,7 +207,7 @@ def main():
                     response = kc.get(prefix + "/users", params={"username": name, "exact": "true"})
                     response.raise_for_status()
                     subject = response.json()[0]["id"]
-                    response = kc.get(prefix + "/clients", params={"clientId": "iceberg-admin"})
+                    response = kc.get(prefix + "/clients", params={"clientId": ADMIN_CLIENT_ID})
                     response.raise_for_status()
                     admin_client = response.json()[0]["id"]
                     response = kc.get(prefix + "/clients/" + admin_client + "/roles/platform-admin")

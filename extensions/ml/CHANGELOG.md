@@ -5,6 +5,12 @@
 The first release: classification and regression on one table or view, for analysts who are new to machine
 learning. Needs the platform 1.0.0 or later (Bridge contract `>=1.0,<2`).
 
+- **A launcher restart leaves a run running.** While a run goes on, a launcher that restarts or answers slowly
+  doesn't end it as failed; a run that never reports back is stopped at its deadline. Stopping a run while the
+  launcher is unreachable answers 503 `unavailable`.
+- **The platform sign-in recovers by itself.** When the platform refuses the extension's own token, for example
+  after Keycloak's keys change, the extension signs in again once. If that fails too, it answers 503
+  `bridge_unavailable`, never a 401 that would sign you out.
 - **Signed in from the user portal.** Opened while you are signed in to Keycloak, for example from the
   user portal's Apps menu, the page signs you in without asking; **Sign in** shows only when Keycloak does
   not know you.

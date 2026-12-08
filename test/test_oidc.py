@@ -356,8 +356,28 @@ def team_member(provider, role):
 
     team = provider.save_team(TeamInput(name=f"team-{role}"))["id"]
     user = provider.create_user(UserInput(name=f"user-{role}", memberships=[{"team": team, "role": role}]))
+    path = f"/principals/{user['user']['id']}"
+    properties = provider.management(path)["properties"]
+    provider.update_properties(path, {**properties, "portal.oidc-subject": "subject-123", "portal.oidc-issuer": ISSUER,
+                                      "portal.identity-status": "linked"})
     return {"resource_access": {"iceberg-admin": {"roles": []}},
             "polaris": {"principal_name": user["user"]["id"], "principal_id": 0}}
+
+
+@pytest.mark.parametrize("status", ["pending", "revoking", None])
+def test_a_team_administrator_whose_link_is_not_active_is_refused(issuer, status):
+    oidc, state = issuer
+    provider = MemoryPolaris()
+    state["access_changes"] = team_member(provider, "admin")
+    path = f"/principals/{state['access_changes']['polaris']['principal_name']}"
+    properties = provider.management(path)["properties"]
+    if status:
+        properties = {**properties, "portal.identity-status": status}
+    else:  # Linked to another Keycloak account.
+        properties = {**properties, "portal.oidc-subject": "someone-else"}
+    provider.update_properties(path, properties)
+    with TestClient(create_app(provider, PASSWORD, oidc=oidc)) as client:
+        assert client.get(start(client, state), follow_redirects=False).status_code == 403
 
 
 def test_an_unlinked_account_sees_why_in_the_user_portal(issuer):

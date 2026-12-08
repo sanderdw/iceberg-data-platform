@@ -37,7 +37,7 @@ A team has a stable `team-<uuid>` ID, a unique name and an optional description.
 | `writer` | `writer` | Also create and write namespaces, tables and views |
 | `admin` | `admin` | Also manage catalog access, the team's databases and data shares |
 
-Effective access is the union across all of a user's teams. The active team and environment only select what the portal and notebooks show. Changing memberships or roles, or moving a database, synchronizes the affected grants.
+Effective access is the union across all of a user's teams. The active team and environment select what the portal shows; SQL workbench queries and notebooks get a token scoped to one team and environment. Changing memberships or roles, or moving a database, synchronizes the affected grants.
 
 For example, a user who is `writer` in `analytics` and `reader` in `operations` can write to the databases of `analytics` and read those of `operations`. If a database moves from `operations` to `analytics`, that user can then write to it.
 

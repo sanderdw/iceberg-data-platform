@@ -26,7 +26,7 @@ This is an educational development platform, for a laptop with Compose or a Kube
 - **Sign-in:** Keycloak locks an account for a minute after 10 wrong passwords, doubling up to 15 minutes. People choose their own passwords; no password policy applies. The realm's `admin-cli` client cannot sign in with a password.
 - **Audit:** the Bridge logs every automation principal it creates or revokes, every token it issues and every listing it reads (`docker compose logs bridge`, or `kubectl -n iceberg logs deploy/bridge` on Kubernetes). With [OpenTelemetry](observability.md#audit-events) these records reach your log backend as events with their fields as attributes. The user portal logs every session it closes after an authorization check.
 - **Sessions** stay in server memory, so each portal runs as one replica. Issued tokens and vended storage credentials stay valid until they expire. See [deployment boundaries](develop/keycloak.md#deployment-boundaries).
-- The active team and environment only filter the UI. A user's credentials stay valid for all of their teams.
+- The active team and environment filter the UI, and scope the tokens of SQL workbench queries and notebooks. A user's own credentials stay valid for all of their teams.
 
 ## Storage credentials
 

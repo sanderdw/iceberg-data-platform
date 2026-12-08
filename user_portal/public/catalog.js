@@ -311,7 +311,7 @@ function renderObjectDetails(detail, db, ns, name, version) {
   host.replaceChildren(toolbar, tabs, panel); overview();
 }
 
-/* Apache Ossie semantic models stored in Polaris. Read-only here; example notebook 06 publishes one. */
+/* Apache Ossie semantic models stored in Polaris. Read-only here; example notebook 06 in Notebooks publishes one. */
 function expressionText(expressions) {
   return (expressions || []).map(e => (expressions.length > 1 && e.dialect ? `${e.dialect}: ` : '') + e.expression).join('\n');
 }
@@ -383,7 +383,7 @@ function renderSemanticModel(detail, db, ns, name) {
         p.append(element('h3', 'AI context'), context);
       }
     }
-    p.append(element('p', 'Semantic models describe what tables mean: fields, relationships and agreed metric definitions. Polaris stores and protects them; it never runs them. Example notebook 06 publishes one; notebook 07 reads it.', 'hint'));
+    p.append(element('p', 'Semantic models describe what tables mean: fields, relationships and agreed metric definitions. Polaris stores and protects them; it never runs them. Example notebook 06 in Notebooks publishes one; notebook 07 reads it.', 'hint'));
   });
   if (datasets.length) tab('Diagram', p => p.append(semanticDiagram(m, {onOpenTable: d => openDataset(db, ns, d)})));
   tab('Datasets & fields', p => {

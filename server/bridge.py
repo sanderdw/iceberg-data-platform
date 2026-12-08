@@ -37,7 +37,7 @@ from . import extensions as registry
 from . import listings
 from .catalog_metadata import utc_time
 from .models import ENVIRONMENTS, AutomationInput, Environment, ServiceError, TokenRequest, UserTokenRequest
-from .polaris import AUTOMATION_ROLES, PolarisProvider, enc
+from .polaris import AUTOMATION_ROLES, PolarisProvider
 from .storage import RustFSStorage
 from .validation import validation_message
 
@@ -624,19 +624,12 @@ def create_bridge_app(provider=None, verifier=None, env=None):
             claims.get("preferred_username") == service_user or claims.get("client_id") == claims["azp"]
         ):
             return Caller("service", extension, claims)
-        if not isinstance(name, str) or not name.startswith("portal-") or mapping.get("principal_id") != 0:
-            raise BridgeError(403, "Your identity is not linked to a platform user.", "not_linked")
         try:
-            principal = await run_in_threadpool(provider.require_user, f"/principals/{enc(name)}")
+            principal = await run_in_threadpool(provider.linked_user, claims)
         except ServiceError as exc:
-            if exc.status == 404:
-                raise BridgeError(403, "Your platform user no longer exists.", "not_linked") from None
+            if exc.status == 403:
+                raise BridgeError(403, str(exc), "not_linked") from None
             raise
-        p = principal["properties"]
-        # The same checks as a portal sign-in: the link is exact and still active.
-        if (p.get("portal.oidc-subject") != claims["sub"] or p.get("portal.oidc-issuer") != claims["iss"]
-                or p.get("portal.identity-status", "linked") != "linked"):
-            raise BridgeError(403, "Your identity is no longer linked to this user.", "not_linked")
         return Caller("user", extension, claims, principal)
 
     AnyCaller = Annotated[Caller, Depends(caller)]

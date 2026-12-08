@@ -208,7 +208,7 @@ def test_preview_authorization_limits_snapshot_and_revocation(users, monkeypatch
     c = users.client
     login(c)
     payload = {"database": users.databases[0], "namespace": ["analytics"], "table": "events"}
-    run = Mock(return_value={"columns": ["id"], "rows": [["1"]], "snapshotId": SNAPSHOT, "limit": 100})
+    run = Mock(return_value={"columns": [{"name": "id", "type": "INTEGER"}], "rows": [["1"]], "snapshotId": SNAPSHOT, "limit": 100})
     monkeypatch.setattr("user_portal.app.run_preview", run)
     assert c.post("/api/preview", json=payload).status_code == 403
     for override in (

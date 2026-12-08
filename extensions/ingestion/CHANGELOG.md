@@ -5,6 +5,12 @@
 The REST API and the MCP tools follow the platform's one set of conventions. Nothing of the old shapes
 is kept: update scripts and agent instructions.
 
+- **A launcher restart leaves a run running.** While a run goes on, a launcher that restarts or answers slowly
+  doesn't end it as failed; a run that never reports back is stopped at its deadline. Stopping a run while the
+  launcher is unreachable answers 503 `unavailable`.
+- **The platform sign-in recovers by itself.** When the platform refuses the extension's own token, for example
+  after Keycloak's keys change, the extension signs in again once. If that fails too, it answers 503
+  `bridge_unavailable`, never a 401 that would sign you out.
 - **The Iceberg Data Platform Design System.** The pages follow the platform's design system
   (docs/develop/design-system.md): Doto for the page title, Space Grotesk for other text, pill buttons with a
   held-back tonal blue for the main action, and sentence case throughout, in both themes.

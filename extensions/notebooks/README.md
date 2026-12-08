@@ -1,12 +1,21 @@
-# Notebooks Extension
+# Notebooks (marimo) for the Iceberg Data Platform
 
-Interactive **marimo** notebooks for the Iceberg Data Platform, running in isolated per-user containers or Kubernetes pods with **scoped personal Polaris tokens** issued through Extension Bridge v1 (`user-tokens`).
+Interactive [marimo](https://marimo.io/) Python notebooks on a team's Iceberg databases and received shares,
+with eleven worked examples. Each notebook runs in an isolated container (a Pod on Kubernetes) and signs in
+as the person who started it, with a short-lived Polaris token scoped to one team and environment.
 
-- Each team and environment shares one `/work` filespace across its databases.
-- Each open database runs in its own hardened container/pod with your own identity, scoped strictly to that team, environment, and role (`read` or `write`, plus read-only received team shares).
-- Only `nb-launcher` holds the Docker socket (or Kubernetes pod RBAC in the dedicated notebooks namespace).
-- A notebook belongs to its owner and renews its token while the owner has a credential at the gateway: a browser session (Keycloak `offline_access`, up to 90 days, ended after 30 days unused), or a bearer token used with the API or MCP within the last few minutes. Signing out stops the owner's notebooks when no credential is left.
-- At most `NOTEBOOKS_MAX_PER_USER` (3) running notebooks per person and `MAX_NOTEBOOKS` (8) in all; chart values `notebooks.maxPerUser` and `notebooks.maxConcurrent`. A start beyond either answers `429 busy`.
-- Running notebooks are kept in the gateway's memory: restarting it stops them. Team files stay in the `iceberg-notebooks-work-*` volumes.
+This is an extension: its own Compose project (`iceberg-notebooks`) and Helm chart (`deploy/helm/iceberg-notebooks`,
+published as `oci://ghcr.io/sanderdw/charts/iceberg-notebooks`), dependencies, images, version and releases. It uses
+the platform only through the **Extension Bridge v1** (`contracts/bridge` in the platform repository, capability
+`user-tokens`), Iceberg REST and S3, so the platform and this extension upgrade independently.
 
-See the [Notebooks documentation](https://sanderdw.github.io/iceberg-data-platform/notebooks/) and the [OpenAPI contract](contracts/notebooks-api/v1/openapi.yaml).
+## Documentation
+
+- [Notebooks (marimo)](https://sanderdw.github.io/iceberg-data-platform/notebooks/): install, how sessions work, the examples, and the API and MCP server.
+- [Notebooks internals](https://sanderdw.github.io/iceberg-data-platform/develop/notebooks/): architecture, install from source and development.
+- The [OpenAPI contract](contracts/notebooks-api/v1/openapi.yaml)
+- [Decisions](DECISIONS.md) and the [changelog](CHANGELOG.md)
+
+## License
+
+Apache-2.0; see [LICENSE](LICENSE), [NOTICE](NOTICE) and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

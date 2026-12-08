@@ -1,5 +1,8 @@
-Iceberg Notebooks Extension
-Copyright 2026 Sander de Vries
+Notebooks (marimo) for the Iceberg Data Platform
+Copyright 2026 Iceberg Data Platform contributors
 
-This product includes software developed for the Iceberg Data Platform
-(https://github.com/sanderdw/iceberg-data-platform).
+Licensed under the Apache License, Version 2.0.
+
+This is an independent project, not an Apache Software Foundation project. Apache Iceberg and Apache
+Polaris are trademarks of the Apache Software Foundation.
+Bundled third-party licenses are listed in THIRD_PARTY_NOTICES.md.

@@ -62,7 +62,7 @@ def main():
             ),
         )
         directory = UserDirectory(
-            {**os.environ, "POLARIS_URL": provider.url, "USER_S3_ENDPOINT": os.environ["S3_ENDPOINT"]}
+            {**os.environ, "POLARIS_URL": provider.url, "S3_INTERNAL_ENDPOINT": os.environ["S3_ENDPOINT"]}
         )
         try:
             session = directory.login(reader["user"]["name"], reader["credentials"]["clientSecret"], suffix)

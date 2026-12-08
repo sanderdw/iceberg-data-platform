@@ -87,3 +87,5 @@ Each example runs from top to bottom.
 | 11 · How Apache Iceberg works | Creating a table from the Rick and Morty API with DuckDB, looking at its snapshots and files, deleting a row, and making that delete permanent: rewrite, expire snapshots, remove unused files with PyIceberg | Yes |
 
 Run the write notebook before its reader.
+
+To build it from source, see [Notebooks internals](develop/notebooks.md).

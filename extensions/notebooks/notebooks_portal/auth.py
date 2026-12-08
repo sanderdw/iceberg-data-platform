@@ -272,6 +272,7 @@ class BrowserLogin:
                         "client_id": self.settings.client_id,
                         "client_secret": self.settings.client_secret,
                     },
+                    timeout=5,
                 )
                 response.raise_for_status()
             except httpx.HTTPError as exc:

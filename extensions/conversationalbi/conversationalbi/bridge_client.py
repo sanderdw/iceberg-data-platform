@@ -43,6 +43,7 @@ class BridgeClient:
         self.base = settings.bridge_url + "/bridge/v1"
         self._discovery = None
         self._service_token = None
+        self._rejected_token = None
         self._service_until = 0.0
         self._me = {}
         self._automation = None
@@ -53,12 +54,23 @@ class BridgeClient:
     async def close(self):
         await self.http.aclose()
 
-    async def request(self, method, path, token, **kwargs):
+    async def send(self, method, path, token, **kwargs):
         try:
-            response = await self.http.request(method, self.base + path,
-                                               headers={"Authorization": f"Bearer {token}"}, **kwargs)
+            return await self.http.request(method, self.base + path, headers={"Authorization": f"Bearer {token}"},
+                                           **kwargs)
         except httpx.HTTPError as exc:
-            raise CbiError(503, "The platform bridge is unavailable. Try again shortly.", "bridge_unavailable") from exc
+            raise CbiError(503, "The platform bridge is unavailable. Try again shortly.",
+                           "bridge_unavailable") from exc
+
+    async def request(self, method, path, token, **kwargs):
+        response = await self.send(method, path, token, **kwargs)
+        if response.status_code == 401 and token in (self._service_token, self._rejected_token):
+            # The platform no longer accepts this extension's own token (its Keycloak keys changed, say): sign in
+            # again once. A refusal then is the platform's problem, never a reason to sign the person out.
+            self._rejected_token, self._service_token = token, None
+            response = await self.send(method, path, await self.service_token(), **kwargs)
+            if response.status_code == 401:
+                raise CbiError(503, "This extension could not sign in to the platform.", "bridge_unavailable")
         if response.is_error:
             try:
                 body = response.json()

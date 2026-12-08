@@ -61,7 +61,7 @@ export function ModelPicker({ models, notEnabled, selected, onSelect, onEnabled,
           })}
         </section>
       ))}
-      {models.length === 0 && <p className="hint">No semantic models yet. Publish one with notebook 06, or ask another team to share one.</p>}
+      {models.length === 0 && <p className="hint">No semantic models yet. Publish one with example notebook 06 in Notebooks, or ask another team to share one.</p>}
       {notEnabled.length > 0 && (
         <section className="database-group">
           <div className="database-group-title">Not enabled</div>
