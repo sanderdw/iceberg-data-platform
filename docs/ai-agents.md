@@ -2,6 +2,29 @@
 
 Both portals and every extension serve a [Model Context Protocol](https://modelcontextprotocol.io) server at `/mcp`, so an AI agent works with your data with your own permissions. The agent signs in through Keycloak with your own account. This page shows how to connect each agent, on `localhost` and on an `https` address.
 
+## Set up a workspace
+
+The quickest way to connect a coding agent on your computer is a workspace: a folder where the agent finds the platform. You need [uv](https://docs.astral.sh/uv/). Run this with your user portal's address, such as `https://users.<domain>`; the user portal's **Getting started** shows it filled in:
+
+```bash
+uv run https://users.<domain>/iceberg_connect.py init iceberg
+```
+
+It makes the folder `iceberg` with:
+
+- `iceberg_connect.py`, filled in for your platform, as in [Connect from your computer](connect.md).
+- `AGENTS.md` (and a `CLAUDE.md` that points to it) with your platform's addresses, its MCP servers and its skills.
+- The [agent skills](agent-skills.md) for users: `semantic-model`, and the skill of each installed extension, such as `dbt-platform` with `iceberg_dbt.py`.
+- The MCP servers of the user portal and of every installed extension, with their client IDs, for Claude Code (`.mcp.json`), Codex (`.codex/config.toml`), GitHub Copilot in VS Code (`.vscode/mcp.json`) and the Copilot CLI (`.github/mcp.json`), OpenCode (`opencode.json`) and Google Antigravity (`.agents/mcp_config.json`). `--agents claude,codex` limits it to the agents you name.
+
+Then it signs you in for `iceberg_connect.py`. Start your agent in the folder. Claude Code asks once to approve the servers in `.mcp.json`; Codex needs `codex mcp login <server>` and OpenCode `opencode mcp auth <server>` before the first use. Antigravity also needs its callback in [`MCP_REDIRECT_URIS`](#callbacks-of-hosted-agents).
+
+Run `uv run iceberg_connect.py update` in the folder after the platform gained or lost an extension, or after an upgrade. It replaces the files it wrote, removes those the platform no longer has, and keeps a file you changed: copy your changes to a file under another name, or add `--force` to replace them. In `AGENTS.md`, `CLAUDE.md` and `.codex/config.toml` it only changes the part between its `iceberg-platform` marker lines, and in the JSON files only its own servers, so you can add your own. `init .` sets up the current folder, such as a project repository.
+
+The workspace holds no secret. The user portal lists what belongs in it at `/workspace.json`, and each extension serves its own skill at `/workspace/SKILL.md`, so the skill always matches the extension's tools. If an extension doesn't answer, the rest is set up and the skill comes with the next update. On a Compose installation without a reverse proxy, the addresses are on `localhost`, so a workspace works only on the platform's own computer.
+
+For an agent the workspace doesn't cover, or one that runs elsewhere such as Claude on the web, register the servers yourself as below.
+
 ## MCP servers
 
 Each server has its own address and its own Keycloak client. The client ID is the server's name, as the examples on this page register it, followed by `-mcp`: `iceberg-user` signs in through `iceberg-user-mcp`, `iceberg-dbt` through `iceberg-dbt-mcp`. The path is always `/mcp`.

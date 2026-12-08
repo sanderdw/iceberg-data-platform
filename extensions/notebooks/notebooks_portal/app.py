@@ -37,6 +37,8 @@ from .notebook_files import NotebookFiles
 from .services import Services
 
 PUBLIC = Path(__file__).parent / "public"
+# The agent skill for this extension's MCP tools; `iceberg_connect.py init` copies it to people's computers.
+SKILL = Path(__file__).resolve().parent.parent / "skills" / "notebooks" / "SKILL.md"
 LOG = logging.getLogger(__name__)
 CSP = (
     "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; "
@@ -240,6 +242,10 @@ def create_app(
         return await login.caller(request.cookies.get(COOKIE))
 
     app.include_router(api.router(services, caller))
+
+    @app.get("/workspace/SKILL.md", include_in_schema=False)
+    async def agent_skill():
+        return FileResponse(SKILL, media_type="text/markdown; charset=utf-8")
 
     @app.get("/api/health", include_in_schema=False)
     def health():

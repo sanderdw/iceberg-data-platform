@@ -13,6 +13,8 @@
 !runner/**
 !contracts/
 !contracts/**
+!skills/
+!skills/**
 **/__pycache__/
 **/.venv/
 **/.env*

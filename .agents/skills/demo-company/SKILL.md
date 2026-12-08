@@ -1,6 +1,8 @@
 ---
 name: demo-company
 description: Set up a fictional demo company for a class or training on an Iceberg Data Platform installation through the administration MCP server. It asks how many participants there are and creates an Energy, Webshop or Retail company with one account per participant, spread over teams with their own databases. It ends with a sign-in summary of every username and one-time password. Use when the user wants demo data, a training or workshop environment, a sample tenant, test users or a quick way to explore the platform.
+metadata:
+  audience: operator
 ---
 
 # Demo company for Iceberg Data Platform

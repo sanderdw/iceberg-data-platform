@@ -9,6 +9,7 @@ RUN --mount=type=cache,target=/root/.cache/uv uv sync --locked --no-dev --group 
 COPY evaluations ./evaluations
 COPY examples ./examples
 COPY contracts ./contracts
+COPY skills ./skills
 RUN useradd --uid 10001 --create-home evaluations && mkdir -p /data && chown 10001:10001 /data
 USER 10001:10001
 ENV EVAL_STATE_DIR=/data PORT=3012 HOST=0.0.0.0

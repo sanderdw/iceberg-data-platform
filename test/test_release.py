@@ -28,6 +28,7 @@ from scripts.release import (
     release_files,
     replication_bundle,
 )
+from server import agent_workspace
 
 # Most tests here copy the source tree and build archives with Docker Compose.
 pytestmark = pytest.mark.slow
@@ -404,7 +405,9 @@ def test_install_bundle_is_portable_and_excludes_secrets(release_tree):
     assert b"Read `.agents/skills/notebooks/SKILL.md`" in files[".claude/skills/notebooks/SKILL.md"]
     assert "pgadmin/servers.json" in files
     assert files["iceberg_connect.py"] == (release_tree / "user_portal/client/iceberg_connect.py").read_bytes()
-    assert files["AGENTS.md"] == (release_tree / "user_portal/client/AGENTS.md").read_bytes()
+    assert files["AGENTS.md"] == agent_workspace.agents_md(
+        (release_tree / "user_portal/client/AGENTS.md").read_text(), "installation").encode()
+    assert b"{{PORTAL}}" not in files["AGENTS.md"] and b"<!--" not in files["AGENTS.md"]
     assert files["CLAUDE.md"] == b"@AGENTS.md\n"
     skills = sorted(path.relative_to(release_tree).as_posix()
                     for path in (release_tree / ".agents/skills").rglob("*") if path.is_file())

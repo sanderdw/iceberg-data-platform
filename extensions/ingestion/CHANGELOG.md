@@ -5,6 +5,8 @@
 The REST API and the MCP tools follow the platform's one set of conventions. Nothing of the old shapes
 is kept: update scripts and agent instructions.
 
+- **Serves its agent skill** at `/workspace/SKILL.md`, without sign-in, so `iceberg_connect.py init` and `update`
+  put it in a workspace on people's computers, next to the platform's skills.
 - **A launcher restart leaves a run running.** While a run goes on, a launcher that restarts or answers slowly
   doesn't end it as failed; a run that never reports back is stopped at its deadline. Stopping a run while the
   launcher is unreachable answers 503 `unavailable`.

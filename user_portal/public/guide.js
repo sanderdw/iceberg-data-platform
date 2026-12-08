@@ -122,9 +122,11 @@ function renderGuide() {
   ];
   const list = element('ul', undefined, 'guide-prompts'); list.append(...prompts.map(prompt => element('li', prompt)));
   const agent = loginUrl ? [
-    ['Register the server', ['Add this workspace’s MCP server to your agent with its address and the client ID, without a client secret. The documentation shows how for Claude Code, Codex, GitHub Copilot, Google Antigravity, Claude on the web and others.'],
+    ['Set up a folder for your agent', ['One command with ', ['uv'], ' makes a folder where Claude Code, Codex, GitHub Copilot, OpenCode and Google Antigravity find this platform: its MCP servers, the agent skills and an AGENTS.md that explains them. Run ', ['uv run iceberg_connect.py update'], ' in it later to pick up new extensions and skills.'],
+      guideCode('Terminal', `uv run ${location.origin}/iceberg_connect.py init iceberg`)],
+    ['Or register the server yourself', ['For another agent, or Claude on the web: add this workspace’s MCP server with its address and the client ID, without a client secret. The documentation shows how for each agent.'],
       guideCode('Address', `${location.origin}/mcp`), guideCode('Client ID', 'iceberg-user-mcp'), docsLink()],
-    ['Sign in', ['The agent opens Keycloak in your browser when it first needs you. Sign in with your own account.']],
+    ['Sign in', ['Start your agent in the folder. It opens Keycloak in your browser when it first needs you. Sign in with your own account.']],
     ['Ask', [manages
       ? 'Describe what you want to know. The agent lists, describes and previews with your permissions, and as a team administrator it can also create, rename and delete databases and manage data shares.'
       : 'Describe what you want to know. The agent lists, describes and previews your data with your permissions.'], list],

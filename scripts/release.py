@@ -13,6 +13,8 @@ import tomllib
 from pathlib import Path
 from urllib.parse import unquote
 
+from server import agent_workspace
+
 ROOT = Path(__file__).resolve().parent.parent
 ROOT_FILES = (
     ".dockerignore",
@@ -45,7 +47,7 @@ ROOT_FILES = (
 )
 SOURCE_DIRS = ("server", "public", "user_portal", "scripts", "test", "docs", "contracts", "deploy", ".github", ".agents")
 # Agent skills ship in the installation bundle at the same paths.
-SKILLS_DIR = ".agents/skills"
+SKILLS_DIR = agent_workspace.SKILLS_DIR
 # Extensionless files accepted in source directories.
 PLAIN_NAMES = {"Dockerfile", "Caddyfile", ".helmignore", "values.schema.json", "package.json", "package-lock.json", "tsconfig.json"}
 BINARY_SUFFIXES = {".png", ".ttf"}
@@ -401,7 +403,8 @@ def build_install(root=ROOT, output=None, *, release_tag="latest", image_tag="la
     # Connect your own tools; its defaults match a local installation.
     contents["iceberg_connect.py"] = (root / "user_portal/client/iceberg_connect.py").read_bytes()
     # Orientation for coding agents started in the installation directory; Claude Code reads CLAUDE.md only.
-    contents["AGENTS.md"] = (root / "user_portal/client/AGENTS.md").read_bytes()
+    contents["AGENTS.md"] = agent_workspace.agents_md(
+        (root / "user_portal/client/AGENTS.md").read_text(), "installation").encode()
     contents["CLAUDE.md"] = b"@AGENTS.md\n"
     # Extensions, installed only when asked for: pinned to their own releases, or to this preview's build.
     contents.update(conversationalbi_bundle(root, extension_image_tag)[1])
@@ -421,11 +424,7 @@ def build_install(root=ROOT, output=None, *, release_tag="latest", image_tag="la
         if name.startswith(SKILLS_DIR + "/") and name.endswith("/SKILL.md"):
             # Claude Code reads .claude/skills only; point it to the same skill.
             skill = name.split("/")[-2]
-            frontmatter = data.decode().split("---\n", 2)[1]
-            contents[f".claude/skills/{skill}/SKILL.md"] = (
-                f"---\n{frontmatter}---\n\nRead `{SKILLS_DIR}/{skill}/SKILL.md` and follow it. "
-                f"Paths in that skill are relative to `{SKILLS_DIR}/{skill}/`.\n"
-            ).encode()
+            contents[f".claude/skills/{skill}/SKILL.md"] = agent_workspace.claude_pointer(skill, data.decode()).encode()
     # HEADERS: OTEL_EXPORTER_OTLP_HEADERS holds an observability backend's API key.
     found = [*local_secrets(root.glob(".env*"), words=("HEADERS",)),
              *local_secrets([*(root / CBI).glob(".env*"), root / CBI / "llm.env"], words=("KEY", "TOKEN", "HEADERS")),

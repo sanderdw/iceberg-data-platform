@@ -17,6 +17,9 @@
 !contracts/bridge/**
 !user_portal/
 !user_portal/**
+!.agents/
+!.agents/skills/
+!.agents/skills/**
 **/__pycache__/
 **/.venv/
 **/*.pyc

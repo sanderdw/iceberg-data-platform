@@ -1111,3 +1111,12 @@ def test_release_check_passes():
 
     version, _ = check(ROOT)
     assert version == "0.1.0"
+
+
+def test_serves_its_agent_skill_to_workspaces_without_sign_in():
+    # `iceberg_connect.py init` copies it next to the user portal's skills on people's computers.
+    app = create_app(make_settings(), bridge=FakeBridge(role="admin"), verifier=FakeVerifier(), launcher=FakeLauncher())
+    with TestClient(app) as client:
+        response = client.get("/workspace/SKILL.md")
+    assert response.status_code == 200
+    assert response.text.startswith("---\nname: notebooks\n")

@@ -42,6 +42,8 @@ from .store import Store
 from .tickets import RunTickets, ThreadOwners
 
 PUBLIC = Path(__file__).parent / "public"
+# The agent skill for this extension's MCP tools; `iceberg_connect.py init` copies it to people's computers.
+SKILL = Path(__file__).resolve().parent.parent / "skills" / "ml" / "SKILL.md"
 LOG = logging.getLogger(__name__)
 # CopilotKit Open Generative UI runs inside an isolated <iframe sandbox="allow-scripts" srcdoc> that inherits
 # this policy, so inline script/style are allowed for the sandbox while external origins remain blocked.
@@ -157,6 +159,10 @@ def create_app(settings=None, *, bridge=None, verifier=None, store=None, runs=No
         return await login.caller(request.cookies.get(COOKIE))
 
     app.include_router(api.router(services, caller))
+
+    @app.get("/workspace/SKILL.md", include_in_schema=False)
+    async def agent_skill():
+        return FileResponse(SKILL, media_type="text/markdown; charset=utf-8")
 
     @app.get("/api/health", include_in_schema=False)
     def health():

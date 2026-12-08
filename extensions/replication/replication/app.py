@@ -33,6 +33,8 @@ from .services import Services
 from .store import Store
 
 PUBLIC = Path(__file__).parent / "public"
+# The agent skill for this extension's MCP tools; `iceberg_connect.py init` copies it to people's computers.
+SKILL = Path(__file__).resolve().parent.parent / "skills" / "replication" / "SKILL.md"
 LOG = logging.getLogger(__name__)
 CSP = ("default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; "
        "frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
@@ -135,6 +137,10 @@ def create_app(settings=None, *, bridge=None, verifier=None, runs=None, store=No
         return await login.caller(request.cookies.get(COOKIE))
 
     app.include_router(api.router(services, caller))
+
+    @app.get("/workspace/SKILL.md", include_in_schema=False)
+    async def agent_skill():
+        return FileResponse(SKILL, media_type="text/markdown; charset=utf-8")
 
     @app.get("/api/health", include_in_schema=False)
     def health():

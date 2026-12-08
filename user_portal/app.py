@@ -32,6 +32,7 @@ from server.models import (
 )
 from server.validation import validation_message
 
+from . import workspace as workspace_files
 from .directory import UserDirectory, validate_namespace
 from .mcp_server import create_mcp
 from .preview import run_preview
@@ -673,6 +674,29 @@ def create_app(
                         CONNECT_SCRIPT.read_text(), flags=re.MULTILINE)
         return Response(source, media_type="text/x-python", headers={
             "Content-Disposition": 'attachment; filename="iceberg_connect.py"'})
+
+    # The workspace that `iceberg_connect.py init` sets up on a person's computer. Public, like the helper:
+    # addresses and skills only, so it works before anyone signs in.
+    @app.get("/workspace.json", include_in_schema=False)
+    def workspace_manifest():
+        if not oidc:
+            raise ServiceError(404, "Not found.")
+        return workspace_files.manifest(oidc.origin, extensions.extensions(os.environ))
+
+    @app.get("/workspace/AGENTS.md", include_in_schema=False)
+    def workspace_agents():
+        if not oidc:
+            raise ServiceError(404, "Not found.")
+        return Response(workspace_files.agents_md(oidc.origin, extensions.extensions(os.environ)),
+                        media_type="text/markdown; charset=utf-8")
+
+    @app.get("/workspace/skills/{name}/{path:path}", include_in_schema=False)
+    def workspace_skill_file(name: str, path: str):
+        # Only the files user_skills lists, so no path reaches outside a skill meant for users.
+        if not oidc or path not in workspace_files.user_skills().get(name, ()):
+            raise ServiceError(404, "Not found.")
+        media = "text/markdown; charset=utf-8" if path.endswith(".md") else "text/plain; charset=utf-8"
+        return FileResponse(workspace_files.SKILLS / name / path, media_type=media)
 
     files = {
         "": "index.html",

@@ -71,6 +71,13 @@ DIRECTORY = {
 # The platform's extensions that act for a team in one environment, enabled per
 # team environment in each extension's Settings. OpenMetadata publishes listings and has no such switch.
 TEAM_ENVIRONMENTS = ("conversationalbi", "dbt", "ingestion", "replication", "maintenance", "evaluations", "ml", "notebooks")
+# Every extension that acts for a team serves an MCP server at /mcp. Those below also serve an agent skill at
+# /workspace/SKILL.md, named here by its folder in .agents/skills; `iceberg_connect.py init` copies it.
+AGENT_SKILLS = {"notebooks": "notebooks", "dbt": "dbt-platform", "ingestion": "ingestion",
+                "replication": "replication", "maintenance": "maintenance", "evaluations": "agent-evaluations",
+                "ml": "machine-learning"}
+# Terminal helpers an extension serves next to the user portal's iceberg_connect.py.
+WORKSPACE_FILES = {"dbt": ("iceberg_dbt.py",)}
 # Where an extension's Settings › Environments is, under its origin (contracts/bridge/v1/settings).
 SETTINGS_PAGE = "/#/settings/environments"
 # The user portal's pages, which every Apps menu links to, in the order of the portal's own navigation.

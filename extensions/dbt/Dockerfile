@@ -12,6 +12,7 @@ COPY launcher ./launcher
 COPY platform_macros ./platform_macros
 COPY templates ./templates
 COPY contracts ./contracts
+COPY skills ./skills
 # The launcher (root, no capabilities) writes run artifacts; the portal (10001) only reads them.
 RUN useradd --uid 10001 --create-home dbt && mkdir -p /data/artifacts /artifacts && chown 10001:10001 /data
 USER 10001:10001

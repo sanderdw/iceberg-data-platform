@@ -109,10 +109,11 @@ try {
   await expect(page.locator('#guide-computer pre')).toHaveCount(4);
   await expect(page.locator('#guide-computer pre').nth(2)).toHaveText('uv run iceberg_connect.py shell energy-dev');
   await expect(page.locator('#guide-computer pre').nth(3)).toHaveText('uv run iceberg_connect.py shell energy-dev --write');
-  // The address and client ID of this installation; the documentation has the steps per agent.
-  await expect(page.locator('#guide-agent pre')).toHaveCount(2);
-  await expect(page.locator('#guide-agent pre').nth(0)).toHaveText('http://team.test/mcp');
-  await expect(page.locator('#guide-agent pre').nth(1)).toHaveText('iceberg-user-mcp');
+  // One command sets up a folder for coding agents; the address and client ID are there for any other agent.
+  await expect(page.locator('#guide-agent pre')).toHaveCount(3);
+  await expect(page.locator('#guide-agent pre').nth(0)).toHaveText('uv run http://team.test/iceberg_connect.py init iceberg');
+  await expect(page.locator('#guide-agent pre').nth(1)).toHaveText('http://team.test/mcp');
+  await expect(page.locator('#guide-agent pre').nth(2)).toHaveText('iceberg-user-mcp');
   await expect(page.locator('#guide-agent a', {hasText: 'How to connect your agent'})).toHaveAttribute('href', 'https://sanderdw.github.io/iceberg-data-platform/ai-agents/');
   await expect(page.locator('#guide-agent .guide-prompts li')).toHaveCount(2);
   await page.getByLabel('Environment', {exact: true}).selectOption('production');

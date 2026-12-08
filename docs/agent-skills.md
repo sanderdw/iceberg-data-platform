@@ -5,6 +5,8 @@ The installation folder contains the skills below for coding agents in `.agents/
 - **Read `.agents/skills` by themselves:** Codex, GitHub Copilot (VS Code and CLI), Gemini CLI and Cursor.
 - **Claude Code** only reads `.claude/skills`. The installer adds a pointer there for each skill, so it finds them too.
 
+People who work with a platform that runs elsewhere get the skills for users in a [workspace](ai-agents.md#set-up-a-workspace) on their own computer: `semantic-model` and the skills of the installed extensions. The skills for the people who run the platform (`quick-share`, `demo-company` and `kubernetes-install`) stay in the installation folder. Each skill says which it is in its header, as `metadata.audience: user` or `operator`.
+
 The skills that use the platform's MCP server explain how to connect each agent. The same steps are in [AI agents](ai-agents.md) and the [administration guide](admin-guide.md#connect-an-mcp-client).
 
 - [`quick-share`](https://github.com/sanderdw/iceberg-data-platform/blob/main/.agents/skills/quick-share/SKILL.md) makes the portals reachable from anywhere for a short demo. It puts your Compose installation on the internet at public addresses without access control; for a class, [install on Kubernetes](run-a-class.md) instead. It starts two free Cloudflare quick tunnels with public `trycloudflare.com` addresses and trusted certificates, so nobody installs an app or imports a certificate. It is for the Compose installation; the [Kubernetes chart](install-kubernetes.md) has HTTPS hosts of its own.
@@ -24,4 +26,4 @@ The skills that use the platform's MCP server explain how to connect each agent.
 - `agent-evaluations` writes question sets with known answers for Conversational BI, runs them, explains failures and compares LLMs through the [Evaluations extension](evaluations.md)'s MCP server. It asks before runs that act for the team, and before switching live evaluation on.
 - `machine-learning` interviews you about what you want to predict, profiles the table, plans, trains and explains a model through the [Machine Learning extension](machine-learning.md)'s MCP server. It cites the extension's findings for every figure, trains only after you approve, and asks before scoring a model that is not usable. Without the extension it tells you how to add it.
 
-The skills are updated with the installer. Keep your own changes in a copy under another name.
+The skills are updated with the installer, and in a workspace with `uv run iceberg_connect.py update`. Keep your own changes in a copy under another name.

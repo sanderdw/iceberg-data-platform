@@ -304,3 +304,11 @@ def test_number_settings_read_as_a_chart_writes_them():
     assert number({"ML_MAX_ROWS": "2e+06"}, "ML_MAX_ROWS", 5, 1000, 50_000_000) == 2_000_000
     assert number({}, "ML_MAX_ROWS", 5000, 1000, 50_000_000) == 5000
     assert number({"ML_MAX_ROWS": "1"}, "ML_MAX_ROWS", 5000, 1000, 50_000_000) == 1000
+
+
+def test_serves_its_agent_skill_to_workspaces_without_sign_in(stack):
+    # `iceberg_connect.py init` copies it next to the user portal's skills on people's computers.
+    response = stack.client.get("/workspace/SKILL.md")
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("text/markdown")
+    assert response.text.startswith("---\nname: machine-learning\n")

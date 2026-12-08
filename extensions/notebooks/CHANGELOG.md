@@ -2,6 +2,8 @@
 
 ## 0.1.0 - unreleased
 
+- **Serves its agent skill** at `/workspace/SKILL.md`, without sign-in, so `iceberg_connect.py init` and `update`
+  put it in a workspace on people's computers, next to the platform's skills.
 - A launcher refusal other than a conflict answers 503 `unavailable` and is logged; it never signs you out.
   Sign-out waits at most 5 seconds for Keycloak to revoke the refresh token.
 - Extracted marimo notebooks from the core User Portal into a standalone Bridge 1.1.0 extension (`extensions/notebooks`).

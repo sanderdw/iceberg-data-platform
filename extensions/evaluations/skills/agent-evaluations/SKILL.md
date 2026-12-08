@@ -1,6 +1,8 @@
 ---
 name: agent-evaluations
 description: Check how well the platform's AI agent (Conversational BI) answers a team's questions, with question sets of known answers in the Evaluations extension. Use when a user wants to test, evaluate or benchmark the agent or a semantic model, compare LLMs, find out why answers got worse, set up regression tests for a data product, or review real conversations that went wrong.
+metadata:
+  audience: user
 ---
 
 # Evaluations on the Iceberg Data Platform

@@ -1,6 +1,13 @@
-# Working with an Iceberg Data Platform installation
+# Working with the Iceberg Data Platform
 
-This folder holds an installed Iceberg Data Platform: Apache Iceberg tables in Apache Polaris, sign-in through Keycloak, a user portal and an administration portal. This file tells coding agents (and new people) how to read and write data as a user, how to use the platform's MCP servers and how to describe tables with a semantic model.
+<!-- installation -->
+This folder holds an installed Iceberg Data Platform: Apache Iceberg tables in Apache Polaris, sign-in through Keycloak, a user portal and an administration portal.
+<!-- /installation -->
+<!-- workspace -->
+This folder is a workspace for the Iceberg Data Platform at {{PORTAL}}: Apache Iceberg tables in Apache Polaris, sign-in through Keycloak and a user portal. `iceberg_connect.py init` set it up. `uv run iceberg_connect.py update` brings its skills, this file and the agents' MCP settings in line with the platform again, for example after an extension was added.
+<!-- /workspace -->
+
+This file tells coding agents (and new people) how to read and write data as a user, how to use the platform's MCP servers and how to describe tables with a semantic model.
 
 Everything you do runs **as a signed-in person**, with that person's team roles: Reader reads, Writer also creates and changes tables, views and semantic models, Admin also manages the team's databases and shares. There is no shared service account.
 
@@ -25,7 +32,13 @@ Everything you do runs **as a signed-in person**, with that person's team roles:
 
 ## 1. Read and write data with `iceberg_connect.py`
 
-`iceberg_connect.py` connects your own Python, DuckDB CLI or DBeaver to the platform as yourself. The copy in this folder points at a local installation; the user portal serves a copy with this installation's addresses filled in (**Catalog › Connect from your computer**).
+`iceberg_connect.py` connects your own Python, DuckDB CLI or DBeaver to the platform as yourself.
+<!-- installation -->
+The copy in this folder points at a local installation; the user portal serves a copy with this installation's addresses filled in (**Catalog › Connect from your computer**).
+<!-- /installation -->
+<!-- workspace -->
+The copy in this folder points at {{PORTAL}}.
+<!-- /workspace -->
 
 ```bash
 uv run iceberg_connect.py login                  # once: approve the code in a browser (the person does this)
@@ -71,7 +84,7 @@ The MCP tools cannot upload files or fetch URLs, and dbt runs (dbt extension) ha
 
 Both portals serve a Model Context Protocol endpoint at `/mcp`, and so does each installed extension. On the first tool call the agent opens Keycloak in the browser and the person signs in with their own account.
 
-| Server | Address (local default) | For | Main tools |
+| Server | Address | For | Main tools |
 |---|---|---|---|
 | `iceberg-user` | `http://localhost:3002/mcp` | everyone | `list_databases`, `list_namespaces`, `list_tables`, `describe_table`, `describe_view`, `preview_rows` (up to 100 rows), `list_semantic_models`, `describe_semantic_model`, `query_semantic_model`, `list_dimension_values`, `run_sql_read`, `list_saved_queries`, `get_saved_query`, `list_shares`, `list_received_shares`, `list_share_teams`; writers also `run_sql_write`, `save_query`, `delete_saved_query`, `publish_semantic_model`, `delete_semantic_model`; team admins also `create_database`, `rename_database`, `delete_database`, `create_share`, `update_share`, `rotate_share_credential`, `delete_share` |
 | `iceberg-admin` | `http://localhost:3000/mcp` | platform administrators | teams, users, databases and shares across the platform (`get_overview`, `create_team`, `create_user`, `create_database`, …) |
@@ -84,6 +97,7 @@ Both portals serve a Model Context Protocol endpoint at `/mcp`, and so does each
 | `iceberg-evaluations` | `http://localhost:3012/mcp` | with the Evaluations extension installed (client id `iceberg-evaluations-mcp`) | question sets with known answers for Conversational BI, scored runs and comparisons: `list_agent_models`, `create_question_set`, `update_question_set`, `import_questions`, `run_evaluation`, `get_run`, `compare_runs`, `compare_llm_models`, `update_live_evaluation`, `list_reviews`, `promote_review`, …; writers edit and run in development, team admins schedule and switch on live evaluation |
 | `iceberg-ml` | `http://localhost:3015/mcp` | with the Machine Learning extension installed (client id `iceberg-ml-mcp`) | a model from a question on a team's table: `list_source_tables`, `profile_table`, `get_profile`, `create_plan`, `validate_plan`, `update_plan`, `train_plan`, `get_run`, `list_models`, `get_model`, `set_threshold`, `score_table`, `promote_plan`, …; follow the `machine-learning` skill: it trains only after the person approves the plan and cites the extension's findings for every figure; team admins enable environments |
 
+<!-- installation -->
 On a Kubernetes installation the addresses are HTTPS hosts instead: `https://users.<domain>/mcp`, `https://admin.<domain>/mcp`, and `https://<host>.<domain>/mcp` for each extension (`notebooks`, `dbt`, `ingest`, `replicate`, `maintain`, `cbi`, `eval`, `ml` by default). Ask the person for the domain, or read it from `kubectl get ingress -A`.
 
 Register a server in your agent (replace `iceberg-user` and the address for another server; extensions use their own client id from the table):
@@ -92,6 +106,10 @@ Register a server in your agent (replace `iceberg-user` and the address for anot
 - **Codex:** in `~/.codex/config.toml` add `[mcp_servers.iceberg-user]` with `url` and `scopes = ["openid", "profile", "offline_access"]`, and `[mcp_servers.iceberg-user.oauth]` with `client_id = "iceberg-user-mcp"`; then `codex mcp login iceberg-user`
 - **GitHub Copilot in VS Code:** `.vscode/mcp.json`: `{"servers": {"iceberg-user": {"type": "http", "url": "http://localhost:3002/mcp", "oauth": {"clientId": "iceberg-user-mcp"}}}}`
 - **GitHub Copilot CLI and other agents:** see the table in step 1 of `.agents/skills/semantic-model/SKILL.md`.
+<!-- /installation -->
+<!-- workspace -->
+`iceberg_connect.py init` registered the servers in the table for the agents it set up: Claude Code (`.mcp.json`), Codex (`.codex/config.toml`), GitHub Copilot in VS Code (`.vscode/mcp.json`), the GitHub Copilot CLI (`.github/mcp.json`), OpenCode (`opencode.json`) and Google Antigravity (`.agents/mcp_config.json`). The person signs in on the first tool call; Codex needs `codex mcp login <server>` first and OpenCode `opencode mcp auth <server>`. Claude Code asks once to approve the servers in `.mcp.json`.
+<!-- /workspace -->
 
 Notes:
 - All MCP tools run with the person's own grants. For governed business questions where a semantic model exists, always prefer `query_semantic_model`; for ad-hoc exploration or creating tables/views, use `run_sql_read` and `run_sql_write` (running in the isolated `sql-worker`), or `iceberg_connect.py` for local bulk loads.

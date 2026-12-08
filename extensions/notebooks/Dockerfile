@@ -9,6 +9,7 @@ RUN --mount=type=cache,target=/root/.cache/uv uv sync --locked --no-dev --group 
 COPY notebooks_portal ./notebooks_portal
 COPY launcher ./launcher
 COPY contracts ./contracts
+COPY skills ./skills
 # Copy the starter template and example notebooks so nb-gateway can seed/copy examples into team folders.
 COPY runner/notebook/template.py ./runner/notebook/template.py
 COPY runner/notebook/examples ./runner/notebook/examples

@@ -17,6 +17,7 @@ RUN --mount=type=cache,target=/root/.cache/uv uv sync --locked --no-dev --group 
 COPY ml ./ml
 COPY launcher ./launcher
 COPY contracts ./contracts
+COPY skills ./skills
 COPY --from=web /ml/public ./ml/public
 # The launcher (root, no capabilities) writes run artifacts; the gateway (10001) only reads them.
 RUN useradd --uid 10001 --no-create-home ml && mkdir -p /data/artifacts /artifacts && chown 10001:10001 /data

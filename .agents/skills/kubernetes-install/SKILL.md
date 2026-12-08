@@ -1,6 +1,8 @@
 ---
 name: kubernetes-install
 description: Install, upgrade or remove the Iceberg Data Platform on a Kubernetes cluster with its Helm charts. Checks that the cluster is ready (ingress controller, cert-manager, storage, NetworkPolicy enforcement), asks for the domain, certificates, bundled or managed PostgreSQL and the extensions (dbt, Ingestion, Maintenance, Conversational BI, Evaluations), installs them, verifies every host from the outside and reports where to sign in. Use when the user wants the platform on Kubernetes, on a cloud provider's cluster or on kind, or wants to upgrade, extend or uninstall such an installation.
+metadata:
+  audience: operator
 ---
 
 # Install the Iceberg Data Platform on Kubernetes

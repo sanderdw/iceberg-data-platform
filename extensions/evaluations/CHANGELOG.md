@@ -6,6 +6,8 @@ The REST API and the MCP tools follow the platform's one set of conventions. Not
 is kept: update scripts and agent instructions. It needs the Conversational BI release with the same
 conventions in its evaluation API.
 
+- **Serves its agent skill** at `/workspace/SKILL.md`, without sign-in, so `iceberg_connect.py init` and `update`
+  put it in a workspace on people's computers, next to the platform's skills.
 - **The platform sign-in recovers by itself.** When the platform refuses the extension's own token, for example
   after Keycloak's keys change, the extension signs in again once. If that fails too, it answers 503
   `bridge_unavailable`, never a 401 that would sign you out.

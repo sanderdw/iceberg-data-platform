@@ -1,6 +1,8 @@
 ---
 name: semantic-model
 description: Create, improve or update an Apache Ossie semantic model for tables in an Iceberg Data Platform database, and store it in Polaris next to the tables. It interviews the user about the business questions the model must answer, profiles the data, drafts the datasets, fields, relationships, metrics and AI instructions, proves every question can be answered, and publishes only after the user approves. Use when the user wants a semantic model, metric definitions, an AI-ready or documented data product, or asks why an agent cannot answer a business question about their tables.
+metadata:
+  audience: user
 ---
 
 # Semantic models for Iceberg Data Platform
@@ -9,7 +11,7 @@ A semantic model tells people and AI agents what tables mean: datasets mapped to
 
 A model is only as good as the questions it was built for. This skill therefore **starts with an interview** and does not publish until every question the user gave runs against the real data and the user has approved the result.
 
-Work from the folder that holds `iceberg_connect.py` (the installation folder, by default `~/iceberg-data-platform`). This skill's files are in `.agents/skills/semantic-model`:
+Work from the folder that holds `iceberg_connect.py`: the installation folder (by default `~/iceberg-data-platform`), or a workspace that `iceberg_connect.py init` set up. This skill's files are in `.agents/skills/semantic-model`:
 - [scripts/semantic_model.py](scripts/semantic_model.py): `profile`, `draft`, `check`, `show` and `publish`, signed in as the user
 - [references/interview.md](references/interview.md): the question bank and the quality bar
 - [references/model-format.md](references/model-format.md): the document format Polaris and the portal read, with an example

@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- **Serves its agent skill** at `/workspace/SKILL.md`, without sign-in, so `iceberg_connect.py init` and `update`
+  put it in a workspace on people's computers, next to the platform's skills.
+
 ## 0.0.1 - 2026-12-01
 
 The first release: classification and regression on one table or view, for analysts who are new to machine

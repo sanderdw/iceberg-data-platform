@@ -1,6 +1,8 @@
 ---
 name: maintenance
 description: Keep a team's Iceberg tables healthy on the Iceberg Data Platform with the Maintenance extension's MCP tools (beta) - find tables with small files, old snapshots or delete files, dry-run and set maintenance policies and schedules, and run snapshot expiry, compaction and orphan cleanup. Use when a user asks why queries got slow, about small files, compaction, snapshot expiry, storage growth or table maintenance.
+metadata:
+  audience: user
 ---
 
 # Maintenance on the Iceberg Data Platform (beta)

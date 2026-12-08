@@ -847,3 +847,11 @@ def test_the_setup_sql_grants_every_schema():
     assert 'GRANT USAGE ON SCHEMA "crm" TO "olake_reader";' in sql
     assert 'GRANT USAGE ON SCHEMA "public" TO "olake_reader";' in sql
     assert sql.index("GRANT USAGE") < sql.index("GRANT SELECT")
+
+
+def test_serves_its_agent_skill_to_workspaces_without_sign_in(stack):
+    # `iceberg_connect.py init` copies it next to the user portal's skills on people's computers.
+    response = stack.client.get("/workspace/SKILL.md")
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("text/markdown")
+    assert response.text.startswith("---\nname: replication\n")

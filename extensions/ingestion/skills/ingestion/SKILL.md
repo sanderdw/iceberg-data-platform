@@ -1,6 +1,8 @@
 ---
 name: ingestion
 description: Load data from REST APIs, PostgreSQL or MySQL/MariaDB tables, or CSV, JSONL and Parquet files into a team's Iceberg databases on the Iceberg Data Platform, with the Ingestion (dlt) extension's MCP tools. Use when a user asks to bring in, import, sync, copy or schedule data from an API, an operational database or a file, or to fix a failing ingestion run.
+metadata:
+  audience: user
 ---
 
 # Ingestion (dlt) on the Iceberg Data Platform

@@ -1,6 +1,8 @@
 ---
 name: quick-share
 description: Make an installed Iceberg Data Platform reachable from anywhere for a temporary session, such as a class, workshop or demo, over public HTTPS addresses with trusted certificates. Uses free Cloudflare quick tunnels, so no account, domain, client app or certificate import is needed. Use when the user wants participants outside their network to open the portals for a limited time, or to end that session and undo the change.
+metadata:
+  audience: operator
 ---
 
 # Quick share for Iceberg Data Platform

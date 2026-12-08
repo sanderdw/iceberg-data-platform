@@ -1,6 +1,8 @@
 ---
 name: conversationalbi
 description: Answer business questions with governed queries on the Iceberg Data Platform's semantic models through the Conversational BI MCP tools. Use when a user asks for a metric, a trend, a comparison or a KPI from their team's data or from a data product shared with their team, or asks which metrics or data they can explore.
+metadata:
+  audience: user
 ---
 
 # Conversational BI on the Iceberg Data Platform

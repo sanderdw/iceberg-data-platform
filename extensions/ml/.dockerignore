@@ -13,6 +13,8 @@
 !runner/**
 !contracts/
 !contracts/**
+!skills/
+!skills/**
 !web/
 !web/**
 **/__pycache__/

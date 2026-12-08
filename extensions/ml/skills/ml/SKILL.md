@@ -1,6 +1,8 @@
 ---
 name: machine-learning
 description: Build, evaluate and explain a machine learning model on a team's Iceberg table with the Machine Learning extension's MCP tools, and write its predictions to Iceberg. Use when a user wants to predict something from their data (churn, fraud, late deliveries, prices, durations), asks whether their data can predict something, wants a model explained, or wants a table scored.
+metadata:
+  audience: user
 ---
 
 # Machine Learning on the Iceberg Data Platform

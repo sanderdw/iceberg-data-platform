@@ -1,6 +1,8 @@
 ---
 name: notebooks
 description: Launch and manage isolated marimo Python notebooks (PyIceberg, DuckDB, Polars, Iceberg v3, dlt) on the Iceberg Data Platform through the Notebooks extension.
+metadata:
+  audience: user
 ---
 
 # Notebooks (marimo)

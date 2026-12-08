@@ -1024,3 +1024,11 @@ def test_a_policy_maintenance_can_follow_is_run_as_written():
     for key in policy.TYPES:
         on = {**policy.defaults()[key], "enabled": True}
         assert policy.from_content(key, policy.to_content(key, on)) == (on, None)
+
+
+def test_serves_its_agent_skill_to_workspaces_without_sign_in(stack):
+    # `iceberg_connect.py init` copies it next to the user portal's skills on people's computers.
+    response = stack.client.get("/workspace/SKILL.md")
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("text/markdown")
+    assert response.text.startswith("---\nname: maintenance\n")

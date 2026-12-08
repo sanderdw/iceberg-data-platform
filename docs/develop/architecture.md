@@ -107,7 +107,7 @@ The [Helm chart](kubernetes.md) runs the same services on Kubernetes, with exten
 | `pgadmin/` | Preconfigured pgAdmin connection (Compose only) |
 | `deploy/helm/` | The platform's Helm chart; see [Kubernetes](kubernetes.md) |
 | `dev/kubernetes/` | Maintainer tooling for Kubernetes: kind and Scaleway test clusters, network checks; not released |
-| `.agents/skills/` | Agent skills that ship in the installation folder |
+| `.agents/skills/` | Agent skills that ship in the installation folder. Those with `metadata.audience: user` also go to workspaces (`iceberg_connect.py init`) |
 | `test/` | Unit and authorization tests |
 | `docs/` | Documentation site, built with Zensical (`zensical.toml`): installer users at the top level, `docs/develop/` for building and internals |
 | `contracts/bridge/` | Extension Bridge contract: OpenAPI, table-property, network and handshake conventions |

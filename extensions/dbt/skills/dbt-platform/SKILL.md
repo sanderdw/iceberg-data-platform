@@ -1,6 +1,8 @@
 ---
 name: dbt-platform
 description: Build, test and schedule dbt v2 pipelines on the Iceberg Data Platform through the dbt extension's MCP tools, or from a terminal with iceberg_dbt.py when no MCP server is registered. Use when a user asks to model, transform, clean or aggregate data in their team's Iceberg databases, to add a dbt model or test, to fix a failing dbt run, or to schedule or promote a pipeline.
+metadata:
+  audience: user
 ---
 
 # dbt pipelines on the Iceberg Data Platform
