@@ -291,7 +291,7 @@ def main() -> None:
         """
         ATTACH ${literal(connection.warehouse)} AS shared (
             TYPE ICEBERG,
-            ENDPOINT ${literal(connection.uri)},
+            URI ${literal(connection.uri)},
             SECRET shared_secret,
             ACCESS_DELEGATION_MODE 'vended_credentials'
         );

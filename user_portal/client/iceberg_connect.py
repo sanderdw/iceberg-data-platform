@@ -184,7 +184,7 @@ def duckdb_sql(warehouse, token, alias="lakehouse", write=False, catalog_uri=CAT
         "SET TimeZone = 'UTC';",
         f"CREATE OR REPLACE SECRET {alias}_token (TYPE iceberg, TOKEN {sql_literal(token)});",
         f"DETACH DATABASE IF EXISTS {alias};",
-        (f"ATTACH {sql_literal(warehouse)} AS {alias} (TYPE iceberg, ENDPOINT {sql_literal(catalog_uri)}, "
+        (f"ATTACH {sql_literal(warehouse)} AS {alias} (TYPE iceberg, URI {sql_literal(catalog_uri)}, "
          f"SECRET {alias}_token, ACCESS_DELEGATION_MODE 'vended_credentials', "
          f"SUPPORT_NESTED_NAMESPACES true{'' if write else ', READ_ONLY'});"),
     ]) + "\n"

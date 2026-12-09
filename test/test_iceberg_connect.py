@@ -141,7 +141,7 @@ def test_duckdb_sql_escapes_values_and_attaches_read_only_by_default():
     sql = helper.duckdb_sql("db-'x", "to'ken", catalog_uri="http://polaris/api/catalog").splitlines()
     assert "CREATE OR REPLACE SECRET lakehouse_token (TYPE iceberg, TOKEN 'to''ken');" in sql
     assert sql[-2] == "DETACH DATABASE IF EXISTS lakehouse;"
-    assert sql[-1].startswith("ATTACH 'db-''x' AS lakehouse (TYPE iceberg, ENDPOINT 'http://polaris/api/catalog'")
+    assert sql[-1].startswith("ATTACH 'db-''x' AS lakehouse (TYPE iceberg, URI 'http://polaris/api/catalog'")
     assert "ACCESS_DELEGATION_MODE 'vended_credentials'" in sql[-1] and sql[-1].endswith(", READ_ONLY);")
     writable = helper.duckdb_sql("db-1", "t", alias="sales", write=True).splitlines()
     assert "READ_ONLY" not in writable[-1] and " AS sales " in writable[-1]

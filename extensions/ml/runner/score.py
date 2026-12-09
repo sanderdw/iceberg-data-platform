@@ -58,7 +58,7 @@ def view_pieces(catalog, job, token, identifier):
     connection.execute("LOAD httpfs; LOAD iceberg; SET TimeZone = 'UTC'")
     connection.execute(f"CREATE SECRET polaris (TYPE iceberg, TOKEN {quoted(token)})")
     connection.execute(f"ATTACH {quoted(job['source']['database'])} AS lakehouse (TYPE iceberg, "
-                       f"ENDPOINT {quoted(job['catalogUri'])}, SECRET polaris, ACCESS_DELEGATION_MODE 'none', "
+                       f"URI {quoted(job['catalogUri'])}, SECRET polaris, ACCESS_DELEGATION_MODE 'none', "
                        "SUPPORT_NESTED_NAMESPACES true, READ_ONLY)")
     sql, default, version, _ = sources.view_definition(catalog, identifier)
     for i, (schema, name) in enumerate(sources.view_tables(connection, sql)):

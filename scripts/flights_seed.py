@@ -110,7 +110,7 @@ def publish(provider, team, database):
             )
             con.execute(
                 f"ATTACH {sql_literal(database)} AS lakehouse (TYPE ICEBERG, "
-                f"ENDPOINT {sql_literal(provider.url + '/api/catalog')}, SECRET cat_cfg);"
+                f"URI {sql_literal(provider.url + '/api/catalog')}, SECRET cat_cfg);"
             )
             con.execute('CREATE SCHEMA IF NOT EXISTS lakehouse."ai_flights";')
             tables = []

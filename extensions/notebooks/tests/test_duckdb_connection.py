@@ -68,7 +68,7 @@ def test_native_connection_uses_scoped_vended_credentials_and_internal_endpoint(
     # DuckDB holds only the loopback proxy's secret; the proxy adds the owner's current token.
     proxy = native.catalog_proxy._proxies["http://polaris:8181/api/catalog"]
     assert f"TOKEN '{proxy.secret}'" in sql and "private''token" not in sql
-    assert f"ENDPOINT '{proxy.endpoint}'" in sql and proxy.endpoint.startswith("http://127.0.0.1:")
+    assert f"URI '{proxy.endpoint}'" in sql and proxy.endpoint.startswith("http://127.0.0.1:")
     assert proxy.endpoint.endswith("/api/catalog")
     assert "ATTACH 'team''s warehouse'" in sql
     assert "READ_ONLY" in sql and "ACCESS_DELEGATION_MODE 'none'" in sql
