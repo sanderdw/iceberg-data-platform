@@ -104,7 +104,7 @@ cd extensions/maintenance
 uv sync
 uv run pytest && uv run ruff check .
 uv run python -m tests.dev_server        # http://localhost:3013/dev/login?user=alice, platform and Polaris faked
-docker run --rm -v "$PWD/runner":/src -w /src golang:1.27.4-bookworm go test ./...
+docker run --rm -v "$PWD/runner":/src -w /src golang:1.27.4-trixie go test ./...
 ```
 
 The Python tests run the gateway against fakes of the Bridge, the launcher and Polaris (`tests/conftest.py`): the Policy API with versions, attachments and applicable-policy resolution. The Go tests maintain tables in a local Hadoop catalog: compaction keeps every row, a dry run commits nothing, expiry leaves files for orphan cleanup, `gc.enabled=false` keeps history, each action names its policy, and a conflicting compaction is planned again against the new snapshot. `runner/spike_test.go` (build tag `spike`) runs expiry and orphan cleanup against a real Polaris and RustFS. `scripts/e2e_smoke.py` checks a running installation through MCP, as the CI integration job does.

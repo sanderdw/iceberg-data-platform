@@ -65,7 +65,7 @@ jobs:
           persist-credentials: false
       - name: Go formatting, vet and tests (iceberg-go on a local catalog)
         run: |
-          docker run --rm -v "$PWD":/src -w /src golang:1.27.4-bookworm sh -c \
+          docker run --rm -v "$PWD":/src -w /src golang:1.27.4-trixie sh -c \
             'test -z "$(gofmt -l .)" && go vet ./... && go test -count=1 ./... && go mod verify'
       - run: docker build -t runner-check .
       - name: The runner refuses to start without a job, read-only, as the runner user, without network

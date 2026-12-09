@@ -5,7 +5,6 @@
 !LICENSE
 !NOTICE
 !THIRD_PARTY_NOTICES.md
-!Dockerfile
 !server/
 !server/*.py
 !scripts/
@@ -22,6 +21,7 @@
 !.agents/skills/**
 **/__pycache__/
 **/.venv/
+**/node_modules/
 **/*.pyc
 **/.env*
 **/*.key

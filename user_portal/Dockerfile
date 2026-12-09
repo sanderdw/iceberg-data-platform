@@ -1,29 +1,33 @@
-FROM node:22-alpine AS web
+# The user portal and its SQL worker. Context: the repository root.
+FROM node:26.15.0-slim@sha256:d1bc497dd8ceb2b022365a924f667bca16d1cfe64079911ede70f426a8346818 AS web
 WORKDIR /web/sql_web
 COPY user_portal/sql_web/package.json user_portal/sql_web/package-lock.json ./
-RUN npm ci
+RUN --mount=type=cache,target=/root/.npm npm ci --ignore-scripts --no-audit --no-fund
 COPY user_portal/sql_web/ ./
 RUN npm run build
 
-FROM ghcr.io/astral-sh/uv:0.13.13 AS uv
-FROM python:3.14.10-slim
-COPY --from=uv /uv /usr/local/bin/uv
+FROM ghcr.io/astral-sh/uv:0.13.13@sha256:b22461f453ec935bce4a4c3f81f6a0b108868936a28d19ba268187a561bb27af AS uv
+FROM python:3.14.10-slim@sha256:f57c4c23b985d95deea5bc5249e2f9c8a512b4cc9d5d3fd31900cbd2f5f0a604
+ENV UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy PYTHONDONTWRITEBYTECODE=1 DUCKDB_EXTENSION_DIRECTORY=/opt/duckdb/extensions
+# No pip at run time: uv installs the dependencies at build time (also drop the copy ensurepip would reinstall).
+RUN python -m pip uninstall --yes --disable-pip-version-check pip \
+    && rm /usr/local/lib/python3.*/ensurepip/_bundled/pip-*.whl \
+    && useradd --uid 10001 --no-create-home worker
 WORKDIR /app
-COPY LICENSE NOTICE THIRD_PARTY_NOTICES.md README.md ./
-ENV UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy PYTHONDONTWRITEBYTECODE=1
 COPY pyproject.toml uv.lock ./
-RUN --mount=type=cache,target=/root/.cache/uv uv sync --locked --no-dev --group users --group oidc --group mcp --group otel
+# uv is mounted for this step only, so the image carries no package manager of its own.
+RUN --mount=from=uv,source=/uv,target=/usr/local/bin/uv --mount=type=cache,target=/root/.cache/uv \
+    uv sync --locked --no-dev --no-install-project --group users --group oidc --group mcp --group otel
 # Table previews read Iceberg with DuckDB; they never download extensions at runtime.
-ENV DUCKDB_EXTENSION_DIRECTORY=/opt/duckdb/extensions
 COPY user_portal/duckdb_extensions.py ./user_portal/
-RUN /app/.venv/bin/python user_portal/duckdb_extensions.py
+RUN /app/.venv/bin/python user_portal/duckdb_extensions.py && chown -R worker:worker /opt/duckdb
+COPY LICENSE NOTICE THIRD_PARTY_NOTICES.md README.md ./
 COPY scripts/setup.py ./scripts/
 COPY server/__init__.py server/catalog_metadata.py server/models.py server/polaris.py server/storage.py server/oidc.py server/entrypoints.py server/validation.py server/mcp_auth.py server/extensions.py server/agent_workspace.py ./server/
 COPY user_portal/__init__.py user_portal/app.py user_portal/directory.py user_portal/__main__.py ./user_portal/
 COPY user_portal/preview.py user_portal/mcp_server.py user_portal/workspace.py ./user_portal/
 COPY user_portal/sql ./user_portal/sql
 COPY user_portal/sql_worker ./user_portal/sql_worker
-RUN useradd --uid 10001 --no-create-home worker && chown -R worker:worker /opt/duckdb
 COPY user_portal/semantic ./user_portal/semantic
 COPY user_portal/public ./user_portal/public
 COPY --from=web /web/public/sql ./user_portal/public/sql

@@ -3,7 +3,7 @@
 - This folder is an independent project: its own `pyproject.toml`, `uv.lock`, tests, images and
   version. Run everything from `extensions/maintenance`: `uv sync`, `uv run pytest`, `uv run ruff check .`.
 - The runner (`runner/`) is a Go module of its own. Without Go installed, use a container:
-  `docker run --rm -v "$PWD/runner":/src -w /src golang:1.27.4-bookworm go test ./...`. Keep `Version` in
+  `docker run --rm -v "$PWD/runner":/src -w /src golang:1.27.4-trixie go test ./...`. Keep `Version` in
   `runner/main.go` at the extension's version; `scripts.release` checks it.
 - iceberg-go is pinned to a `main` commit in `runner/go.mod` (see `DECISIONS.md`). Move it on purpose:
   `go get github.com/apache/iceberg-go@<commit>`, `go mod tidy`, run the Go tests and the spike against a
