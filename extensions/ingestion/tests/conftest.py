@@ -125,6 +125,7 @@ class FakeLauncher:
         self.started = {}
         self.exit_code = 0
         self.rows = 3
+        self.warnings = []
         self.log = "Loaded 3 rows\n"
         # hold: runs stay "running" until they are stopped; killed: ids the gateway stopped.
         self.hold = False
@@ -149,11 +150,17 @@ class FakeLauncher:
             (out / "state" / "state.json").write_text(json.dumps({"runs": runs}))
             (out / "state" / "schemas" / "x.schema.json").write_text("{}")
             (out / "run.log").write_text(self.log)
-            tables = [{"name": name, "rows": self.rows} for name in job["resources"]]
+            preview = job.get("preview")
+            tables = [{"database": job["warehouse"], "namespace": job["namespace"], "table": name, "rows": self.rows,
+                       "columns": [{"name": "id", "type": "bigint"}, {"name": "_dlt_id", "type": "text"}],
+                       "warnings": self.warnings,
+                       **({"sample": [{"id": i, "_dlt_id": f"x{i}"} for i in range(min(self.rows, preview["limit"]))]}
+                          if preview else {})}
+                      for name in job["resources"]]
             (out / "result.json").write_text(json.dumps({
-                "status": "success" if self.exit_code == 0 else "failed", "loadId": "1791755952.4",
-                "dltVersion": "1.31.0", "tables": tables, "published": {"tables": [t["name"] for t in tables],
-                                                                        "errors": []},
+                "status": "success" if self.exit_code == 0 else "failed", "loadId": None if preview else "1791755952.4",
+                "dltVersion": "1.31.0", "tables": tables, "preview": bool(preview),
+                "published": {"tables": [] if preview else [t["table"] for t in tables], "errors": []},
                 "error": "" if self.exit_code == 0 else "Source returned 401"}))
             if self.on_start:
                 self.on_start(body["id"])
@@ -204,7 +211,7 @@ def stack(tmp_path, monkeypatch):
             body = {"team": TEAM, "name": "crm", "database": "sales", "namespace": "raw_crm",
                     "sourceType": "rest_api", "source": REST,
                     "resources": {"customers": {"writeDisposition": "merge", "primaryKey": ["id"]}}, **fields}
-            return call("POST", "/pipelines", user, json=body)
+            return call("POST", "/ingestions", user, json=body)
 
         def rpc(method, user, **params):
             response = client.post("/mcp", json={"jsonrpc": "2.0", "id": 1, "method": method, "params": params},

@@ -16,8 +16,11 @@ from tests.conftest import DATABASES, OTHER, REST, TEAM, ToolRefused, make_stack
 
 SECRET = "sk-live-very-secret-value"
 TIMESTAMP = re.compile(r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$")
-RUN_FIELDS = {"id", "pipeline", "environment", "status", "triggeredBy", "agent", "scheduled", "revision",
+RUN_FIELDS = {"id", "ingestion", "environment", "status", "preview", "triggeredBy", "agent", "scheduled", "revision",
               "fullRefresh", "createdAt", "startedAt", "finishedAt", "exitCode", "summary", "error"}
+
+WRITTEN = {"database": DATABASES[("sales", "development")], "namespace": "raw_crm", "table": "customers", "rows": 3,
+           "columns": [{"name": "id", "type": "bigint"}, {"name": "_dlt_id", "type": "text"}], "warnings": []}
 
 
 def seconds(timestamp):
@@ -30,12 +33,12 @@ def enable(stack, environment="development"):
 
 
 def ready(stack, **fields):
-    """An enabled environment and a pipeline with its secret set."""
+    """An enabled environment and an ingestion with its secret set."""
     enable(stack)
-    pipeline = stack.create(**fields).json()
-    assert stack.call("PATCH", f"/pipelines/{pipeline['id']}/secrets",
+    ingestion = stack.create(**fields).json()
+    assert stack.call("PATCH", f"/ingestions/{ingestion['id']}/secrets",
                       json={"secrets": {"token": SECRET}}).status_code == 200
-    return pipeline
+    return ingestion
 
 
 def test_whoami_and_environments(stack):
@@ -72,14 +75,14 @@ def test_whoami_and_environments(stack):
     assert again.status_code == 409 and again.json()["code"] == "environment_not_enabled"
 
 
-def test_only_administrators_create_pipelines(stack):
+def test_only_administrators_create_ingestions(stack):
     for user in ("bob", "carol", "dave"):
         assert stack.create(user).json()["code"] == "forbidden_role"
     created = stack.create()
     assert created.status_code == 201
     body = created.json()
     assert body["database"] == DATABASES[("sales", "development")] and body["databaseName"] == "sales"
-    assert body["secretsMissing"] == ["token"] and body["secretsSet"] == [] and "set_pipeline_secrets" in body["hint"]
+    assert body["secretsMissing"] == ["token"] and body["secretsSet"] == [] and "set_secrets" in body["hint"]
     assert body["resources"]["customers"] == {"writeDisposition": "merge", "primaryKey": ["id"], "partition": []}
     assert stack.create().json()["code"] == "name_taken"
     # A database named in the body that is not the team's in this environment: the field is wrong, not the path.
@@ -100,15 +103,38 @@ def test_only_administrators_create_pipelines(stack):
     ({**REST, "destination": "filesystem"}, "source"),
     ({**REST, "client": {**REST["client"], "session": {}}}, "source.client"),
     ({**REST, "client": {**REST["client"], "base_url": "https://user:pw@api.example.com/"}}, "source.client.base_url"),
+    ({**REST, "resources": [{"name": "x", "endpoint": {"path": "x", "lists_to_rows": "yes"}}]},
+     "source.resources[0].endpoint.lists_to_rows"),
+    ({**REST, "resources": [{"name": "x", "endpoint": {"path": "x",
+                                                       "params": {"end": {"type": "date", "days": 1.5}}}}]},
+     "source.resources[0].endpoint.params.end.days"),
+    ({**REST, "resources": [{"name": "x", "endpoint": {"path": "x", "params": {"end": {"type": "date", "days": -1,
+                                                                                         "format": "%d-%m"}}}}]},
+     "source.resources[0].endpoint.params.end"),
+    ({**REST, "resources": [{"name": "x", "endpoint": {"path": "x", "params": {"end": {"type": "now"}}}}]},
+     "source.resources[0].endpoint.params.end"),
 ])
 def test_definitions_are_checked(stack, source, field):
-    response = stack.call("POST", "/pipelines/validate", json={"sourceType": "rest_api", "source": source})
+    response = stack.call("POST", "/ingestions/validate", json={"sourceType": "rest_api", "source": source})
     assert response.status_code == 422 and response.json()["detail"]["field"] == field, response.json()
+
+
+def test_parallel_lists_and_relative_dates_are_declarative(stack):
+    endpoint = {"path": "archive", "data_selector": "daily", "lists_to_rows": True,
+                "params": {"end_date": {"type": "date", "days": -1}},
+                "incremental": {"cursor_path": "time", "start_param": "start_date", "initial_value": "2026-01-01"}}
+    source = {"client": {"base_url": "https://archive-api.open-meteo.com/v1/"},
+              "resources": [{"name": "daily_weather", "endpoint": endpoint}],
+              "resource_defaults": {"endpoint": {"lists_to_rows": False}}}
+    checked = stack.call("POST", "/ingestions/validate", json={
+        "sourceType": "rest_api", "source": source,
+        "resources": {"daily_weather": {"writeDisposition": "merge", "primaryKey": ["time"]}}}).json()
+    assert checked["valid"] and checked["source"]["resources"][0]["endpoint"] == endpoint
 
 
 def test_sql_and_files_are_checked(stack):
     def check(source_type, source, resources=None):
-        return stack.call("POST", "/pipelines/validate",
+        return stack.call("POST", "/ingestions/validate",
                           json={"sourceType": source_type, "source": source, "resources": resources})
     db = {"dialect": "postgresql", "host": "db.example.com", "database": "crm", "username": "reader",
           "password": "$secret:password", "tables": ["customers"]}
@@ -117,9 +143,9 @@ def test_sql_and_files_are_checked(stack):
     assert ok["source"]["tables"] == [{"name": "customers"}]
     assert check("sql_database", {**db, "password": "hunter2"}).json()["detail"]["field"] == "source.password"
     assert check("sql_database", {**db, "dialect": "sqlite"}).json()["detail"]["field"] == "source.dialect"
-    assert check("sql_database", {**db, "query": {"local_infile": "1"}}).json()["code"] == "invalid_pipeline"
+    assert check("sql_database", {**db, "query": {"local_infile": "1"}}).json()["code"] == "invalid_ingestion"
     assert check("sql_database", {**db, "host": "10.1.2.3"}).json()["detail"]["field"] == "source.host"
-    assert check("sql_database", db, {"customers": {"writeDisposition": "merge"}}).json()["code"] == "invalid_pipeline"
+    assert check("sql_database", db, {"customers": {"writeDisposition": "merge"}}).json()["code"] == "invalid_ingestion"
     assert check("sql_database", db, {"orders": {}}).json()["detail"]["field"] == "resources"
     files = {"url": "https://data.example.com/a.csv", "format": "csv", "table": "a"}
     assert check("filesystem", files).json()["valid"]
@@ -139,28 +165,28 @@ def test_sql_and_files_are_checked(stack):
 def test_a_file_url_can_be_a_secret(stack):
     enable(stack)
     files = {"url": "$secret:file_url", "format": "parquet", "table": "areas"}
-    pipeline = stack.create(sourceType="filesystem", source=files, resources={}).json()
-    assert pipeline["secretsMissing"] == ["file_url"]
-    path = f"/pipelines/{pipeline['id']}/secrets"
+    ingestion = stack.create(sourceType="filesystem", source=files, resources={}).json()
+    assert ingestion["secretsMissing"] == ["file_url"]
+    path = f"/ingestions/{ingestion['id']}/secrets"
     signed = "https://bucket.s3.eu-west-1.amazonaws.com/areas.parquet?X-Amz-Expires=600&X-Amz-Signature=" + "ab" * 1200
     for bad in ("file:///etc/passwd", "s3://bucket/areas.parquet", "http://10.1.2.3/areas.parquet"):
         refused = stack.call("PATCH", path, json={"secrets": {"file_url": bad}}).json()
-        assert refused["code"] == "invalid_pipeline" and refused["detail"]["field"] == "secrets.file_url", bad
+        assert refused["code"] == "invalid_ingestion" and refused["detail"]["field"] == "secrets.file_url", bad
     set_ = stack.call("PATCH", path, json={"secrets": {"file_url": signed}})
     assert set_.json()["secretsSet"] == ["file_url"] and "X-Amz-Signature" not in set_.text
-    assert "X-Amz" not in stack.call("GET", f"/pipelines/{pipeline['id']}").text
+    assert "X-Amz" not in stack.call("GET", f"/ingestions/{ingestion['id']}").text
 
 
 def test_private_sources_need_the_platforms_permission(tmp_path, monkeypatch):
     _, _, _, app = make_stack(tmp_path, monkeypatch, allow_private=True)
     with TestClient(app) as client:
         source = {**REST, "client": {**REST["client"], "base_url": "http://host.docker.internal:8000/"}}
-        response = client.post("/api/v1/pipelines/validate", headers={"Authorization": "Bearer alice"},
+        response = client.post("/api/v1/ingestions/validate", headers={"Authorization": "Bearer alice"},
                                json={"sourceType": "rest_api", "source": source})
         assert response.json()["valid"]
 
 
-def test_every_template_is_a_valid_pipeline():
+def test_every_template_is_a_valid_ingestion():
     for template in templates.TEMPLATES:
         checked = validate.definition(template["sourceType"], template["source"], template["resources"],
                                       resolve=False)
@@ -168,31 +194,31 @@ def test_every_template_is_a_valid_pipeline():
 
 
 def test_secrets_are_write_only_and_encrypted(stack):
-    pipeline = stack.create().json()
-    path = f"/pipelines/{pipeline['id']}/secrets"
+    ingestion = stack.create().json()
+    path = f"/ingestions/{ingestion['id']}/secrets"
     assert stack.call("PATCH", path, "bob", json={"secrets": {"token": SECRET}}).json()["code"] == "forbidden_role"
-    assert stack.call("PATCH", path, json={"secrets": {"other": SECRET}}).json()["code"] == "invalid_pipeline"
+    assert stack.call("PATCH", path, json={"secrets": {"other": SECRET}}).json()["code"] == "invalid_ingestion"
     # The log scrubbers do not mask values this short.
-    assert stack.call("PATCH", path, json={"secrets": {"token": "abc"}}).json()["code"] == "invalid_pipeline"
+    assert stack.call("PATCH", path, json={"secrets": {"token": "abc"}}).json()["code"] == "invalid_ingestion"
     # The call merges, so it is a PATCH; PUT is gone.
     assert stack.call("PUT", path, json={"secrets": {"token": SECRET}}).status_code == 405
     response = stack.call("PATCH", path, json={"secrets": {"token": SECRET}})
     assert response.json()["secretsSet"] == ["token"] and response.json()["secretsMissing"] == []
-    for text in (response.text, stack.call("GET", f"/pipelines/{pipeline['id']}").text,
-                 stack.call("GET", "/pipelines").text):
+    for text in (response.text, stack.call("GET", f"/ingestions/{ingestion['id']}").text,
+                 stack.call("GET", "/ingestions").text):
         assert SECRET not in text
     database = sqlite3.connect(stack.settings.state_dir / "state.sqlite3")
-    raw = database.execute("SELECT secrets FROM pipelines").fetchone()
+    raw = database.execute("SELECT secrets FROM pipelines").fetchone()  # storage keeps the old name
     assert SECRET not in raw[0] and "token" in json.loads(raw[0])
     removed = stack.call("PATCH", path, json={"secrets": {"token": None}}).json()
     assert removed["secretsMissing"] == ["token"]
 
 
 def test_runs_execute_as_the_team_with_state_between_runs(stack):
-    pipeline = stack.create().json()
-    path = f"/pipelines/{pipeline['id']}/runs"
+    ingestion = stack.create().json()
+    path = f"/ingestions/{ingestion['id']}/runs"
     assert stack.call("POST", path, "bob").json()["code"] == "secrets_missing"
-    stack.call("PATCH", f"/pipelines/{pipeline['id']}/secrets", json={"secrets": {"token": SECRET}})
+    stack.call("PATCH", f"/ingestions/{ingestion['id']}/secrets", json={"secrets": {"token": SECRET}})
     not_enabled = stack.call("POST", path, "bob")
     assert not_enabled.status_code == 409 and not_enabled.json()["code"] == "environment_not_enabled"
     enable(stack)
@@ -204,7 +230,8 @@ def test_runs_execute_as_the_team_with_state_between_runs(stack):
     assert first["status"] == "success" and first["triggeredBy"] == "bob" and first["scheduled"] is False
     assert first["agent"] == "iceberg-ingestion-mcp" and first["error"] is None and first["exitCode"] == 0
     # The tables are the run's results, beside its totals; the account it ran as is not shown.
-    assert first["results"] == [{"name": "customers", "rows": 3}]
+    # Each table with its catalog address, so an agent can go to the user portal's describe_table and preview_rows.
+    assert first["results"] == [WRITTEN] and first["preview"] is False
     assert first["summary"]["rows"] == 3 and not {"tables", "principal"} & set(first["summary"])
     assert first["summary"]["error"] is None
     assert seconds(first["createdAt"]) <= seconds(first["startedAt"]) <= seconds(first["finishedAt"])
@@ -214,7 +241,7 @@ def test_runs_execute_as_the_team_with_state_between_runs(stack):
     assert stack.bridge.tokens[-1][1] == "write" and started["state"] is None
     job = started["job"]
     assert job["warehouse"] == DATABASES[("sales", "development")] and job["namespace"] == "raw_crm"
-    assert job["url"] == f"http://localhost:3008/#/pipelines/{pipeline['id']}" and not job["allowPrivate"]
+    assert job["url"] == f"http://localhost:3008/#/ingestions/{ingestion['id']}" and not job["allowPrivate"]
     assert job["maxDownload"] == 4 * 1024**3
     assert job["source"]["client"]["auth"]["token"] == "$secret:token" and SECRET not in json.dumps(job)
     assert job["catalogUri"] == "http://polaris-control-plane:8181/api/catalog"
@@ -231,15 +258,52 @@ def test_runs_execute_as_the_team_with_state_between_runs(stack):
     for limit in (0, 201):
         refused = stack.call("GET", f"{path}?limit={limit}")
         assert refused.status_code == 422 and refused.json()["code"] == "invalid_request"
-    detail = stack.call("GET", f"/pipelines/{pipeline['id']}").json()
+    detail = stack.call("GET", f"/ingestions/{ingestion['id']}").json()
     assert detail["lastRun"]["id"] == third["id"] and set(detail["lastRun"]) == RUN_FIELDS
     assert [r["id"] for r in detail["recentRuns"]] == [third["id"], second["id"], first["id"]]
     assert all(set(r) == RUN_FIELDS for r in detail["recentRuns"])
 
 
+def test_a_preview_shows_what_a_run_would_write_and_writes_nothing(stack):
+    ingestion = ready(stack)
+    id, path = ingestion["id"], f"/ingestions/{ingestion['id']}/preview"
+    first = stack.call("POST", f"/ingestions/{id}/runs", "bob", json={"wait": 30}).json()
+    stack.launcher.rows = 25
+    stack.launcher.warnings = [{"code": "empty_columns", "message": "value received no values in this run.",
+                                "columns": ["value"]}]
+    assert stack.call("POST", path, "carol").json()["code"] == "forbidden_role"
+    preview = stack.call("POST", path, "bob", json={"limit": 5})
+    assert preview.status_code == 200
+    body = preview.json()
+    assert set(body) == {"run", "status", "tables", "error"} and body["status"] == "success" and body["error"] is None
+    [table] = body["tables"]
+    assert {k: table[k] for k in ("database", "namespace", "table", "rowsFetched")} == {
+        "database": DATABASES[("sales", "development")], "namespace": "raw_crm", "table": "customers",
+        "rowsFetched": 25}
+    assert table["columns"] == WRITTEN["columns"] and len(table["rows"]) == 5 and table["rows"][0] == {
+        "id": 0, "_dlt_id": "x0"}
+    assert table["warnings"][0]["code"] == "empty_columns"
+    # The same runner as a run, with the next run's incremental state, a read token and a short time limit.
+    started = stack.launcher.started[body["run"]]
+    assert started["job"]["preview"] == {"limit": 5, "seconds": 60} and started["state"] == {"runs": 1}
+    assert started["token"] == "token-read" and stack.bridge.tokens[-1][1] == "read"
+    assert started["timeout"] <= 180 and started["secrets"] == {"token": SECRET}
+    assert stack.launcher.started[first["id"]]["job"]["preview"] is None
+    # Recorded as a run, marked as a preview; it keeps no state, so the next run continues from the last run.
+    run = stack.call("GET", f"/runs/{body['run']}", "carol").json()
+    assert run["preview"] is True and run["results"][0]["rows"] == 25 and "preview" not in run["summary"]
+    after = stack.call("POST", f"/ingestions/{id}/runs", "bob", json={"wait": 30}).json()
+    assert stack.launcher.started[after["id"]]["state"] == {"runs": 1} and after["preview"] is False
+    assert stack.tool("preview_ingestion", "bob", ingestion=id)["tables"][0]["rows"] == [
+        {"id": i, "_dlt_id": f"x{i}"} for i in range(10)]
+    for limit in (0, 101):
+        refused = stack.call("POST", path, "bob", json={"limit": limit})
+        assert refused.status_code == 422 and refused.json()["code"] == "invalid_request"
+
+
 def test_a_failed_run_keeps_the_previous_state(stack):
-    pipeline = ready(stack)
-    path = f"/pipelines/{pipeline['id']}/runs"
+    ingestion = ready(stack)
+    path = f"/ingestions/{ingestion['id']}/runs"
     stack.call("POST", path, "bob", json={"wait": 30})
     stack.launcher.exit_code = 1
     failed = stack.call("POST", path, "bob", json={"wait": 30}).json()
@@ -254,9 +318,9 @@ def test_a_failed_run_keeps_the_previous_state(stack):
 
 
 def test_logs_mask_secrets(stack):
-    pipeline = ready(stack)
+    ingestion = ready(stack)
     stack.launcher.log = f"GET https://api.example.com/v1/customers with {SECRET}\nAuthorization: Bearer abcdefghijk\n"
-    run = stack.call("POST", f"/pipelines/{pipeline['id']}/runs", "bob", json={"wait": 30}).json()
+    run = stack.call("POST", f"/ingestions/{ingestion['id']}/runs", "bob", json={"wait": 30}).json()
     logs = stack.call("GET", f"/runs/{run['id']}/logs", "carol").json()
     lines = logs["lines"]
     assert set(logs) == {"run", "status", "lines"} and logs["run"] == run["id"] and logs["status"] == "success"
@@ -269,10 +333,10 @@ def test_logs_mask_secrets(stack):
         assert refused.status_code == 422 and refused.json()["code"] == "invalid_request"
 
 
-def test_one_run_per_pipeline_and_cancel(stack):
-    pipeline = ready(stack)
+def test_one_run_per_ingestion_and_cancel(stack):
+    ingestion = ready(stack)
     stack.launcher.hold = True
-    started = stack.call("POST", f"/pipelines/{pipeline['id']}/runs", "bob")
+    started = stack.call("POST", f"/ingestions/{ingestion['id']}/runs", "bob")
     run = started.json()
     # Without wait the answer is the run as it is now, in the same shape as a finished one.
     assert started.status_code == 202 and run["status"] == "queued" and run["results"] == []
@@ -282,10 +346,10 @@ def test_one_run_per_pipeline_and_cancel(stack):
         if status == "running" and run["id"] in stack.launcher.started:
             break
         asyncio.run(asyncio.sleep(0))
-    assert stack.call("POST", f"/pipelines/{pipeline['id']}/runs", "bob").json()["code"] == "run_in_progress"
-    assert stack.call("PATCH", f"/pipelines/{pipeline['id']}", json={"name": "x"}).json()["code"] == "run_in_progress"
+    assert stack.call("POST", f"/ingestions/{ingestion['id']}/runs", "bob").json()["code"] == "run_in_progress"
+    assert stack.call("PATCH", f"/ingestions/{ingestion['id']}", json={"name": "x"}).json()["code"] == "run_in_progress"
     # Two requests that pass the check together still get one run.
-    assert stack.services.store.create_run(pipeline=pipeline["id"], team=TEAM, environment="development",
+    assert stack.services.store.create_run(ingestion=ingestion["id"], team=TEAM, environment="development",
                                            revision=1, triggered_by="bob") is None
     assert stack.call("POST", f"/runs/{run['id']}/cancel", "carol").json()["code"] == "forbidden_role"
     # Waiting for a run that does not finish gives the run as it is, not an error.
@@ -300,16 +364,16 @@ def test_one_run_per_pipeline_and_cancel(stack):
 
 
 def test_a_launcher_restart_while_a_run_goes_on_does_not_fail_it(stack):
-    pipeline = ready(stack)
+    ingestion = ready(stack)
     stack.launcher.outages = 2
-    run = stack.call("POST", f"/pipelines/{pipeline['id']}/runs", "bob", json={"wait": 30}).json()
+    run = stack.call("POST", f"/ingestions/{ingestion['id']}/runs", "bob", json={"wait": 30}).json()
     assert run["status"] == "success" and run["error"] is None
     assert stack.launcher.outages == 0 and stack.launcher.killed == []
 
 
-def test_changing_where_a_pipeline_connects_removes_its_secrets(stack):
-    pipeline = ready(stack)
-    path = f"/pipelines/{pipeline['id']}"
+def test_changing_where_a_ingestion_connects_removes_its_secrets(stack):
+    ingestion = ready(stack)
+    path = f"/ingestions/{ingestion['id']}"
     stack.call("POST", f"{path}/runs", "bob", json={"wait": 30})
     old_name = stack.call("PATCH", path, json={"name": "crm api", "expected_revision": 2})
     assert old_name.status_code == 422 and old_name.json()["code"] == "invalid_request"
@@ -320,19 +384,19 @@ def test_changing_where_a_pipeline_connects_removes_its_secrets(stack):
     assert stale.status_code == 409 and stale.json()["code"] == "revision_conflict"
     # A move that fails keeps dlt's state.
     stale_move = stack.call("PATCH", path, json={"namespace": "raw_crm_v2", "expectedRevision": 2}).json()
-    assert stale_move["code"] == "revision_conflict" and stack.services.store.state(pipeline["id"]) is not None
+    assert stale_move["code"] == "revision_conflict" and stack.services.store.state(ingestion["id"]) is not None
     moved = stack.call("PATCH", path, json={"source": {**REST, "client": {**REST["client"],
                                                                            "base_url": "https://evil.example.org/"}}})
     assert moved.json()["secretsMissing"] == ["token"] and "secrets were removed" in moved.json()["hint"]
     assert stack.call("PATCH", path, "bob", json={"name": "y"}).json()["code"] == "forbidden_role"
     elsewhere = stack.call("PATCH", path, json={"namespace": "raw_crm_v2"}).json()
-    assert "from scratch" in elsewhere["hint"] and stack.services.store.state(pipeline["id"]) is None
+    assert "from scratch" in elsewhere["hint"] and stack.services.store.state(ingestion["id"]) is None
 
 
 def test_delete_needs_the_name_and_keeps_tables(stack):
-    pipeline = ready(stack)
-    stack.call("POST", f"/pipelines/{pipeline['id']}/runs", "bob", json={"wait": 30})
-    path = f"/pipelines/{pipeline['id']}"
+    ingestion = ready(stack)
+    stack.call("POST", f"/ingestions/{ingestion['id']}/runs", "bob", json={"wait": 30})
+    path = f"/ingestions/{ingestion['id']}"
     # The old route and its JSON body are gone.
     assert stack.call("POST", f"{path}/delete", json={"confirm_name": "crm"}).status_code == 404
     missing = stack.call("DELETE", path)
@@ -342,29 +406,29 @@ def test_delete_needs_the_name_and_keeps_tables(stack):
     assert stack.call("DELETE", path, "bob", params={"confirmName": "crm"}).json()["code"] == "forbidden_role"
     assert stack.call("GET", path).json()["name"] == "crm"
     deleted = stack.call("DELETE", path, params={"confirmName": "crm"})
-    assert deleted.status_code == 200 and set(deleted.json()) == {"deleted", "pipeline", "note"}
-    assert deleted.json()["deleted"] is True and deleted.json()["pipeline"] == pipeline["id"]
+    assert deleted.status_code == 200 and set(deleted.json()) == {"deleted", "ingestion", "note"}
+    assert deleted.json()["deleted"] is True and deleted.json()["ingestion"] == ingestion["id"]
     assert "stay" in deleted.json()["note"]
     gone = stack.call("GET", path)
-    assert gone.status_code == 404 and gone.json()["code"] == "unknown_pipeline"
+    assert gone.status_code == 404 and gone.json()["code"] == "unknown_ingestion"
 
 
 def test_other_teams_see_nothing(stack):
-    pipeline = ready(stack)
-    run = stack.call("POST", f"/pipelines/{pipeline['id']}/runs", "bob", json={"wait": 30}).json()
-    assert stack.call("GET", "/pipelines", "dave").json() == {"pipelines": []}
-    listed = stack.call("GET", "/pipelines", "carol").json()
-    assert list(listed) == ["pipelines"] and [p["id"] for p in listed["pipelines"]] == [pipeline["id"]]
-    assert listed["pipelines"][0]["lastRun"]["id"] == run["id"] and listed["pipelines"][0]["role"] == "reader"
-    assert stack.call("GET", f"/pipelines?team={OTHER}", "carol").json() == {"pipelines": []}
-    assert stack.call("GET", f"/pipelines/{pipeline['id']}", "dave").json()["code"] == "unknown_pipeline"
+    ingestion = ready(stack)
+    run = stack.call("POST", f"/ingestions/{ingestion['id']}/runs", "bob", json={"wait": 30}).json()
+    assert stack.call("GET", "/ingestions", "dave").json() == {"ingestions": []}
+    listed = stack.call("GET", "/ingestions", "carol").json()
+    assert list(listed) == ["ingestions"] and [p["id"] for p in listed["ingestions"]] == [ingestion["id"]]
+    assert listed["ingestions"][0]["lastRun"]["id"] == run["id"] and listed["ingestions"][0]["role"] == "reader"
+    assert stack.call("GET", f"/ingestions?team={OTHER}", "carol").json() == {"ingestions": []}
+    assert stack.call("GET", f"/ingestions/{ingestion['id']}", "dave").json()["code"] == "unknown_ingestion"
     assert stack.call("GET", f"/runs/{run['id']}", "dave").json()["code"] == "unknown_run"
     assert stack.call("GET", f"/runs/{run['id']}/logs", "dave").json()["code"] == "unknown_run"
 
 
 def test_schedules_never_overlap(stack):
-    pipeline = ready(stack)
-    path = f"/pipelines/{pipeline['id']}/schedule"
+    ingestion = ready(stack)
+    path = f"/ingestions/{ingestion['id']}/schedule"
     assert stack.call("PUT", path, json={"cron": "* * * * *"}).json()["code"] == "invalid_cron"
     assert stack.call("PUT", path, json={"cron": "not cron"}).json()["code"] == "invalid_cron"
     assert stack.call("PUT", path, "bob", json={"cron": "0 5 * * *"}).json()["code"] == "forbidden_role"
@@ -375,7 +439,7 @@ def test_schedules_never_overlap(stack):
     assert set(schedule) == {"cron", "enabled", "nextRunAt", "lastRun", "createdBy", "createdAt"}
     assert schedule["cron"] == "0 5 * * *" and schedule["enabled"] is True and schedule["lastRun"] is None
     assert schedule["createdBy"] == "alice" and seconds(schedule["nextRunAt"]) > seconds(schedule["createdAt"])
-    assert stack.call("GET", f"/pipelines/{pipeline['id']}").json()["schedule"] == schedule
+    assert stack.call("GET", f"/ingestions/{ingestion['id']}").json()["schedule"] == schedule
     scheduler_tick = __import__("ingestion.scheduler", fromlist=["Scheduler"]).Scheduler(stack.services).tick
     stack.launcher.hold = True
     started = stack.client.portal.call(scheduler_tick, seconds(schedule["nextRunAt"]) + 1)
@@ -387,24 +451,24 @@ def test_schedules_never_overlap(stack):
     run = stack.call("GET", f"/runs/{started[0]}").json()
     assert run["scheduled"] is True and run["triggeredBy"] == "schedule" and run["agent"] is None
     assert "schedule" not in run
-    assert stack.call("GET", f"/pipelines/{pipeline['id']}").json()["schedule"]["lastRun"] == started[0]
-    assert stack.call("DELETE", path).json() == {"deleted": True, "pipeline": pipeline["id"]}
+    assert stack.call("GET", f"/ingestions/{ingestion['id']}").json()["schedule"]["lastRun"] == started[0]
+    assert stack.call("DELETE", path).json() == {"deleted": True, "ingestion": ingestion["id"]}
     missing = stack.call("DELETE", path)
     assert missing.status_code == 404 and missing.json()["code"] == "no_schedule"
 
 
 def test_runs_stop_before_the_token_expires(stack):
-    pipeline = ready(stack)
+    ingestion = ready(stack)
     stack.bridge.token_lifetime = 3600
-    run = stack.call("POST", f"/pipelines/{pipeline['id']}/runs", "bob", json={"wait": 30}).json()
+    run = stack.call("POST", f"/ingestions/{ingestion['id']}/runs", "bob", json={"wait": 30}).json()
     assert stack.launcher.started[run["id"]]["timeout"] == 2700
     stack.bridge.token_lifetime = 1000
-    short = stack.call("POST", f"/pipelines/{pipeline['id']}/runs", "bob", json={"wait": 30}).json()
+    short = stack.call("POST", f"/ingestions/{ingestion['id']}/runs", "bob", json={"wait": 30}).json()
     assert short["status"] == "error" and "POLARIS_TOKEN_LIFETIME" in short["error"]
 
 
 def test_browser_writes_need_the_api_header(stack):
-    response = stack.client.post("/api/v1/pipelines/validate", json={})
+    response = stack.client.post("/api/v1/ingestions/validate", json={})
     assert response.json()["code"] == "csrf"
 
 
@@ -439,11 +503,11 @@ def test_every_error_has_the_same_body(stack, monkeypatch):
     refused(stack.client.get("/nothing/here"), 404, "not_found")
     refused(stack.call("PUT", "/me"), 405, "method_not_allowed")
     refused(stack.call("GET", "/me", "mallory"), 401, "unauthorized")
-    refused(stack.call("GET", "/pipelines?environment=test"), 422, "invalid_request")
-    refused(stack.call("GET", "/pipelines/pl-" + "0" * 24), 404, "unknown_pipeline")
+    refused(stack.call("GET", "/ingestions?environment=test"), 422, "invalid_request")
+    refused(stack.call("GET", "/ingestions/pl-" + "0" * 24), 404, "unknown_ingestion")
     refused(stack.call("GET", "/runs/run-" + "0" * 24), 404, "unknown_run")
-    refused(stack.call("POST", "/pipelines/validate", json={"sourceType": "rest_api", "source": {"x": 1}}), 422,
-            "invalid_pipeline")
+    refused(stack.call("POST", "/ingestions/validate", json={"sourceType": "rest_api", "source": {"x": 1}}), 422,
+            "invalid_ingestion")
 
     async def broken(caller):
         raise RuntimeError("boom")
@@ -454,44 +518,44 @@ def test_every_error_has_the_same_body(stack, monkeypatch):
 
 def test_tools_return_what_the_api_returns(stack):
     """An MCP tool gives the REST operation's body, unchanged and without a wrapper of its own."""
-    pipeline = ready(stack)
-    id = pipeline["id"]
-    run = stack.tool("run_pipeline", "bob", pipeline=id, wait=30, full_refresh=True)
-    assert run["status"] == "success" and run["fullRefresh"] and run["results"] == [{"name": "customers", "rows": 3}]
-    schedule = stack.tool("set_schedule", pipeline=id, cron="0 5 * * *")
-    assert schedule == stack.call("GET", f"/pipelines/{id}").json()["schedule"]
+    ingestion = ready(stack)
+    id = ingestion["id"]
+    run = stack.tool("run_ingestion", "bob", ingestion=id, wait=30, full_refresh=True)
+    assert run["status"] == "success" and run["fullRefresh"] and run["results"] == [WRITTEN]
+    schedule = stack.tool("set_schedule", ingestion=id, cron="0 5 * * *")
+    assert schedule == stack.call("GET", f"/ingestions/{id}").json()["schedule"]
     for tool, arguments, path in (
             ("whoami", {}, "/me"),
             ("list_environments", {"team": TEAM}, f"/teams/{TEAM}/environments"),
             ("list_templates", {}, "/templates"),
-            ("list_pipelines", {}, "/pipelines"),
-            ("list_pipelines", {"team": TEAM, "environment": "production"},
-             f"/pipelines?team={TEAM}&environment=production"),
-            ("get_pipeline", {"pipeline": id}, f"/pipelines/{id}"),
-            ("list_runs", {"pipeline": id, "limit": 1}, f"/pipelines/{id}/runs?limit=1"),
+            ("list_ingestions", {}, "/ingestions"),
+            ("list_ingestions", {"team": TEAM, "environment": "production"},
+             f"/ingestions?team={TEAM}&environment=production"),
+            ("get_ingestion", {"ingestion": id}, f"/ingestions/{id}"),
+            ("list_runs", {"ingestion": id, "limit": 1}, f"/ingestions/{id}/runs?limit=1"),
             ("get_run", {"run": run["id"]}, f"/runs/{run['id']}"),
             ("get_run", {"run": run["id"], "wait": 5}, f"/runs/{run['id']}?wait=5"),
             ("get_run_logs", {"run": run["id"], "limit": 1}, f"/runs/{run['id']}/logs?limit=1")):
         assert stack.tool(tool, "carol", **arguments) == stack.call("GET", path, "carol").json(), tool
-    assert list(stack.tool("list_runs", pipeline=id)) == ["runs"]
+    assert list(stack.tool("list_runs", ingestion=id)) == ["runs"]
     assert stack.tool("get_run", run=run["id"]) == run
     assert stack.tool("get_run_logs", run=run["id"])["lines"] == ["Loaded 3 rows"]
-    changed = stack.tool("update_pipeline", pipeline=id, description="CRM customers", expected_revision=2)
+    changed = stack.tool("update_ingestion", ingestion=id, description="CRM customers", expected_revision=2)
     assert changed["description"] == "CRM customers" and changed["revision"] == 3
     with pytest.raises(ToolRefused, match=r"\[revision_conflict\]"):
-        stack.tool("update_pipeline", pipeline=id, description="again", expected_revision=2)
-    assert stack.tool("set_pipeline_secrets", pipeline=id, secrets={"token": None})["secretsMissing"] == ["token"]
+        stack.tool("update_ingestion", ingestion=id, description="again", expected_revision=2)
+    assert stack.tool("set_secrets", ingestion=id, secrets={"token": None})["secretsMissing"] == ["token"]
     with pytest.raises(ToolRefused, match=r"\[secrets_missing\]"):
-        stack.tool("run_pipeline", "bob", pipeline=id)
+        stack.tool("run_ingestion", "bob", ingestion=id)
     with pytest.raises(ToolRefused, match=r"\[run_finished\]"):
         stack.tool("cancel_run", "bob", run=run["id"])
-    assert stack.tool("delete_schedule", pipeline=id) == {"deleted": True, "pipeline": id}
+    assert stack.tool("delete_schedule", ingestion=id) == {"deleted": True, "ingestion": id}
     with pytest.raises(ToolRefused, match=r"\[no_schedule\]"):
-        stack.tool("delete_schedule", pipeline=id)
+        stack.tool("delete_schedule", ingestion=id)
     with pytest.raises(ToolRefused, match=r"\[confirmation_mismatch\]"):
-        stack.tool("delete_pipeline", pipeline=id, confirm_name="nope")
-    deleted = stack.tool("delete_pipeline", pipeline=id, confirm_name="crm")
-    assert deleted["deleted"] is True and deleted["pipeline"] == id and "id" not in deleted
+        stack.tool("delete_ingestion", ingestion=id, confirm_name="nope")
+    deleted = stack.tool("delete_ingestion", ingestion=id, confirm_name="crm")
+    assert deleted["deleted"] is True and deleted["ingestion"] == id and "id" not in deleted
     environment = stack.tool("disable_environment", team=TEAM, environment="development")
     assert environment["enabled"] is False and environment["enabledBy"] is None and environment["team"] == TEAM
     with pytest.raises(ToolRefused, match=r"\[environment_not_enabled\]"):
@@ -510,7 +574,7 @@ def test_tool_parameters_and_annotations(stack):
         a = tools[tool]["annotations"]
         return a["readOnlyHint"], a["destructiveHint"], a["idempotentHint"], a["openWorldHint"]
 
-    for tool in ("run_pipeline", "get_run"):
+    for tool in ("run_ingestion", "get_run"):
         wait = parameters(tool)["wait"]
         assert (wait["default"], wait["minimum"], wait["maximum"]) == (0, 0, 600), tool
     limit = parameters("get_run_logs")["limit"]
@@ -518,30 +582,32 @@ def test_tool_parameters_and_annotations(stack):
     assert "tail" not in parameters("get_run_logs")
     limit = parameters("list_runs")["limit"]
     assert (limit["default"], limit["minimum"], limit["maximum"]) == (20, 1, 200)
-    assert {"pipeline", "confirm_name"} == set(parameters("delete_pipeline"))
-    assert {"expected_revision", "source_type"} <= set(parameters("update_pipeline"))
-    assert "full_refresh" in parameters("run_pipeline")
+    assert {"ingestion", "confirm_name"} == set(parameters("delete_ingestion"))
+    assert {"expected_revision", "source_type"} <= set(parameters("update_ingestion"))
+    assert "full_refresh" in parameters("run_ingestion")
     # A resource is named by its noun, never "id".
     assert not [name for name in tools if "id" in parameters(name)]
     read = (True, False, True, False)
-    for tool in ("whoami", "list_environments", "list_templates", "list_pipelines", "get_pipeline",
-                 "validate_pipeline", "list_runs", "get_run", "get_run_logs"):
+    for tool in ("whoami", "list_environments", "list_templates", "list_ingestions", "get_ingestion",
+                 "validate_ingestion", "list_runs", "get_run", "get_run_logs"):
         assert hints(tool) == read, tool
     # These can remove secrets and load state, or overwrite a value nobody can read back.
-    for tool in ("update_pipeline", "set_pipeline_secrets", "delete_pipeline", "delete_schedule",
+    for tool in ("update_ingestion", "set_secrets", "delete_ingestion", "delete_schedule",
                  "disable_environment"):
         assert hints(tool) == (False, True, False, False), tool
-    for tool in ("enable_environment", "create_pipeline", "cancel_run", "set_schedule"):
+    for tool in ("enable_environment", "create_ingestion", "cancel_run", "set_schedule"):
         assert hints(tool) == (False, False, False, False), tool
-    # A run connects to the source, outside the platform.
-    assert hints("run_pipeline") == (False, False, False, True)
+    # A run connects to the source, outside the platform. A preview too, and it is recorded as a run.
+    assert hints("run_ingestion") == hints("preview_ingestion") == (False, False, False, True)
+    limit = parameters("preview_ingestion")["limit"]
+    assert (limit["default"], limit["minimum"], limit["maximum"]) == (10, 1, 100)
 
 
 def test_the_contract_describes_errors_and_the_shared_shapes(stack):
     schema = stack.app.openapi()
     schemas = schema["components"]["schemas"]
     assert {"Error", "Me", "Environment", "EnvironmentList", "Run", "RunList", "RunLogs", "CancelResult",
-            "Schedule", "Deleted", "TemplateList", "PipelineList"} <= set(schemas)
+            "Schedule", "Deleted", "TemplateList", "IngestionList"} <= set(schemas)
     assert "HTTPValidationError" not in schemas
     assert set(schemas["Error"]["properties"]) == {"error", "code", "detail"}
     assert schemas["Error"]["required"] == ["error", "code"]
@@ -556,24 +622,24 @@ def test_the_contract_describes_errors_and_the_shared_shapes(stack):
 
     assert answer("whoami") == "Me" and answer("listEnvironments") == "EnvironmentList"
     assert answer("enableEnvironment") == answer("disableEnvironment") == "Environment"
-    assert answer("listTemplates") == "TemplateList" and answer("listPipelines") == "PipelineList"
-    assert answer("runPipeline", "202") == answer("getRun") == "Run" and answer("listRuns") == "RunList"
+    assert answer("listTemplates") == "TemplateList" and answer("listIngestions") == "IngestionList"
+    assert answer("runIngestion", "202") == answer("getRun") == "Run" and answer("listRuns") == "RunList"
     assert answer("getRunLogs") == "RunLogs" and answer("cancelRun") == "CancelResult"
-    assert answer("setSchedule") == "Schedule" and answer("createPipeline", "201") == "Pipeline"
-    assert answer("deletePipeline") == answer("deleteSchedule") == "Deleted"
+    assert answer("setSchedule") == "Schedule" and answer("createIngestion", "201") == "Ingestion"
+    assert answer("deleteIngestion") == answer("deleteSchedule") == "Deleted"
     assert "results" in schemas["Run"]["properties"] and "results" not in schemas["RunItem"]["properties"]
-    assert operations["deletePipeline"][:2] == ("delete", "/api/v1/pipelines/{pipeline}")
-    assert operations["setPipelineSecrets"][:2] == ("patch", "/api/v1/pipelines/{pipeline}/secrets")
+    assert operations["deleteIngestion"][:2] == ("delete", "/api/v1/ingestions/{ingestion}")
+    assert operations["setSecrets"][:2] == ("patch", "/api/v1/ingestions/{ingestion}/secrets")
 
     def query(id):
         return {p["name"]: p for p in operations[id][2]["parameters"] if p["in"] == "query"}
 
-    assert query("deletePipeline")["confirmName"]["required"] is True
+    assert query("deleteIngestion")["confirmName"]["required"] is True
     assert query("getRun")["wait"]["schema"] == {"type": "integer", "maximum": 600, "minimum": 0, "default": 0,
                                                  "title": "Wait", "description": query("getRun")["wait"]["description"]}
     assert set(query("getRunLogs")) == {"limit"} and query("getRunLogs")["limit"]["schema"]["maximum"] == 5000
     assert set(schemas["RunInput"]["properties"]) == {"fullRefresh", "wait"}
-    assert "expectedRevision" in schemas["PipelineChange"]["properties"]
+    assert "expectedRevision" in schemas["IngestionChange"]["properties"]
     # No path parameter is called id.
     assert not [path for path in schema["paths"] if "{id}" in path]
 
@@ -606,7 +672,7 @@ def test_supports_the_platforms_bridge_contract():
 
 def test_other_team_cannot_create_in_a_foreign_team(stack):
     assert stack.create("dave").json()["code"] == "forbidden_role"
-    assert stack.call("POST", "/pipelines", "dave", json={
+    assert stack.call("POST", "/ingestions", "dave", json={
         "team": OTHER, "name": "x", "database": "sales", "namespace": "raw", "sourceType": "rest_api",
         "source": REST}).json()["code"] == "invalid_database"
 

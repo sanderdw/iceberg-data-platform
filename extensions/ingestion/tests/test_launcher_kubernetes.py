@@ -127,7 +127,7 @@ def test_the_remote_runner_fetches_runs_and_returns_out(tmp_path, monkeypatch):
             calls.append(sorted(archive.getnames()))
         return b"{}"
 
-    def run_pipeline():
+    def run_ingestion():
         # The source guard is active during the run; the upload to the launcher must still work.
         remote.guard.install()
         assert (tmp_path / "project" / "x.sql").read_text() == "select 1"
@@ -137,6 +137,6 @@ def test_the_remote_runner_fetches_runs_and_returns_out(tmp_path, monkeypatch):
 
     monkeypatch.setattr(remote, "WORK", tmp_path)
     monkeypatch.setattr(remote, "call", call)
-    monkeypatch.setattr(remote.entrypoint, "main", run_pipeline)
+    monkeypatch.setattr(remote.entrypoint, "main", run_ingestion)
     assert remote.main() == 0
     assert calls == [("GET", "input"), ("PUT", "output"), ["out", "out/run.log"]]

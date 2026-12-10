@@ -1,12 +1,13 @@
-"""Build a dlt source from a pipeline's declarative configuration.
+"""Build a dlt source from an ingestion's declarative configuration.
 
 The gateway validates the configuration; this only interprets it. Secret values arrive separately
 and replace the `"$secret:<name>"` placeholders. Write dispositions, keys and partitions come from
-the pipeline's resource hints, never from the source configuration.
+the ingestion's resource hints, never from the source configuration.
 """
 
 import re
 import ssl
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
@@ -28,7 +29,7 @@ def substitute(value, secrets):
         return [substitute(v, secrets) for v in value]
     if isinstance(value, str) and (match := SECRET.fullmatch(value)):
         if match.group(1) not in secrets:
-            raise SourceError(f"The secret {match.group(1)!r} is not set on this pipeline.")
+            raise SourceError(f"The secret {match.group(1)!r} is not set on this ingestion.")
         return secrets[match.group(1)]
     return value
 
@@ -47,12 +48,78 @@ def build(source_type, config, secrets, work, max_download=MAX_DOWNLOAD):
     raise SourceError(f"Unknown source type {source_type!r}.")
 
 
-def rest_api(config):
+def dates(value, today):
+    """Date markers ({"type": "date", "days": -1}) in an endpoint's params and json, as YYYY-MM-DD from today (UTC)."""
+    if isinstance(value, dict):
+        if value.get("type") == "date":
+            return (today + timedelta(days=int(value.get("days", 0)))).isoformat()
+        return {k: dates(v, today) for k, v in value.items()}
+    return value
+
+
+def endpoint_options(endpoint, today):
+    """An endpoint as dlt takes it, and whether its lists become rows (an option of this platform, not of dlt)."""
+    if not isinstance(endpoint, dict):
+        return endpoint, None
+    endpoint = dict(endpoint)
+    zipped = endpoint.pop("lists_to_rows", None)
+    for key in ("params", "json"):
+        if isinstance(endpoint.get(key), dict):
+            endpoint[key] = {k: dates(v, today) for k, v in endpoint[key].items()}
+    return endpoint, zipped
+
+
+def lists_to_rows(resource):
+    """An object of parallel lists, {"time": [...], "temperature": [...]}, as one row per index.
+
+    Fields that are lists are zipped; every other field is repeated on each row. The rows of one object go on
+    as one page, so the incremental cursor, primary key and a preview's page limit see them as any other rows.
+    """
+    def rows(item):
+        if not isinstance(item, dict):
+            raise SourceError(f"lists_to_rows on {resource} expects an object of lists, such as "
+                              f"{{\"time\": [...], \"value\": [...]}}, and got {type(item).__name__}. Point "
+                              "data_selector at that object.")
+        lists = {k: v for k, v in item.items() if isinstance(v, list)}
+        if not lists:
+            raise SourceError(f"lists_to_rows on {resource} found no lists in the selected object (fields "
+                              f"{', '.join(list(item)[:10]) or 'none'}). Point data_selector at the object that "
+                              "holds the lists.")
+        lengths = {k: len(v) for k, v in lists.items()}
+        if len(set(lengths.values())) > 1:
+            counts = ", ".join(f"{k} {n}" for k, n in list(lengths.items())[:10])
+            raise SourceError(f"lists_to_rows on {resource} needs lists of the same length, and got {counts}.")
+        others = {k: v for k, v in item.items() if k not in lists}
+        yield [{**others, **{k: v[i] for k, v in lists.items()}} for i in range(next(iter(lengths.values())))]
+
+    return rows
+
+
+def rest_api(config, today=None):
     from dlt.sources.rest_api import rest_api_source
 
     if not config.get("resources"):
         raise SourceError("A REST API source needs at least one resource.")
-    return list(rest_api_source(config, name="rest_api").resources.values())
+    today = today or datetime.now(UTC).date()
+    config, zipped = dict(config), {}
+    defaults = dict(config.get("resource_defaults") or {})
+    default_zip = None
+    if "endpoint" in defaults:
+        defaults["endpoint"], default_zip = endpoint_options(defaults["endpoint"], today)
+        config["resource_defaults"] = defaults
+    resources = []
+    for resource in config["resources"]:
+        resource = dict(resource)
+        resource["endpoint"], own = endpoint_options(resource.get("endpoint"), today)
+        zipped[resource["name"]] = default_zip if own is None else own
+        resources.append(resource)
+    config["resources"] = resources
+    built = list(rest_api_source(config, name="rest_api").resources.values())
+    for resource in built:
+        if zipped.get(resource.name):
+            # Before the incremental step (step 1), so the cursor reads the rows, not the lists.
+            resource.add_yield_map(lists_to_rows(resource.name), insert_at=1)
+    return built
 
 
 def tls_args(dialect, mode):

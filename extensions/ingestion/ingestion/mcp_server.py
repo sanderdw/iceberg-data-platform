@@ -26,36 +26,40 @@ LOG = logging.getLogger(__name__)
 MAX_BODY = 512 * 1024
 READ = ToolAnnotations(read_only_hint=True, destructive_hint=False, idempotent_hint=True, open_world_hint=False)
 WRITE = ToolAnnotations(read_only_hint=False, destructive_hint=False, idempotent_hint=False, open_world_hint=False)
-# Runs reach outside the platform: the source.
+# Runs and previews reach outside the platform (the source) and are recorded as runs.
 RUN = ToolAnnotations(read_only_hint=False, destructive_hint=False, idempotent_hint=False, open_world_hint=True)
 # Deletes something, or overwrites what cannot be read back: clients ask the user first.
 DESTRUCTIVE = ToolAnnotations(read_only_hint=False, destructive_hint=True, idempotent_hint=False,
                               open_world_hint=False)
-INSTRUCTIONS = """Ingestion (dlt) on the Iceberg Data Platform: declarative dlt pipelines that load REST APIs,
+INSTRUCTIONS = """Ingestion (dlt) on the Iceberg Data Platform: declarative ingestions that load REST APIs,
 PostgreSQL and MySQL/MariaDB tables, and CSV, JSONL or Parquet files into a team's Iceberg databases.
 
 Start with whoami (your teams, roles, databases and where Ingestion is enabled) and
-list_pipelines. A pipeline belongs to one team and environment and loads into one database and
+list_ingestions. An ingestion belongs to one team and environment and loads into one database and
 namespace (such as raw_crm). Runs only happen in environments a team administrator enabled:
 enable_environment turns one on (ask the user first: runs act for the whole team).
 
-To add a pipeline: list_templates, adapt one, check it with validate_pipeline, then
-create_pipeline (team administrators). Pipelines are configuration, never code. Secret values
-(API keys, tokens, database passwords) never go in the definition: refer to them as
-"$secret:<name>" and set them with set_pipeline_secrets. They are write-only. Prefer that the
+To add an ingestion: list_templates, adapt one, check it with validate_ingestion, then
+create_ingestion (team administrators). Before its first run, preview_ingestion: it fetches the first
+page of each resource and shows the tables, columns and rows a run would write, without writing
+them. An API that answers with parallel lists ({"time": [...], "temperature": [...]}) needs
+lists_to_rows on the endpoint, or each list becomes its own table. Ingestions are configuration,
+never code. Secret values (API keys, tokens, database passwords) never go in the definition: refer to them as
+"$secret:<name>" and set them with set_secrets. They are write-only. Prefer that the
 user enters secrets themselves in the Ingestion page; set one through this tool only when the user
-gives it to you for that purpose. Changing where a pipeline connects removes its secrets.
+gives it to you for that purpose. Changing where an ingestion connects removes its secrets.
 
 Each resource (endpoint, table or file) has a writeDisposition: append, replace (keeps the table
 and its identity, replaces its rows) or merge (upserts on primaryKey). Incremental cursors carry
-over between runs; run_pipeline with full_refresh loads everything again. dlt adds _dlt_load_id
+over between runs; run_ingestion with full_refresh loads everything again. dlt adds _dlt_load_id
 and _dlt_id columns, and child tables <table>__<field> for nested lists. Sources on private
 addresses are refused unless the platform allows them.
 
-run_pipeline (writers) starts a run and returns it; pass wait (up to 600 seconds) to block until it
-finishes, on run_pipeline or later on get_run. A run's status is queued, running, success, failed
+run_ingestion (writers) starts a run and returns it; pass wait (up to 600 seconds) to block until it
+finishes, on run_ingestion or later on get_run. A run's status is queued, running, success, failed
 (dlt reported an error), error (the platform could not run it) or cancelled; its results list the
-tables it loaded with their row counts. get_run_logs gives the last lines of its log. Times are
+tables it wrote with their catalog address (database, namespace, table), rows, columns and
+warnings about shapes that point at a wrong definition. get_run_logs gives the last lines of its log. Times are
 RFC 3339 strings in UTC. Loaded tables show "Produced by dlt" in the platform catalog. Read them
 with the user portal's MCP server (describe_table, preview_rows), then model them with the dbt
 extension and describe marts with a semantic model.
@@ -65,7 +69,7 @@ tool marked destructive."""
 
 Environment = Literal["development", "acceptance", "production"]
 SourceType = Literal["rest_api", "sql_database", "filesystem"]
-PipelineId = Annotated[str, Field(pattern=r"^pl-[a-f0-9]{24}$", description="Pipeline id from list_pipelines.")]
+IngestionId = Annotated[str, Field(pattern=r"^pl-[a-f0-9]{24}$", description="Ingestion id from list_ingestions.")]
 RunId = Annotated[str, Field(pattern=r"^run-[a-f0-9]{24}$", description="Run id.")]
 TeamId = Annotated[str, Field(pattern=r"^team-[a-f0-9]{32}$", description="Team id from whoami.")]
 Source = Annotated[dict[str, Any], Field(description="The source definition, as list_templates shows it. Refer to "
@@ -129,97 +133,108 @@ def create_mcp(settings, services, verifier):
 
     @mcp.tool(annotations=DESTRUCTIVE)
     async def disable_environment(team: TeamId, environment: Environment) -> dict[str, Any]:
-        """Disable Ingestion for a team environment (team administrators): its pipelines stop running. Returns
+        """Disable Ingestion for a team environment (team administrators): its ingestions stop running. Returns
         the environment, as list_environments shows it."""
         return await call(services.disable_environment, team, environment)
 
     @mcp.tool(annotations=READ)
     async def list_templates() -> dict[str, Any]:
-        """Pipeline templates: a complete definition per source type to adapt, with the secrets each needs."""
+        """Ingestion templates: a complete definition per source type to adapt, with the secrets each needs."""
         return await call(services.list_templates)
 
     @mcp.tool(annotations=READ)
-    async def list_pipelines(team: TeamId | None = None, environment: Environment | None = None) -> dict[str, Any]:
-        """Pipelines of your teams with their schedule and last run; optionally of one team or environment."""
-        return await call(services.list_pipelines, team, environment)
+    async def list_ingestions(team: TeamId | None = None, environment: Environment | None = None) -> dict[str, Any]:
+        """Ingestions of your teams with their schedule and last run; optionally of one team or environment."""
+        return await call(services.list_ingestions, team, environment)
 
     @mcp.tool(annotations=READ)
-    async def get_pipeline(pipeline: PipelineId) -> dict[str, Any]:
-        """A pipeline's definition, which secrets are set or missing (never their values), schedule and recent
+    async def get_ingestion(ingestion: IngestionId) -> dict[str, Any]:
+        """An ingestion's definition, which secrets are set or missing (never their values), schedule and recent
         runs."""
-        return await call(services.get_pipeline, pipeline)
+        return await call(services.get_ingestion, ingestion)
 
     @mcp.tool(annotations=READ)
-    async def validate_pipeline(source_type: SourceType, source: Source, resources: Resources | None = None,
+    async def validate_ingestion(source_type: SourceType, source: Source, resources: Resources | None = None,
                                 team: TeamId | None = None, environment: Environment | None = None,
                                 database: str | None = None, namespace: str | None = None) -> dict[str, Any]:
         """Check a definition without saving it: allowed keys, addresses, secrets it needs and resource hints."""
         data = {"sourceType": source_type, "source": source, "resources": resources, "team": team,
                 "environment": environment, "database": database, "namespace": namespace}
-        return await call(services.validate_pipeline, {k: v for k, v in data.items() if v is not None})
+        return await call(services.validate_ingestion, {k: v for k, v in data.items() if v is not None})
 
     @mcp.tool(annotations=WRITE)
-    async def create_pipeline(team: TeamId, name: Annotated[str, Field(max_length=64)],
+    async def create_ingestion(team: TeamId, name: Annotated[str, Field(max_length=64)],
                               database: Annotated[str, Field(max_length=100, description="Team database id or name.")],
                               namespace: Annotated[str, Field(max_length=64, description="Such as raw_crm.")],
                               source_type: SourceType, source: Source, resources: Resources | None = None,
                               environment: Environment = "development",
                               description: Annotated[str, Field(max_length=500)] = "") -> dict[str, Any]:
-        """Create a pipeline (team administrators). Then set its secrets and run it."""
-        return await call(services.create_pipeline, {
+        """Create an ingestion (team administrators). Then set its secrets and run it."""
+        return await call(services.create_ingestion, {
             "team": team, "environment": environment, "name": name, "description": description,
             "database": database, "namespace": namespace, "sourceType": source_type, "source": source,
             "resources": resources})
 
     @mcp.tool(annotations=DESTRUCTIVE)
-    async def update_pipeline(pipeline: PipelineId, source: Source | None = None, resources: Resources | None = None,
+    async def update_ingestion(ingestion: IngestionId, source: Source | None = None, resources: Resources | None = None,
                               name: Annotated[str | None, Field(max_length=64)] = None,
                               description: Annotated[str | None, Field(max_length=500)] = None,
                               database: Annotated[str | None, Field(max_length=100)] = None,
                               namespace: Annotated[str | None, Field(max_length=64)] = None,
                               source_type: SourceType | None = None,
                               expected_revision: int | None = None) -> dict[str, Any]:
-        """Change a pipeline (team administrators). Give only what changes; source and resources replace the old
+        """Change an ingestion (team administrators). Give only what changes; source and resources replace the old
         ones whole. A new host removes the secrets; a new database or namespace starts loading from scratch.
-        expected_revision fails the change when someone else changed the pipeline since you read it."""
+        expected_revision fails the change when someone else changed the ingestion since you read it."""
         data = {"source": source, "resources": resources, "name": name, "description": description,
                 "database": database, "namespace": namespace, "sourceType": source_type}
-        return await call(services.update_pipeline, pipeline, {k: v for k, v in data.items() if v is not None},
+        return await call(services.update_ingestion, ingestion, {k: v for k, v in data.items() if v is not None},
                           expected_revision)
 
     @mcp.tool(annotations=DESTRUCTIVE)
-    async def delete_pipeline(pipeline: PipelineId, confirm_name: Annotated[str, Field(max_length=64)]
+    async def delete_ingestion(ingestion: IngestionId, confirm_name: Annotated[str, Field(max_length=64)]
                               ) -> dict[str, Any]:
-        """Delete a pipeline with its runs, schedule and secrets (team administrators). The tables it loaded
-        stay. confirm_name must be the pipeline's name. Ask the user first."""
-        return await call(services.delete_pipeline, pipeline, confirm_name)
+        """Delete an ingestion with its runs, schedule and secrets (team administrators). The tables it loaded
+        stay. confirm_name must be the ingestion's name. Ask the user first."""
+        return await call(services.delete_ingestion, ingestion, confirm_name)
 
     @mcp.tool(annotations=DESTRUCTIVE)
-    async def set_pipeline_secrets(pipeline: PipelineId,
+    async def set_secrets(ingestion: IngestionId,
                                    secrets: Annotated[dict[str, str | None], Field(
                                        description="Secret name → value, or null to remove it.")]) -> dict[str, Any]:
-        """Set, replace or remove a pipeline's secrets (team administrators). Write-only: no tool returns them.
+        """Set, replace or remove an ingestion's secrets (team administrators). Write-only: no tool returns them.
         Prefer that the user enters secrets in the Ingestion page; use this only with a value the user gave you
         for it."""
-        return await call(services.set_pipeline_secrets, pipeline, secrets)
+        return await call(services.set_secrets, ingestion, secrets)
 
     @mcp.tool(annotations=RUN)
-    async def run_pipeline(pipeline: PipelineId, full_refresh: bool = False,
+    async def preview_ingestion(ingestion: IngestionId,
+                                limit: Annotated[int, Field(ge=1, le=100)] = 10) -> dict[str, Any]:
+        """Show what a run would write, without writing (writers): fetches the first page of each resource from
+        the source with the ingestion's secrets, for at most a minute, through the same code as a run, and returns
+        per table its address, columns, warnings and up to limit rows. It writes no tables and keeps no
+        incremental state; the preview is recorded as a run. It works on a saved ingestion: create it first
+        (creating writes nothing), preview, change and preview again, then run."""
+        return await call(services.preview_ingestion, ingestion, limit)
+
+    @mcp.tool(annotations=RUN)
+    async def run_ingestion(ingestion: IngestionId, full_refresh: bool = False,
                            wait: Annotated[int, Field(ge=0, le=600)] = 0) -> dict[str, Any]:
-        """Run a pipeline now (writers). full_refresh loads everything again. wait blocks up to that many
-        seconds for the run to finish; the answer is the run as it is then, with the tables it loaded so far in
-        results."""
-        return await call(services.run_pipeline, pipeline, full_refresh, wait)
+        """Run an ingestion now (writers). full_refresh loads everything again. wait blocks up to that many
+        seconds for the run to finish; the answer is the run as it is then, with the tables it wrote in results:
+        each with its catalog address for the user portal's describe_table and preview_rows, rows, columns and
+        warnings."""
+        return await call(services.run_ingestion, ingestion, full_refresh, wait)
 
     @mcp.tool(annotations=READ)
-    async def list_runs(pipeline: PipelineId, limit: Annotated[int, Field(ge=1, le=200)] = 20) -> dict[str, Any]:
-        """A pipeline's runs, newest first."""
-        return await call(services.list_runs, pipeline, limit)
+    async def list_runs(ingestion: IngestionId, limit: Annotated[int, Field(ge=1, le=200)] = 20) -> dict[str, Any]:
+        """An ingestion's runs, newest first."""
+        return await call(services.list_runs, ingestion, limit)
 
     @mcp.tool(annotations=READ)
     async def get_run(run: RunId, wait: Annotated[int, Field(ge=0, le=600)] = 0) -> dict[str, Any]:
-        """A run's status, its totals in summary, the tables it loaded with their row counts in results, and its
-        error. wait blocks up to that many seconds for the run to finish."""
+        """A run's status, its totals in summary, the tables it wrote in results (catalog address, rows, columns,
+        warnings), and its error. wait blocks up to that many seconds for the run to finish."""
         return await call(services.get_run, run, wait)
 
     @mcp.tool(annotations=READ)
@@ -233,16 +248,16 @@ def create_mcp(settings, services, verifier):
         return await call(services.cancel_run, run)
 
     @mcp.tool(annotations=WRITE)
-    async def set_schedule(pipeline: PipelineId, cron: Annotated[str, Field(max_length=100)],
+    async def set_schedule(ingestion: IngestionId, cron: Annotated[str, Field(max_length=100)],
                            enabled: bool = True) -> dict[str, Any]:
-        """Run a pipeline on a five-field cron schedule in UTC, at most every 5 minutes (team administrators). A
-        due run is skipped while the pipeline is still running."""
-        return await call(services.set_schedule, pipeline, cron, enabled)
+        """Run an ingestion on a five-field cron schedule in UTC, at most every 5 minutes (team administrators). A
+        due run is skipped while the ingestion is still running."""
+        return await call(services.set_schedule, ingestion, cron, enabled)
 
     @mcp.tool(annotations=DESTRUCTIVE)
-    async def delete_schedule(pipeline: PipelineId) -> dict[str, Any]:
-        """Remove a pipeline's schedule (team administrators)."""
-        return await call(services.delete_schedule, pipeline)
+    async def delete_schedule(ingestion: IngestionId) -> dict[str, Any]:
+        """Remove an ingestion's schedule (team administrators)."""
+        return await call(services.delete_schedule, ingestion)
 
     return mcp
 

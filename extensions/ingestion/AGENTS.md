@@ -15,8 +15,8 @@
   declare is dropped from the REST response.
 - REST is camelCase (`fullRefresh`, `expectedRevision`, `confirmName`); tool names and parameters
   are snake_case. A list is an object with one plural key. A resource is named by its noun
-  (`pipeline`, `run`, `team`), never `id`. Errors are `IngestionError` with a stable code.
-- Pipelines are configuration, never code. A new source option goes through `ingestion/validate.py`
+  (`ingestion`, `run`, `team`), never `id`. Errors are `IngestionError` with a stable code.
+- Ingestions are configuration, never code. A new source option goes through `ingestion/validate.py`
   (an allowlist per source type) and is built in `runner/`; never pass user input to dlt unchecked.
 - Secrets: definitions refer to them as `$secret:<name>`; values are AES-GCM encrypted
   (`ingestion/secrets.py`), write-only, passed to a run only as environment variables and scrubbed

@@ -1,5 +1,41 @@
 # Changelog
 
+## Unreleased
+
+- **An ingestion, not a pipeline.** "Pipeline" is the dbt app's word for a project's graph, so this extension's
+  aggregate is now an **ingestion**, everywhere and without aliases. MCP tools: `list_ingestions`,
+  `get_ingestion`, `validate_ingestion`, `create_ingestion`, `update_ingestion`, `delete_ingestion`,
+  `run_ingestion` and `set_secrets` (was `set_pipeline_secrets`); every `pipeline` parameter is `ingestion`,
+  also on `set_schedule`, `delete_schedule` and `list_runs`. REST: `/api/v1/ingestions…` with `{ingestion}`,
+  operationIds `listIngestions` … `setSecrets`, the fields `ingestion` (a run's, a delete's) and `ingestions`
+  (the list), and the error codes `unknown_ingestion` and `invalid_ingestion`. The page says ingestions and
+  opens one at `#/ingestions/<id>`. Stored ingestions, secrets, runs and schedules stay as they are: update
+  scripts and agent instructions, nothing else.
+- **Parallel lists become rows.** `"lists_to_rows": true` on a REST endpoint turns an object of parallel lists,
+  such as Open-Meteo's `{"daily": {"time": [...], "temperature_2m_max": [...]}}` with `"data_selector": "daily"`,
+  into one row per index. `primaryKey`, the write disposition and `incremental.cursor_path` work on those rows.
+  Lists of different lengths fail the run with a message that names them.
+- **Dates relative to the run.** A REST parameter can be `{"type": "date", "days": -1}`: yesterday, as
+  `YYYY-MM-DD`, in UTC on the day the run starts. With an incremental `start_param`, a history keeps growing
+  instead of ending at a fixed date. Each marker now takes only its own keys: `resolve` `resource` and `field`,
+  `incremental` `cursor_path`, `initial_value` and `end_value`. New template: **Open-Meteo daily weather
+  history for a town**.
+- **Preview before the first run.** `preview_ingestion` (`POST /api/v1/ingestions/{ingestion}/preview`, and
+  **Preview** on the ingestion's page) fetches the first page of each resource with the ingestion's secrets
+  and returns per table its address, columns, warnings and up to `limit` rows (10 by default, at most 100),
+  through the same code as a run. It writes no tables, keeps no incremental state, gets a read-only catalog
+  token and stops after a minute. It is recorded as a run with `preview: true` (writers).
+- **Run results say what was written.** Each table in `results` (`get_run`, `run_ingestion`) has its catalog
+  address, `database`, `namespace` and `table`, for the user portal's `describe_table` and `preview_rows`;
+  `rows`; its `columns` with dlt's types; and `warnings`: `only_keys` (only keys and dlt's columns received
+  values), `list_of_values` (rows of one plain value, as parallel lists give) and `empty_columns` (columns
+  that got no value in this run). `name` is now `table`. Runs have `preview`.
+- **The source system on every table.** Runs set `iceberg-data-platform.lineage.source` to the source type and
+  the ingestion's name, such as `{"type":"rest_api","name":"Amsterdam weather history"}`, never its address
+  or a secret.
+- **Images without pip or uv.** The service and run images install their packages at build time only. Base
+  images are pinned by digest.
+
 ## 0.2.0 - 2026-12-08
 
 The REST API and the MCP tools follow the platform's one set of conventions. Nothing of the old shapes

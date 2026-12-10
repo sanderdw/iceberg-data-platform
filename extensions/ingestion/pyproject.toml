@@ -1,7 +1,7 @@
 [project]
 name = "iceberg-ingestion"
 version = "0.2.0"
-description = "Ingestion (dlt) for the Iceberg Data Platform: declarative dlt pipelines that load REST APIs, databases and files into Iceberg, with a UI, API and MCP server"
+description = "Ingestion (dlt) for the Iceberg Data Platform: declarative ingestions that load REST APIs, databases and files into Iceberg with dlt, with a UI, API and MCP server"
 readme = "README.md"
 license = "Apache-2.0"
 license-files = ["LICENSE", "NOTICE"]
@@ -27,7 +27,7 @@ otel = [
 ]
 # The launcher is the only component with the Docker socket.
 launcher = ["docker==7.2.0"]
-# The isolated run image: dlt with its Iceberg destination and the three declarative sources.
+# The isolated run image: dlt with its Iceberg destination and the declarative sources.
 # PostgreSQL goes through pg8000 and MySQL/MariaDB through PyMySQL (no copyleft drivers).
 runner = [
   "dlt[pyiceberg,sql_database]==1.32.0",

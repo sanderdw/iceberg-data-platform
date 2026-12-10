@@ -122,3 +122,66 @@ associated data. They can be set through the page, the REST API and MCP, but nev
 secret reaches a run only as an environment variable and is masked in the run's log twice: by the
 runner and by the gateway. Secrets belong to where a pipeline connects: changing the host removes
 them, so a changed definition cannot send an old secret elsewhere.
+
+## An ingestion, not a pipeline (1.0.1, December 2026)
+
+The dbt app calls the graph of a dbt project its **Pipeline**, so the word stays there. This
+extension's aggregate is an **ingestion**, the way Replication's is a replication (see the platform's
+`GLOSSARY.md`). Tools, REST paths, fields, error codes and pages say ingestion, with no aliases for
+the old names. Storage keeps the old name: the SQLite tables and columns (`pipelines`,
+`runs.pipeline`, `schedules.pipeline`, `dlt_state.pipeline`) and the `pl-` ids stay, and
+`ingestion/store.py` translates them, so an installation keeps its data without a migration. dlt's
+own pipeline, which a run builds from the ingestion's id, keeps dlt's word. The sections above were
+written before this rename and say pipeline for an ingestion.
+
+## Parallel lists: `lists_to_rows` (1.0.1, December 2026)
+
+Some APIs answer with one list per field (Open-Meteo: `{"daily": {"time": [...], "temperature_2m_max":
+[...]}}`). dlt has no declarative way to turn that into rows: its data selector finds the first list,
+and `"$"` makes every list a child table of plain values, to be joined back on `_dlt_parent_id` and
+`_dlt_list_idx`. dlt's own answer is a `processing_steps` map, which is code.
+
+The option is `lists_to_rows: true` on an endpoint, next to `data_selector`, because it says how to read
+what the selector picks, in dlt's snake_case vocabulary and as a plain description of what happens.
+Alternatives were `zip_lists` (says how, not what), `orient`/`data_layout: "columns"` (pandas words,
+and an enum for one choice) and a resource-level key (`processing_steps` is resource-level in dlt, but
+the option is about the response, like `data_selector`). The runner takes it out before
+`rest_api_source` checks the configuration, and inserts a yield map before the resource's incremental
+step: the cursor, the primary key and a preview's page limit see rows, one page at a time. Lists of
+different lengths fail the run, naming each list and its length; other fields are repeated on each
+row.
+
+Date markers in params (`{"type": "date", "days": -1}`, `YYYY-MM-DD` of the run's day in UTC) follow
+dlt's own marker objects (`resolve`, `incremental`) and are replaced before dlt sees them. With
+`incremental.start_param` they make a history that grows instead of one that ends at a fixed date.
+
+## A preview is a run (1.0.1, December 2026)
+
+`preview_ingestion` fetches the first page of each resource and shows what a run would write, without
+writing it. It is a run with `preview` in its job, not a separate code path: the same container,
+source builder, hints, dlt state and normalizer as a run, stopped after normalize, so what it shows is
+what the next run writes. dlt's `add_limit(1, max_time)` limits each resource to its first page (or
+chunk, or file listing) and a minute, and the container stops after three. It gets a `read` catalog
+token, so the catalog itself refuses a write, and the gateway keeps no state from it.
+
+That follows dbt's `preview_model`, which "writes no tables; the preview is recorded as a run": it
+starts a container with the team's secrets and reaches the source, so it has a run's record, log, slot
+and one-run-per-ingestion lock, and people can see that it happened. Its tool is therefore not
+read-only (it records a run) and is open-world (it reaches the source), like `run_ingestion`, and needs
+the writer role. It works on a saved ingestion, not on an unsaved definition: the secrets belong to a
+saved ingestion and are never sent with a definition, and creating one writes nothing.
+
+## What a run wrote (1.0.1, December 2026)
+
+Each table of a run's results carries its catalog address (database id, namespace, table), its
+columns and warnings, read from dlt's normalized load package between normalize and load
+(`runner/tables.py`). A run now calls dlt's `extract`, `normalize` and `load` itself instead of
+`pipeline.run`, which does the same steps, to look in between. The package's Parquet files hold
+every column of dlt's schema, so a column left from an earlier definition shows up all null, and the
+files' null counts say which columns received values without reading them. Three warnings:
+`only_keys`, `list_of_values` (what parallel lists give without `lists_to_rows`) and `empty_columns`.
+Reading the Iceberg tables after the load would also catch columns dlt's schema forgot after a full
+refresh, but costs a scan per table; the package is already on the run's disk.
+
+Every table also gets `iceberg-data-platform.lineage.source`, `{"type": <source type>, "name":
+<ingestion name>}` in compact JSON, as Replication writes it: the source system without its address.

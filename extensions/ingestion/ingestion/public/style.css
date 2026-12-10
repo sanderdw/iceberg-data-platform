@@ -1,5 +1,5 @@
 /* What only Ingestion needs, on top of the Iceberg Data Platform Design System (design-system.css, loaded first):
-   the sign-in screen, pipeline lists and forms, templates, secrets, schedules and run logs.
+   the sign-in screen, ingestion lists and forms, templates, secrets, schedules and run logs.
    Tokens, header, buttons, chips, cards, fields, tables, dialogs and alerts come from the design system. */
 body { min-height: 100vh; }
 p { color: var(--text-secondary); }
@@ -150,7 +150,7 @@ select.pill { min-height: 44px; padding: 0 40px 0 16px; border: 1px solid var(--
   .intro { display: none; }
   .card { padding: 16px; }
   .card.empty-state { padding: 24px 16px; }
-  /* Pipeline and run tables become stacked rows on a phone. */
+  /* Ingestion and run tables become stacked rows on a phone. */
   table.responsive thead { display: none; }
   table.responsive tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; padding: 12px 0; border-bottom: 1px solid var(--border); }
   table.responsive td { border: none; padding: 0; }

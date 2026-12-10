@@ -1,6 +1,6 @@
 """What a run is doing, in its log: each dlt step, and every 30 seconds the memory it uses.
 
-dlt prints nothing until a pipeline finishes, and a run the kernel kills for memory has no chance to
+dlt prints nothing until its pipeline finishes, and a run the kernel kills for memory has no chance to
 write a traceback. These lines show how far it got and how close it came to its memory limit.
 """
 

@@ -39,7 +39,7 @@ class Settings:
     max_runs: int = 4
     # One team cannot take every slot; runs of one team queue behind each other beyond this.
     max_runs_per_team: int = 2
-    # Finished runs per pipeline whose logs are kept.
+    # Finished runs per ingestion whose logs are kept.
     run_retention: int = 30
     # Runs end 15 minutes before their catalog token expires; this only lowers that further.
     run_timeout: int = 43200
