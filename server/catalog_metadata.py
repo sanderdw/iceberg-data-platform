@@ -43,6 +43,42 @@ def properties(values):
     return {str(k): str(v) for k, v in values.items() if not SENSITIVE.search(str(k))}
 
 
+def lineage(values):
+    """The lineage conventions of a table's properties: its input tables and the source system it was loaded from.
+
+    Anyone with write access sets these, so inputs are validated and capped at 50, and the source
+    system keeps only its two short strings.
+    """
+    inputs = []
+    try:
+        raw = json.loads(values.get(PRODUCER + "lineage.inputs") or "[]")
+    except ValueError:
+        raw = []
+    for item in raw if isinstance(raw, list) else []:
+        if (isinstance(item, dict) and isinstance(item.get("database"), str) and isinstance(item.get("name"), str)
+                and isinstance(item.get("namespace"), list) and all(isinstance(p, str) for p in item["namespace"])):
+            inputs.append({"database": item["database"][:256], "namespace": [p[:256] for p in item["namespace"][:20]],
+                           "name": item["name"][:256]})
+        if len(inputs) == 50:
+            break
+    return {"inputs": inputs, "inputsTruncated": values.get(PRODUCER + "lineage.inputs-truncated") == "true",
+            "sourceSystem": source_system(values.get(PRODUCER + "lineage.source"))}
+
+
+def source_system(value):
+    """`{"type": …, "name": …}` from the `lineage.source` property, or None when it is absent or not that shape."""
+    try:
+        found = json.loads(value) if isinstance(value, str) and len(value) <= 1000 else None
+    except ValueError:
+        return None
+    if not isinstance(found, dict):
+        return None
+    kind, name = found.get("type"), found.get("name")
+    if not (isinstance(kind, str) and isinstance(name, str) and kind.strip() and name.strip()):
+        return None
+    return {"type": kind.strip()[:64], "name": name.strip()[:128]}
+
+
 def producer(values, extensions):
     """The Bridge table-property conventions (contracts/bridge/v1/table-properties.md), made safe to show.
 
@@ -64,27 +100,36 @@ def producer(values, extensions):
         extension = next((id for id, url in extensions.items() if url == origin), None)
         if parsed.scheme not in ("http", "https") or not extension:
             link = None
-    inputs = []
-    try:
-        raw = json.loads(values.get(PRODUCER + "lineage.inputs") or "[]")
-    except ValueError:
-        raw = []
-    for item in raw if isinstance(raw, list) else []:
-        if (isinstance(item, dict) and isinstance(item.get("database"), str) and isinstance(item.get("name"), str)
-                and isinstance(item.get("namespace"), list) and all(isinstance(p, str) for p in item["namespace"])):
-            inputs.append({"database": item["database"][:256], "namespace": [p[:256] for p in item["namespace"][:20]],
-                           "name": item["name"][:256]})
-        if len(inputs) == 50:
-            break
     status = text("quality.status", 10)
     return {
         "name": name[:40], "version": text("producer.version", 80), "extension": extension, "url": link,
         "runId": text("producer.run-id", 80), "runAt": text("producer.run-at", 40),
         "revision": text("producer.source-revision", 80), "node": text("producer.node", 300),
-        "inputs": inputs, "inputsTruncated": values.get(PRODUCER + "lineage.inputs-truncated") == "true",
+        **lineage(values),
         "quality": {"status": status, "summary": text("quality.summary"), "checkedAt": text("quality.checked-at", 40)}
         if status in QUALITY else None,
     }
+
+
+def row_count(snapshot):
+    """How many rows a table has now, from its current snapshot's summary; 0 without a snapshot.
+
+    `total-records` counts every row in the data files, also those a position delete or deletion
+    vector removed (a dbt replace writes those), so they are subtracted. The rows an equality delete
+    removes are only known by reading the table: then, or without `total-records`, it is None.
+    """
+    if snapshot is None:
+        return 0
+    summary = snapshot.get("summary") or {}
+
+    def number(key):
+        value = str(summary.get(key, "0"))
+        return int(value) if value.isdigit() else None
+
+    total, position, equality = number("total-records"), number("total-position-deletes"), number("total-equality-deletes")
+    if "total-records" not in summary or None in (total, position, equality) or equality:
+        return None
+    return max(total - position, 0)
 
 
 def identifier(value):
@@ -180,8 +225,11 @@ def object_details(kind, loaded, extensions=None):
             }
         )
         return result
+    current = next((s for s in metadata.get("snapshots", [])
+                    if s["snapshot-id"] == metadata.get("current-snapshot-id")), None)
     result.update(
         {
+            "rowCount": row_count(current),
             "updatedAt": metadata.get("last-updated-ms"),
             "currentSnapshotId": identifier(metadata.get("current-snapshot-id"))
             if metadata.get("current-snapshot-id") != -1
@@ -450,7 +498,6 @@ def listed_table(namespace, name, loaded, *, database, listed, extensions=None):
                 {})
     snapshot = next((s for s in metadata.get("snapshots", [])
                      if s["snapshot-id"] == metadata.get("current-snapshot-id")), None)
-    rows = (snapshot or {}).get("summary", {}).get("total-records")
     values = metadata.get("properties", {})
     return {
         "kind": "table", "namespace": list(namespace), "name": name, "uuid": metadata.get("table-uuid"),
@@ -460,7 +507,7 @@ def listed_table(namespace, name, loaded, *, database, listed, extensions=None):
             {"name": f["name"], "sourceColumn": by_id.get(f.get("source-id")), "transform": f["transform"]}
             for f in spec.get("fields", [])
         ],
-        "rowCount": int(rows) if str(rows).isdigit() else None,
+        "rowCount": row_count(snapshot),
         "updatedAt": utc_time(metadata.get("last-updated-ms")),
         "producer": listed_producer(values, extensions or {}, database, listed),
     }

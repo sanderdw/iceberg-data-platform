@@ -84,8 +84,7 @@ def integer(value, field, low, high, default):
 def secret_ref(value, field):
     """A secret position: it must refer to a secret, so the definition itself never holds one."""
     if not isinstance(value, str) or not SECRET_REF.match(value):
-        fail(f"{field} must refer to a secret as \"$secret:<name>\"; set the value with "
-             "set_replication_secrets.", field)
+        fail(f"{field} must refer to a secret as \"$secret:<name>\"; set the value with set_secrets.", field)
     return SECRET_REF.match(value)[1]
 
 

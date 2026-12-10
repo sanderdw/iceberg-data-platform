@@ -105,10 +105,10 @@ What each role may do is in [roles and permissions](reference/roles.md#extension
 | `validate_replication` | Checks a definition without saving it: allowed keys, addresses, tables, options and the setup SQL. |
 | `create_replication` / `update_replication` | Creates or changes a replication (team administrators). An update changes only what you give; `expected_revision` refuses it when someone else changed the replication since you read it. A new host or user removes the password; a new source, slot, database or namespace copies everything again. |
 | `delete_replication` | Deletes a replication with its runs, schedule and password (team administrators). Its tables stay. Returns the SQL to drop the replication slot. `confirm_name` must equal its name. |
-| `set_replication_secrets` | Sets, replaces or removes the password (team administrators). Write-only. |
+| `set_secrets` | Sets, replaces or removes the password (team administrators). Write-only. |
 | `check_source` | Connects with the stored password (writers): OLake's checks and the tables it can replicate. |
 | `run_replication` | Runs now (writers) and returns the run. `full_refresh` copies everything again; `wait` blocks up to 600 seconds for it to finish. |
-| `list_runs` / `get_run` / `get_run_logs` | Runs and source checks, newest first (`limit`, 20 by default, at most 200); one run's status, totals and change log position, error, and the rows written and replaced per table in `results`, with `wait` to block until it finishes; the last `limit` lines of its log (500 by default, at most 5000), with secrets masked. |
+| `list_runs` / `get_run` / `get_run_logs` | Runs and source checks, newest first (`limit`, 20 by default, at most 200); one run's status, totals and change log position, error, and per table in `results` the rows written and replaced, with its catalog address (`database`, `namespace`, `table`) for the user portal's `describe_table` and `preview_rows`, with `wait` to block until it finishes; the last `limit` lines of its log (500 by default, at most 5000), with secrets masked. |
 | `cancel_run` | Stops a queued or running run (writers). Committed changes stay. |
 | `set_schedule` / `delete_schedule` | Runs on a five-field cron schedule in UTC, at most every 5 minutes, or removes it (team administrators). |
 
@@ -118,7 +118,7 @@ Every tool returns what its REST operation under `/api/v1` returns; the [OpenAPI
 
 - A list is an object with one key: `{"replications": [...]}`, `{"runs": [...]}`, `{"templates": [...]}`, `{"environments": [...]}`.
 - Times are RFC 3339 strings in UTC, such as `2026-11-24T09:15:02.123Z`, or `null`.
-- A run's `status` is `queued`, `running`, `success`, `incomplete` (the first copy stopped at the time limit; the next run continues it), `failed` (OLake reported an error), `error` (the platform could not run it: no start, time limit or restart) or `cancelled`. Runs that an earlier version stored show `incomplete` as `partial`. `scheduled` tells whether a schedule started it; `triggeredBy` is then `schedule`. `summary` holds its totals and `results` the tables it wrote; a list of runs leaves `results` out.
+- A run's `status` is `queued`, `running`, `success`, `incomplete` (the first copy stopped at the time limit; the next run continues it), `failed` (OLake reported an error), `error` (the platform could not run it: no start, time limit or restart) or `cancelled`. Runs that an earlier version stored show `incomplete` as `partial`. `scheduled` tells whether a schedule started it; `triggeredBy` is then `schedule`. `summary` holds its totals and `results` the tables it wrote: per table `name` (the source table), `database` (the database id), `namespace`, `table`, `records`, `replaced` and `deleteFiles`. A list of runs leaves `results` out.
 - A schedule's `nextRunAt` is `null` while it is not enabled.
 - A delete returns `{"deleted": true, "replication": "<id>"}`, with `dropSlotSql` and `warning` when the source has a replication slot. In REST the name to confirm is a query parameter: `DELETE /api/v1/replications/{replication}?confirmName=<name>`.
 - An error is `{"error": "<text>", "code": "<code>"}`, sometimes with `detail`; a tool reports it as `<text> [<code>]`. REST request bodies and query parameters are camelCase (`fullRefresh`, `expectedRevision`, `confirmName`); tool parameters are snake_case.

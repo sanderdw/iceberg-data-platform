@@ -1,5 +1,21 @@
 # Changelog
 
+## Unreleased
+
+- **`set_secrets`** replaces `set_replication_secrets`, in the form of `set_schedule(replication, …)`. The REST
+  operation is `setSecrets` (was `setReplicationSecrets`); its route, `PATCH /replications/{replication}/secrets`,
+  stays. The old name is gone: update scripts and agent instructions.
+- **Tables name their source system.** A run writes `iceberg-data-platform.lineage.source` on every table it
+  publishes, beside the producer properties: compact JSON with the source type and the replication's name, such
+  as `{"type":"postgres","name":"crm"}`. Never the source's address, database, user or a secret.
+- **Run results carry the catalog address.** Each table in a run's `results` (`get_run`, `run_replication`) now
+  has `database` (the database id) and `namespace` next to `table`, so an agent goes straight to the user
+  portal's `describe_table` and `preview_rows`. The address is the one the run wrote to, so changing the
+  replication's database or namespace leaves earlier runs' results as they were. Runs stored before this
+  version have no address in their results.
+- **Images without pip or uv.** The service and run images install their packages at build time only. Base
+  images are pinned by digest.
+
 ## 0.0.2 - 2026-12-08
 
 The REST API and the MCP tools follow the platform's one set of conventions. Nothing of the old shapes

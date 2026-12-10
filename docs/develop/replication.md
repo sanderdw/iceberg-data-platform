@@ -45,7 +45,9 @@ flowchart LR
 5. The run writes OLake's configuration files, runs `discover` and `sync`, and stops OLake before
    the run's time limit. OLake reads the source and writes through Polaris with vended credentials;
    a loopback proxy points them at the internal storage. The run then marks every table with the
-   platform's [table-property conventions](https://github.com/sanderdw/iceberg-data-platform/blob/main/contracts/bridge/v1/table-properties.md).
+   platform's [table-property conventions](https://github.com/sanderdw/iceberg-data-platform/blob/main/contracts/bridge/v1/table-properties.md),
+   including `lineage.source`: the source system as `{"type":"postgres","name":"<replication name>"}`,
+   never its address, database, user or a secret.
 6. The gateway keeps the run's counts, its log (secrets masked) and OLake's new state: the change
    log position and any chunks of a first copy still to do.
 
@@ -111,7 +113,7 @@ The REST API and the MCP server share one service layer (`replication/services.p
 - Stored times are seconds since 1970; `timestamp()` turns them into RFC 3339 strings in UTC with milliseconds.
 - REST bodies, query parameters and responses are camelCase; tool names and tool parameters are snake_case.
 - A list is an object with one plural key. A `limit` or `wait` outside its range is refused with 422 `invalid_request`.
-- A run is started with `POST /replications/{replication}/runs` (202, the run with `results`), listed without `results`, and read with `GET /runs/{run}?wait=`.
+- A run is started with `POST /replications/{replication}/runs` (202, the run with `results`), listed without `results`, and read with `GET /runs/{run}?wait=`. Each table in `results` carries its catalog address (`database`, `namespace`, `table`) as the run was staged, so a later change of the replication's database or namespace leaves earlier runs' results as they were.
 - The runner reports `success`, `incomplete` or `failed`. `incomplete` is a first copy that stopped at the time limit; its state is kept, so the next run continues. Runs that an earlier version stored keep the old name `partial`.
 - Every error, including an unknown path, a wrong method and an unexpected exception, is `{"error", "code", "detail"}`.
 - `replication/api.py` declares a response model for every operation. Add each new key there: a key the model does not declare is left out of the REST response, and `tests/test_api.py` compares each tool's result with the REST body.

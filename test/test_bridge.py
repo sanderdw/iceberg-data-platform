@@ -88,7 +88,7 @@ def bridge():
 
 def test_discovery_is_public_and_complete(bridge):
     body = bridge.call("GET", "").json()
-    assert body["contractVersion"] == "1.1.0"
+    assert body["contractVersion"] == "1.2.0"
     assert body["capabilities"] == ["user-context", "automation-principals", "automation-tokens", "shared-data",
                                     "listings", "team-extensions", "app-directory", "user-tokens"]
     # app-directory: the user portal's pages and each extension's name, for the shared Apps menu.
@@ -415,11 +415,14 @@ def listed(bridge, objects=(ORDERS, REPORT, REVENUE), name="catalog", **extra):
             "partition-specs": [{"spec-id": 0, "fields": [
                 {"name": "ordered_at_day", "source-id": 4, "field-id": 1000, "transform": "day"}]}],
             "current-snapshot-id": 7,
-            "snapshots": [{"snapshot-id": 7, "timestamp-ms": 1, "summary": {"operation": "append", "total-records": "42"}}],
+            # A dbt replace leaves the replaced rows in the data files and position deletes over them.
+            "snapshots": [{"snapshot-id": 7, "timestamp-ms": 1, "summary": {
+                "operation": "overwrite", "total-records": "50", "total-position-deletes": "8"}}],
             "last-updated-ms": 1700000000000,
             "properties": {
                 "comment": "All orders", "write.format.default": "parquet",
                 "iceberg-data-platform.producer": "dbt",
+                "iceberg-data-platform.lineage.source": '{"type": "postgres", "name": "shop-orders"}',
                 "iceberg-data-platform.producer.run-at": "2026-11-24T09:15:02+01:00",
                 "iceberg-data-platform.quality.status": "pass",
                 "iceberg-data-platform.lineage.inputs": json.dumps([
@@ -481,7 +484,9 @@ def test_a_listing_carries_metadata_never_data(bridge):
                                    "doc": None, "children": [{"id": 3, "name": "name", "type": "string",
                                                               "required": False, "doc": None, "children": []}]}
     assert table["partitionFields"] == [{"name": "ordered_at_day", "sourceColumn": "ordered_at", "transform": "day"}]
+    # The live row count: the records in the data files minus the position deletes.
     assert (table["comment"], table["rowCount"]) == ("All orders", 42)
+    assert table["producer"]["sourceSystem"] == {"type": "postgres", "name": "shop-orders"}
     # Times are RFC 3339 UTC strings, also those a producer wrote in another ISO-8601 form.
     assert (table["updatedAt"], view["updatedAt"]) == ("2023-11-14T22:13:20.000Z", "1970-01-01T00:00:00.005Z")
     assert table["producer"]["runAt"] == "2026-11-24T08:15:02.000Z"

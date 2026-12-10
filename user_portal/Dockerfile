@@ -25,7 +25,7 @@ COPY LICENSE NOTICE THIRD_PARTY_NOTICES.md README.md ./
 COPY scripts/setup.py ./scripts/
 COPY server/__init__.py server/catalog_metadata.py server/models.py server/polaris.py server/storage.py server/oidc.py server/entrypoints.py server/validation.py server/mcp_auth.py server/extensions.py server/agent_workspace.py ./server/
 COPY user_portal/__init__.py user_portal/app.py user_portal/directory.py user_portal/__main__.py ./user_portal/
-COPY user_portal/preview.py user_portal/mcp_server.py user_portal/workspace.py ./user_portal/
+COPY user_portal/lineage.py user_portal/preview.py user_portal/mcp_server.py user_portal/workspace.py ./user_portal/
 COPY user_portal/sql ./user_portal/sql
 COPY user_portal/sql_worker ./user_portal/sql_worker
 COPY user_portal/semantic ./user_portal/semantic

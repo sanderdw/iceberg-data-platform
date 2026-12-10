@@ -67,7 +67,7 @@ async def seed(app, bridge):
         "team": TEAM, "environment": "development", "name": "crm-orders",
         "description": "Orders and customers from the CRM database", "database": "sales", "namespace": "raw_crm",
         "sourceType": "postgres", "source": SOURCE, "tables": TABLES})
-    await services.set_replication_secrets(alice, crm["id"], {"password": "dev-secret-password"})
+    await services.set_secrets(alice, crm["id"], {"password": "dev-secret-password"})
     await services.set_schedule(alice, crm["id"], "*/15 * * * *")
     await services.create_replication(alice, {
         "team": TEAM, "environment": "development", "name": "billing", "database": "raw-data",

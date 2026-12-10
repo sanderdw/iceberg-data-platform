@@ -1,5 +1,17 @@
 # Bridge contract changelog
 
+## 1.2.0 - 2026-12-09
+
+Additive change (see [COMPATIBILITY.md](COMPATIBILITY.md)):
+
+- Table property `iceberg-data-platform.lineage.source` ([table-properties.md](v1/table-properties.md)): the
+  source system that an Ingestion or Replication loads a table from, as compact JSON
+  `{"type": "rest_api", "name": "energy-readings"}`. A listing returns it as `Producer.sourceSystem`
+  (`{type, name}`, or `null`).
+- `ListedTable.rowCount` is the table's live row count: `total-records` minus `total-position-deletes` of the
+  current snapshot, `0` for a table without one, and `null` when the snapshot has equality deletes. It was
+  `total-records`, which also counts the rows a position delete removed, such as those a dbt rebuild replaced.
+
 ## 1.1.0 - 2026-12-08
 
 Additive change (see [COMPATIBILITY.md](COMPATIBILITY.md)):

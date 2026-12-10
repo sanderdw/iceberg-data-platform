@@ -205,7 +205,7 @@ def test_tools_use_the_callers_grants(stack, monkeypatch):
     result = call(stack, stack.token, "describe_table", {"database": database, "namespace": ["analytics"], "table": "events"})
     table = result.structured_content
     assert table["columns"][0]["doc"] == "Event ID" and table["currentSnapshotId"] == SNAPSHOT
-    assert table["snapshotCount"] == 1 and table["properties"] == {"owner": "analytics"}
+    assert table["snapshotCount"] == 1 and table["properties"] == {"owner": "analytics"} and table["rowCount"] == 3
     assert "comment" in table and "producer" in table
     assert "hidden-" not in text(result)
     result = call(stack, stack.token, "describe_view", {"database": database, "namespace": ["analytics"], "view": "report"})
@@ -238,6 +238,132 @@ def test_tools_use_the_callers_grants(stack, monkeypatch):
     prepared = run.call_args.args[0]
     assert prepared["token"] == stack.token and prepared["limit"] == 3 and prepared["snapshotId"] == SNAPSHOT
     assert stack.token not in text(result)
+
+
+def lineage_catalog(stack):
+    """A chain as the walkthrough built it: a REST API → bronze → silver → gold → predictions.
+
+    silver also reads a table of team-1's database, which alice cannot read.
+    """
+    own, other = stack.databases
+    p = "iceberg-data-platform."
+
+    def table(producer, node, inputs=(), source=None):
+        values = {p + "producer": producer, p + "producer.node": node, p + "producer.run-at": "2026-12-01T06:00:00+01:00",
+                  p + "producer.run-id": f"run-{node}"}
+        if inputs:
+            values[p + "lineage.inputs"] = json.dumps(
+                [{"database": d, "namespace": [n], "name": t} for d, n, t in inputs], separators=(",", ":"))
+        if source:
+            values[p + "lineage.source"] = json.dumps(source, separators=(",", ":"))
+        return {**TABLE_METADATA, "properties": values}
+
+    tables = {
+        ("bronze", "energy_readings"): table(
+            "ingestion", "energy_readings", source={"type": "rest_api", "name": "energy-readings"}),
+        ("silver", "daily_energy_weather"): table(
+            "dbt", "model.energy.daily_energy_weather",
+            [(own, "bronze", "energy_readings"), (other, "raw", "weather")]),
+        ("gold", "daily_gas_weather"): table("dbt", "model.energy.daily_gas_weather",
+                                             [(own, "silver", "daily_energy_weather")]),
+        ("ml_predictions", "gas_forecast"): table("ml", "model-gas", [(own, "gold", "daily_gas_weather")]),
+    }
+
+    def wire(request):
+        stack.calls.append(request)
+        assert request.headers["Authorization"] == "Bearer " + stack.expected["token"]
+        path = request.url.path
+        assert f"/{other}/" not in path, "the unreadable database is never asked"
+        prefix = f"/api/catalog/v1/{own}/namespaces"
+        if path == prefix:
+            parent = request.url.params.get("parent")
+            return httpx.Response(200, json={"namespaces": [] if parent else [[n] for n, _ in tables]})
+        namespace, _, rest = path.removeprefix(prefix + "/").partition("/")
+        if rest == "tables":
+            return httpx.Response(200, json={"identifiers": [
+                {"namespace": [namespace], "name": name} for n, name in tables if n == namespace]})
+        name = rest.removeprefix("tables/")
+        if (namespace, name) in tables:
+            return httpx.Response(200, json={"metadata": tables[namespace, name]})
+        return httpx.Response(404, json={})
+
+    stack.directory.http.close()
+    stack.directory.http = httpx.Client(transport=httpx.MockTransport(wire))
+    return own, other
+
+
+def test_table_lineage_follows_every_producer_with_the_callers_grants(stack):
+    own, other = lineage_catalog(stack)
+    where = {"database": own, "namespace": ["ml_predictions"], "table": "gas_forecast"}
+    result = call(stack, stack.token, "get_table_lineage", where)
+    assert not result.is_error, text(result)
+    lineage = result.structured_content
+    assert (lineage["direction"], lineage["depth"], lineage["truncated"], lineage["notes"]) == ("upstream", 3, False, [])
+    assert lineage["searched"] is None
+    nodes = {n["id"]: n for n in lineage["nodes"]}
+    gold, silver = f"{own}.gold.daily_gas_weather", f"{own}.silver.daily_energy_weather"
+    bronze, weather = f"{own}.bronze.energy_readings", f"{other}.raw.weather"
+    source = "source-system:rest_api:energy-readings"
+    assert list(nodes) == [f"{own}.ml_predictions.gas_forecast", gold, silver, bronze, weather, source]
+    assert [(e["from"], e["to"]) for e in lineage["edges"]] == [
+        (gold, f"{own}.ml_predictions.gas_forecast"), (silver, gold), (bronze, silver), (weather, silver),
+        (source, bronze)]
+    assert nodes[silver] == {
+        "id": silver, "kind": "table", "database": own, "databaseName": "data_0", "namespace": ["silver"],
+        "name": "daily_energy_weather", "visible": True, "depth": 2,
+        "producer": {"name": "dbt", "node": "model.energy.daily_energy_weather",
+                     "runId": "run-model.energy.daily_energy_weather", "runAt": "2026-12-01T05:00:00.000Z"},
+        "sourceSystem": None, "inputsTruncated": False}
+    assert nodes[bronze]["sourceSystem"] == {"type": "rest_api", "name": "energy-readings"}
+    assert nodes[source] == {"id": source, "kind": "source-system", "type": "rest_api",
+                             "name": "energy-readings", "depth": 4}
+    # An input the caller cannot read is a node without its details.
+    assert nodes[weather] == {
+        "id": weather, "kind": "table", "database": other, "databaseName": None, "namespace": ["raw"], "name": "weather",
+        "visible": False, "depth": 3, "producer": None, "sourceSystem": None, "inputsTruncated": False}
+
+    # A shallower walk says where it stopped.
+    lineage = call(stack, stack.token, "get_table_lineage", {**where, "depth": 1}).structured_content
+    assert [n["id"] for n in lineage["nodes"]] == [f"{own}.ml_predictions.gas_forecast", gold]
+    assert lineage["truncated"] and "Stopped at depth 1" in lineage["notes"][0]
+
+    # Downstream finds the tables that read it among the databases the caller can read.
+    start = {"database": own, "namespace": ["bronze"], "table": "energy_readings"}
+    lineage = call(stack, stack.token, "get_table_lineage", {**start, "direction": "downstream"}).structured_content
+    assert [(n["id"], n["depth"]) for n in lineage["nodes"]] == [
+        (bronze, 0), (silver, 1), (gold, 2), (f"{own}.ml_predictions.gas_forecast", 3)]
+    assert [(e["from"], e["to"]) for e in lineage["edges"]] == [
+        (bronze, silver), (silver, gold), (gold, f"{own}.ml_predictions.gas_forecast")]
+    assert lineage["searched"] == {"databases": 1, "tables": 3, "complete": True} and not lineage["truncated"]
+
+    # Both ways from the middle, with the source system where the chain starts.
+    lineage = call(stack, stack.token, "get_table_lineage", {
+        "database": own, "namespace": ["gold"], "table": "daily_gas_weather", "direction": "both", "depth": 10,
+    }).structured_content
+    assert {n["id"] for n in lineage["nodes"]} == {
+        gold, silver, bronze, weather, source, f"{own}.ml_predictions.gas_forecast"}
+
+    # The search is bounded, and says so.
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr("user_portal.lineage.SCAN_TABLES", 1)
+        lineage = call(stack, stack.token, "get_table_lineage", {**start, "direction": "downstream"}).structured_content
+    assert lineage["truncated"] and lineage["searched"]["complete"] is False
+    assert "may be missing downstream" in lineage["notes"][0]
+
+
+def test_table_lineage_refuses_what_the_caller_cannot_read(stack):
+    own, other = lineage_catalog(stack)
+    result = call(stack, stack.token, "get_table_lineage", {"database": other, "namespace": ["raw"], "table": "weather"})
+    assert result.is_error and "not available" in text(result)
+    result = call(stack, stack.token, "get_table_lineage", {"database": own, "namespace": ["gold"], "table": "missing"})
+    assert result.is_error and "not available with your permissions" in text(result)
+    for depth in (0, 11):
+        result = call(stack, stack.token, "get_table_lineage", {
+            "database": own, "namespace": ["gold"], "table": "daily_gas_weather", "depth": depth})
+        assert result.is_error
+    result = call(stack, stack.token, "get_table_lineage", {
+        "database": own, "namespace": ["gold"], "table": "daily_gas_weather", "direction": "sideways"})
+    assert result.is_error
 
 
 EVENTS_MODEL = {
@@ -664,8 +790,8 @@ def test_streamable_http_round_trip_authenticates_each_request(stack):
     tools, result = asyncio.run(run())
     tools = getattr(tools, "tools", tools)
     assert sorted(t.name for t in tools) == sorted(
-        ["list_databases", "list_namespaces", "list_tables", "describe_table", "describe_view", "preview_rows",
-         "list_semantic_models", "describe_semantic_model", "query_semantic_model", "list_dimension_values",
+        ["list_databases", "list_namespaces", "list_tables", "describe_table", "describe_view", "get_table_lineage",
+         "preview_rows", "list_semantic_models", "describe_semantic_model", "query_semantic_model", "list_dimension_values",
          "publish_semantic_model",
          "delete_semantic_model", "create_database", "rename_database", "delete_database",
          "list_share_teams", "list_shares", "list_received_shares", "create_share", "update_share",
@@ -675,9 +801,9 @@ def test_streamable_http_round_trip_authenticates_each_request(stack):
     )
     # Hints as (readOnly, destructive, idempotent); openWorld is false for every tool.
     reads = {
-        "list_databases", "list_namespaces", "list_tables", "describe_table", "describe_view", "preview_rows",
-        "list_semantic_models", "describe_semantic_model", "query_semantic_model", "list_dimension_values",
-        "list_share_teams", "list_shares", "list_received_shares",
+        "list_databases", "list_namespaces", "list_tables", "describe_table", "describe_view", "get_table_lineage",
+        "preview_rows", "list_semantic_models", "describe_semantic_model", "query_semantic_model",
+        "list_dimension_values", "list_share_teams", "list_shares", "list_received_shares",
         "run_sql_read", "list_saved_queries", "get_saved_query",
     }
     expected = {

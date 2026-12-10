@@ -70,6 +70,26 @@ The tool's limits, and why:
   `query_semantic_model`.
 - **Row counts with each value.** They show at once which spelling is the common one.
 
+## Lineage comes from the tables themselves
+
+`get_table_lineage` keeps no lineage store. It reads the properties each producer writes on the
+tables it writes: dbt and Machine Learning record their input tables, Ingestion and Replication the
+source system. It reads them as you, table by table.
+
+**Why:** Lineage is then as current as the tables, works for any producer that follows the
+[table-property conventions](https://github.com/sanderdw/iceberg-data-platform/blob/main/contracts/bridge/v1/table-properties.md),
+including a notebook or a Spark job, and can never show more than you may read. A table you cannot
+read still appears, without details, so you see that the chain goes on and whom to ask.
+
+The trade-offs:
+- **Downstream is a search.** A table names its inputs, not its readers. Finding the tables that read
+  one means reading the tables you can read in that environment. The tool bounds that search (500
+  tables, 200 namespaces) and says when it stopped, rather than taking minutes on a large catalog.
+- **Only what producers record.** A table written by a tool that sets no properties, such as an ad-hoc
+  `CREATE TABLE AS` in the SQL workbench, has no inputs: its lineage starts there.
+- **Properties are written by anyone with write access.** They are display data, capped and typed,
+  and are never used to decide what you may read.
+
 ## Query slots
 
 Previews and governed queries run in separate DuckDB processes, capped at 4 GB of address space and

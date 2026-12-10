@@ -112,8 +112,10 @@ def number(value):
         return 0
 
 
-def summarize(directory):
-    """The runner's result.json, reduced to what the API shows."""
+def summarize(directory, database="", namespace=""):
+    """The runner's result.json, reduced to what the API shows. Each table carries its catalog address: the
+    database and namespace the run wrote to, as it was staged, so a later change of the replication's database or
+    namespace does not move the results of earlier runs."""
     path = Path(directory) / "out" / "result.json"
     if not path.exists():
         return {}
@@ -136,9 +138,9 @@ def summarize(directory):
                    for s in (result.get("streams") or [])[:1000] if isinstance(s, dict)]
         return {**summary, "connected": bool(result.get("connected")), "ready": bool(result.get("ready")),
                 "message": str(result.get("message") or "")[:2000], "checks": checks, "streams": streams}
-    tables = [{"name": str(t.get("name", ""))[:127], "table": str(t.get("table", ""))[:64],
-               "records": number(t.get("records")), "replaced": number(t.get("replaced")),
-               "deleteFiles": number(t.get("deleteFiles"))}
+    tables = [{"name": str(t.get("name", ""))[:127], "database": database, "namespace": namespace,
+               "table": str(t.get("table", ""))[:64], "records": number(t.get("records")),
+               "replaced": number(t.get("replaced")), "deleteFiles": number(t.get("deleteFiles"))}
               for t in (result.get("tables") or [])[:500] if isinstance(t, dict)]
     published = result.get("published") or {}
     return {**summary, "tables": tables, "recordsRead": number(result.get("recordsRead")),
@@ -294,7 +296,8 @@ class RunManager:
             # Out of time, or the launcher lost track of it: make sure its container stops.
             with suppress(httpx.HTTPError):
                 await self.http.delete(f"/runs/{id}")
-        summary = await asyncio.to_thread(summarize, self.artifacts / id)
+        summary = await asyncio.to_thread(summarize, self.artifacts / id, replication["database"],
+                                          replication["namespace"])
         summary = {**summary, "principal": principal["id"], "timedOut": launched.get("timedOut")}
         reported = summary.get("status")
         if id in self.stopping:

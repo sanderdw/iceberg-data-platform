@@ -8,7 +8,14 @@ import httpx
 from pydantic import ValidationError
 
 from server import extensions
-from server.catalog_metadata import object_details, properties, semantic_model_details
+from server.catalog_metadata import (
+    lineage,
+    object_details,
+    producer,
+    properties,
+    semantic_model_details,
+    utc_time,
+)
 from server.models import ENVIRONMENTS, DatabaseInput, Environment, ServiceError
 from server.polaris import MAX_SHARES, PolarisProvider, enc
 from server.storage import RustFSStorage
@@ -547,6 +554,48 @@ class UserDirectory:
         return {"name": name, "namespace": namespace,
                 **object_details(kind, loaded, extensions.extensions(os.environ))}
 
+    def lineage_table(self, session, profile, database, namespace, name):
+        """One table of a lineage graph as the caller may see it, or None when they cannot read it.
+
+        The database must be one of the caller's, or a received share that names the table, as in
+        `resolve`; Polaris then applies the caller's own grants. The details never leave this method
+        for a table the caller cannot read.
+        """
+        info = next((d for d in [*profile["databases"], *profile["sharedDatabases"]] if d["id"] == database), None)
+        if info is None or (info.get("shared") and not any(
+                o["kind"] == "table" and o["namespace"] == namespace and o["name"] == name
+                for o in info["sharedObjects"])):
+            return None
+        try:
+            validate_namespace([*namespace, name])
+            loaded = self.request(session, f"/api/catalog/v1/{enc(database)}/namespaces/"
+                                           f"{enc(chr(31).join(namespace))}/tables/{enc(name)}")
+        except ServiceError as exc:
+            if exc.status in (403, 404, 422):
+                return None
+            raise
+        values = loaded.get("metadata", {}).get("properties", {})
+        found = producer(values, {})
+        return {
+            "databaseName": info["name"], "environment": info["environment"],
+            "producer": {"name": found["name"], "node": found["node"], "runId": found["runId"],
+                         "runAt": utc_time(found["runAt"])} if found else None,
+            **lineage(values),
+        }
+
+    def lineage_namespace(self, session, database, parent):
+        """The child namespaces and tables of one namespace of a database the caller has: ([], []) when unreadable."""
+        prefix, encoded = f"/api/catalog/v1/{enc(database)}", enc(chr(31).join(parent))
+        try:
+            children = self.pages(session, f"{prefix}/namespaces" + (f"?parent={encoded}" if parent else ""),
+                                  "namespaces")
+            tables = self.pages(session, f"{prefix}/namespaces/{encoded}/tables", "identifiers") if parent else []
+        except ServiceError as exc:
+            if exc.status in (403, 404):
+                return [], []
+            raise
+        return [list(c) for c in children], [(list(t["namespace"]), t["name"]) for t in tables]
+
     def semantic_model_path(self, database, namespace, name=None):
         path = f"/api/catalog/polaris/v1/{enc(database)}/namespaces/{enc(chr(31).join(namespace))}/semantic-models"
         return path + (f"/{enc(name)}" if name else "")
@@ -561,7 +610,7 @@ class UserDirectory:
             raise ServiceError(403, "This object is not shared with your active team.")
         return self.request(session, self.semantic_model_path(database, namespace, name))
 
-    def publish_semantic_model(self, session, database, namespace, name, model, entity_version=None):
+    def publish_semantic_model(self, session, database, namespace, name, model, expected_version=None):
         """Create a model, or replace the version the caller read; Polaris checks the Writer role."""
         model = rules.definition(model)
         targets = [(d.get("name"), *target) for d in rules.dicts(model.get("datasets"))
@@ -587,16 +636,17 @@ class UserDirectory:
                 raise
             current = None
         if current is None:
-            if entity_version is not None:
-                raise ServiceError(404, f"There is no semantic model {name!r} to replace. Leave out entity_version.")
+            if expected_version is not None:
+                raise ServiceError(404, f"There is no semantic model {name!r} to replace. Leave out expected_version.")
             created = self.send(session, "POST", self.semantic_model_path(database, namespace),
                                 {"name": name, "document": document})
             action, version = "created", created.get("entity-version")
         else:
             stored = current.get("entity-version")
-            if entity_version is None or str(entity_version) != str(stored):
+            if expected_version is None or str(expected_version) != str(stored):
                 raise ServiceError(409, f"Semantic model {name!r} exists at version {stored}. Read it with "
-                                        "describe_semantic_model, and pass that entityVersion to replace it.")
+                                        "describe_semantic_model, and pass its entityVersion as expected_version "
+                                        "to replace it.")
             updated = self.send(session, "PUT", self.semantic_model_path(database, namespace, name),
                                 {"document": document, "entity-version": stored})
             action, version = "updated", updated.get("entity-version")

@@ -82,7 +82,7 @@ def test_only_administrators_create_replications(stack):
     body = created.json()
     assert body["database"] == DATABASES[("sales", "development")] and body["databaseName"] == "sales"
     assert body["secretsMissing"] == ["password"] and body["secretsSet"] == []
-    assert "set_replication_secrets" in body["hint"] and "check_source" in body["hint"]
+    assert "set_secrets" in body["hint"] and "check_source" in body["hint"]
     assert body["tables"]["public.orders"] == {"mode": "cdc", "table": "orders", "partition": "/{created_at,month}",
                                                "appendOnly": False}
     assert body["options"] == {"deleteMode": "pos", "firstRun": "copy"}
@@ -213,7 +213,9 @@ def test_runs_execute_as_the_team_with_state_between_runs(stack):
     assert first["scheduled"] is False and first["agent"] == "iceberg-replication-mcp" and first["error"] is None
     # The tables are the run's results, beside its totals; the account it ran as is not shown.
     tables = {t["name"]: t for t in first["results"]}
-    assert tables["public.customers"] == {"name": "public.customers", "table": "customers", "records": 3,
+    # Each table carries its catalog address, for the user portal's describe_table and preview_rows.
+    assert tables["public.customers"] == {"name": "public.customers", "database": DATABASES[("sales", "development")],
+                                          "namespace": "raw_crm", "table": "customers", "records": 3,
                                           "replaced": 1, "deleteFiles": 1}
     assert first["summary"]["recordsWritten"] == 6 and first["summary"]["readUpTo"] == "0/1"
     assert not {"tables", "principal", "status", "checks", "streams"} & set(first["summary"])
@@ -541,7 +543,7 @@ def test_tools_return_what_the_api_returns(stack):
     assert changed["description"] == "CRM orders" and changed["revision"] == 3
     with pytest.raises(ToolRefused, match=r"\[revision_conflict\]"):
         stack.tool("update_replication", replication=id, description="again", expected_revision=2)
-    removed = stack.tool("set_replication_secrets", replication=id, secrets={"password": None})
+    removed = stack.tool("set_secrets", replication=id, secrets={"password": None})
     assert removed["secretsMissing"] == ["password"]
     with pytest.raises(ToolRefused, match=r"\[secrets_missing\]"):
         stack.tool("run_replication", "bob", replication=id)
@@ -591,7 +593,7 @@ def test_tool_parameters_and_annotations(stack):
                  "validate_replication", "list_runs", "get_run", "get_run_logs"):
         assert hints(tool) == read, tool
     # These can remove secrets and the saved position, or overwrite a value nobody can read back.
-    for tool in ("update_replication", "set_replication_secrets", "delete_replication", "delete_schedule",
+    for tool in ("update_replication", "set_secrets", "delete_replication", "delete_schedule",
                  "disable_environment"):
         assert hints(tool) == (False, True, False, False), tool
     for tool in ("enable_environment", "create_replication", "cancel_run", "set_schedule"):
@@ -629,7 +631,7 @@ def test_the_contract_describes_errors_and_the_shared_shapes(stack):
     assert "results" in schemas["Run"]["properties"] and "results" not in schemas["RunItem"]["properties"]
     assert "incomplete" in schemas["RunItem"]["properties"]["status"]["enum"]
     assert operations["deleteReplication"][:2] == ("delete", "/api/v1/replications/{replication}")
-    assert operations["setReplicationSecrets"][:2] == ("patch", "/api/v1/replications/{replication}/secrets")
+    assert operations["setSecrets"][:2] == ("patch", "/api/v1/replications/{replication}/secrets")
 
     def query(id):
         return {p["name"]: p for p in operations[id][2]["parameters"] if p["in"] == "query"}

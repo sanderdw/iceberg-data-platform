@@ -145,6 +145,7 @@ th[aria-sort='descending'] .column-name::after { content: ' ↓'; }
 /* "Produced by" card: Bridge table-property conventions (contracts/bridge/v1/table-properties.md). */
 .producer-card { display: grid; gap: 12px; justify-items: start; margin-bottom: 20px; padding: 20px; border: 1px solid var(--border); border-radius: var(--radius-card); background: var(--surface); }
 .producer-card h3 { font-size: var(--small); color: var(--text-secondary); }
+.producer-source { margin: 0; font-size: var(--small); color: var(--text-secondary); }
 .producer-quality.pass { color: var(--success); }
 .producer-quality.warn { color: var(--warning); }
 .producer-quality.fail { color: var(--fail); }

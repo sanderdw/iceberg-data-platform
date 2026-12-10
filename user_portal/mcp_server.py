@@ -26,6 +26,7 @@ from server.models import (
 from server.validation import validation_message
 
 from .directory import UserSession, validate_namespace
+from .lineage import MAX_DEPTH, table_lineage
 from .preview import run_preview
 from .semantic.compiler import Dimension, FieldRef, Filter, MetricName, Order, QuerySpec, unit
 
@@ -45,8 +46,9 @@ rename and delete tools take the database id, never its name; names repeat acros
 lists of path parts such as ["analytics", "nested"]; tables and views are addressed by
 database id, namespace list and name. Use list_namespaces to walk the tree, list_tables for
 the tables and views in one namespace, describe_table and describe_view for schemas,
-snapshots and view SQL, and preview_rows for up to 100 rendered rows at the current or a
-given snapshot. list_semantic_models and describe_semantic_model return the Apache Ossie
+snapshots and view SQL, get_table_lineage for the tables and source system a table was made from
+across producers (or, downstream, the tables made from it) in one call, and preview_rows for up to
+100 rendered rows at the current or a given snapshot. list_semantic_models and describe_semantic_model return the Apache Ossie
 semantic models stored next to the tables: datasets that map to tables, fields, relationships
 and metrics with their SQL expressions, plus what each metric can be split by. describe_semantic_model
 gives a summary by default (names, units, first sentences); narrow a large model with search or
@@ -317,8 +319,8 @@ def create_mcp(directory, oidc, *, lock, previews, query_wait=15.0, sql_service=
 
     @mcp.tool(annotations=READ_ONLY)
     async def describe_table(database: DatabaseId, namespace: Namespace, table: Name) -> dict[str, Any]:
-        """Description, schema, partitioning, sort order, branches and tags and the latest snapshots of a table,
-        and the pipeline that produced it when one says so."""
+        """Description, schema, live row count, partitioning, sort order, branches and tags and the latest snapshots
+        of a table, and its producer with its input tables or source system when the producer recorded them."""
         parts = namespace_parts(namespace, table)
         if not parts:
             raise ToolError("Select a namespace.")
@@ -326,7 +328,7 @@ def create_mcp(directory, oidc, *, lock, previews, query_wait=15.0, sql_service=
         details = await query(directory.details, session, database, parts, "table", table)
         keep = (
             "name", "namespace", "uuid", "formatVersion", "location", "comment", "producer", "columns", "properties",
-            "currentSnapshotId", "updatedAt", "refs", "partitionSpecs", "defaultSpecId",
+            "rowCount", "currentSnapshotId", "updatedAt", "refs", "partitionSpecs", "defaultSpecId",
             "sortOrders", "defaultSortOrderId",
         )
         return {
@@ -347,6 +349,41 @@ def create_mcp(directory, oidc, *, lock, previews, query_wait=15.0, sql_service=
         keep = ("name", "namespace", "uuid", "formatVersion", "location", "comment", "columns", "properties",
                 "currentVersionId")
         return {**{k: details[k] for k in keep}, "versions": details["versions"][:5]}
+
+    @mcp.tool(annotations=READ_ONLY)
+    async def get_table_lineage(
+        database: DatabaseId, namespace: Namespace, table: Name,
+        direction: Annotated[Literal["upstream", "downstream", "both"], Field(description=(
+            "upstream: the tables and source system it was made from; downstream: the tables made from it."))]
+        = "upstream",
+        depth: Annotated[int, Field(ge=1, le=MAX_DEPTH, description=f"Steps to follow, at most {MAX_DEPTH}.")] = 3,
+    ) -> dict[str, Any]:
+        """The lineage of a table across producers (Ingestion, Replication, dbt, Machine Learning): nodes with
+        their catalog address, producer and source system, and edges from input to output.
+
+        Read with your own permissions: an input you cannot read is a node with visible false and no details.
+        Downstream searches the tables you can read in the same environment, within limits; truncated and
+        notes say when the result is incomplete.
+        """
+        parts = namespace_parts(namespace, table)
+        if not parts:
+            raise ToolError("Select a namespace.")
+        session, profile = await resolve(database, shared=True)
+        environment = session.environment
+        # The start database first: tables that read a table are most often next to it.
+        candidates = sorted(
+            (d for d in [*profile["databases"], *profile["sharedDatabases"]] if d["environment"] == environment),
+            key=lambda d: d["id"] != database,
+        )
+        result = await table_lineage(
+            {"database": database, "namespace": parts, "name": table}, direction, depth,
+            read=lambda *address: query(directory.lineage_table, session, profile, *address),
+            namespace_contents=lambda *where: query(directory.lineage_namespace, session, *where),
+            databases=candidates,
+        )
+        if result is None:
+            raise ToolError("This table is not available with your permissions.")
+        return result
 
     @mcp.tool(annotations=READ_ONLY)
     async def list_semantic_models(database: DatabaseId, namespace: Namespace) -> dict[str, Any]:
@@ -467,7 +504,7 @@ def create_mcp(directory, oidc, *, lock, previews, query_wait=15.0, sql_service=
             description="One Apache Ossie 0.3.0.dev0 document: the model's name, datasets, relationships "
                         "and metrics at its root.")],
         entity_version: Annotated[int | None, Field(description="entityVersion from describe_semantic_model; "
-                                                                "required to replace an existing model.")] = None,
+                                                                  "required to replace an existing model.")] = None,
     ) -> dict[str, Any]:
         """Create the semantic model named model in a namespace, or replace the version you read (Writer role).
 

@@ -4,7 +4,7 @@ info:
   description: 'The stable interface for extensions. Authenticate with a Keycloak access token for the `iceberg-bridge` audience:
     a user token issued to the extension''s clients, or the service-account token of the extension''s confidential client.
     See contracts/bridge for the compatibility policy.'
-  version: 1.1.0
+  version: 1.2.0
 paths:
   /bridge/v1:
     get:
@@ -1861,6 +1861,10 @@ components:
         inputsTruncated:
           type: boolean
           title: Inputstruncated
+        sourceSystem:
+          anyOf:
+          - $ref: '#/components/schemas/SourceSystem'
+          - type: 'null'
         quality:
           anyOf:
           - $ref: '#/components/schemas/Quality'
@@ -1877,6 +1881,7 @@ components:
       - node
       - inputs
       - inputsTruncated
+      - sourceSystem
       - quality
       title: Producer
     Quality:
@@ -2083,6 +2088,19 @@ components:
       - namespace
       - name
       title: SharedObject
+    SourceSystem:
+      properties:
+        type:
+          type: string
+          title: Type
+        name:
+          type: string
+          title: Name
+      type: object
+      required:
+      - type
+      - name
+      title: SourceSystem
     StorageEndpoints:
       properties:
         endpoint:

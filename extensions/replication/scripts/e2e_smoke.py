@@ -179,9 +179,9 @@ async def main():
         created = await admin.call("create_replication", team=team, name=f"{namespace} crm", database=database["id"],
                                    namespace=namespace, source_type="postgres", source=source)
         await writer.refused("check_source", "secrets_missing", replication=created["id"])
-        await writer.refused("set_replication_secrets", "forbidden_role", replication=created["id"],
+        await writer.refused("set_secrets", "forbidden_role", replication=created["id"],
                              secrets={"password": "e2e-password"})
-        await admin.call("set_replication_secrets", replication=created["id"], secrets={"password": "e2e-password"})
+        await admin.call("set_secrets", replication=created["id"], secrets={"password": "e2e-password"})
 
         # Without slot and publication the check fails on them; the setup SQL creates them.
         check = await writer.call("check_source", replication=created["id"])

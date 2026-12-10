@@ -42,9 +42,64 @@ on its own HTTPS host; see [addresses and sign-in](install-kubernetes.md#address
 | `list_databases` | Your teams with your role in each, the databases they own, and `sharedDatabases`: databases of other teams shared with yours, read-only. Start here. |
 | `list_namespaces` | Child namespaces of a database or of one namespace. |
 | `list_tables` | Tables and views in one namespace. |
-| `describe_table` | Schema with column comments, partitioning, sort order, branches and tags, and the latest snapshots. |
+| `describe_table` | Schema with column comments, `rowCount`, partitioning, sort order, branches and tags, and the latest snapshots. `producer` names what last wrote the table, with its input tables or the source system it was loaded from (`sourceSystem`), when the producer recorded them. |
 | `describe_view` | Schema and the SQL of the latest view versions. |
+| `get_table_lineage` | The lineage of a table across producers, such as a REST API → bronze → silver → gold → predictions, in one call. See [table lineage](#table-lineage). |
 | `preview_rows` | Up to 100 rows rendered as text, with each column's type, at the current or a given snapshot. Uses a [query slot](mcp-design.md#query-slots). |
+
+`rowCount` is how many rows the table has now: the current snapshot's `total-records` minus its
+`total-position-deletes`, which a dbt rebuild writes over the rows it replaced. It is `null` when the
+snapshot has equality deletes, whose rows only a read of the table can count, and `0` for a table
+without a snapshot. The snapshots keep their raw summary.
+
+### Table lineage
+
+`get_table_lineage(database, namespace, table, direction="upstream", depth=3)` follows the
+[table properties](https://github.com/sanderdw/iceberg-data-platform/blob/main/contracts/bridge/v1/table-properties.md)
+that producers write: the input tables that dbt and Machine Learning record (`lineage.inputs`), and the
+source system that Ingestion and Replication record (`lineage.source`).
+
+| Parameter | Meaning |
+| --- | --- |
+| `direction` | `upstream` (the default): what the table was made from. `downstream`: the tables made from it. `both`. |
+| `depth` | Steps to follow, 1 to 10, 3 by default. A value outside the range is refused. |
+
+It returns:
+
+```json
+{
+  "table": {"database": "db-…", "namespace": ["gold"], "name": "daily_gas_weather"},
+  "direction": "upstream", "depth": 3,
+  "nodes": [
+    {"id": "db-….gold.daily_gas_weather", "kind": "table", "database": "db-…", "databaseName": "home",
+     "namespace": ["gold"], "name": "daily_gas_weather", "visible": true, "depth": 0,
+     "producer": {"name": "dbt", "node": "model.energy.daily_gas_weather", "runId": "…", "runAt": "2026-12-01T05:00:00.000Z"},
+     "sourceSystem": null, "inputsTruncated": false},
+    {"id": "db-….raw.weather", "kind": "table", "database": "db-…", "databaseName": null,
+     "namespace": ["raw"], "name": "weather", "visible": false, "depth": 2,
+     "producer": null, "sourceSystem": null, "inputsTruncated": false},
+    {"id": "source-system:rest_api:energy-readings", "kind": "source-system",
+     "type": "rest_api", "name": "energy-readings", "depth": 3}
+  ],
+  "edges": [{"from": "db-….silver.daily_energy_weather", "to": "db-….gold.daily_gas_weather"}],
+  "truncated": false, "notes": [], "searched": null
+}
+```
+
+- **Nodes** are tables and source systems. `depth` is the number of steps from the table you asked
+  about, which is `0`. A table that names a source system also has `sourceSystem`, and a
+  `source-system` node starts its chain.
+- **Edges** run from an input to what was made from it, in both directions.
+- **Your permissions.** Every table is read as you. An input you cannot read, in a database of
+  another team or outside a share you received, is a node with `visible: false` and no producer,
+  source system or database name.
+- **Downstream** searches the databases you can read in the same environment as the table: your
+  teams' databases and the tables of shares you received. `searched` says how many databases and
+  tables it read, and `complete` whether that was all of them.
+- **Limits.** Upstream reads at most 200 tables; downstream reads at most 500 tables in 200
+  namespaces. When a limit or `depth` cut the graph short, or a producer recorded only the first 50
+  inputs of a table, `truncated` is `true` and `notes` says what was left out. See
+  [why lineage works this way](mcp-design.md#lineage-comes-from-the-tables-themselves).
 
 ### Semantic models
 
@@ -65,7 +120,7 @@ on its own HTTPS host; see [addresses and sign-in](install-kubernetes.md#address
 | `run_sql_write` | Run a DDL/DML DuckDB SQL statement (`CREATE SCHEMA`, `CREATE TABLE`, `INSERT`, `UPDATE`, `DELETE`, `CREATE VIEW`, `DROP`) in a team and environment where you hold write access. |
 | `list_saved_queries` | List saved `.sql` queries in a team and environment (stored in RustFS). |
 | `get_saved_query` | Read the SQL text of a saved query. |
-| `save_query` | Save or overwrite a named `.sql` query for a team and environment (Writer role). |
+| `save_query` | Save a new named `.sql` query for a team and environment (Writer role). |
 | `delete_saved_query` | Delete a saved `.sql` query (Writer role). |
 
 ### Databases

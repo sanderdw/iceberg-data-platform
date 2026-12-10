@@ -83,16 +83,20 @@ export type ObjectDetails = {
     id: string;
     timestampMs: number | null;
     operation: string | null;
-    totalRecords: string | null;
+    /** Live rows: null when the snapshot has equality deletes. */
+    rowCount: number | null;
     current: boolean;
   }[];
+  /** The table's live row count; null for a view, or when it can't be told from metadata. */
+  rowCount?: number | null;
   refs: { name: string; type: string | null; snapshotId: string | null }[];
   producer: {
-    tool: string;
-    name: string | null;
+    name: string;
+    node: string | null;
     url: string | null;
     runAt: string | null;
     revision: string | null;
+    sourceSystem: { type: string; name: string } | null;
   } | null;
   viewSql: string | null;
   viewDialect: string | null;
