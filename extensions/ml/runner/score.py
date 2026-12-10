@@ -331,7 +331,9 @@ def score(job, token, catalogs, log):
     booster = models.booster_of(bundle["fitted"]) if bundle["candidate"] == "xgboost" else None
     threshold = model.get("threshold") if model.get("threshold") is not None else (bundle.get("threshold") or 0.5)
     reader, snapshot, source_schema = pieces(catalogs(job["source"]["database"]), job, token)
-    keys = [k for k in job.get("keys") or [] if k in source_schema.names]
+    # A time-split model's predictions keep their moment, so each one can be joined back to its day.
+    keys = list(dict.fromkeys([*(job.get("keys") or []), *([job["timeColumn"]] if job.get("timeColumn") else [])]))
+    keys = [k for k in keys if k in source_schema.names]
     missing = [c for c in preprocessing.columns() if c not in source_schema.names]
     for column in missing:
         findings.add("COLUMN_MISSING", column=column, evidence={"columns": len(preprocessing.columns())},

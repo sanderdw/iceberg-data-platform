@@ -83,9 +83,9 @@ export function useGenerativeUI() {
   useComponent({
     name: "show_profile",
     description: "Show the profile of the table: its size, the target's classes, the findings of high severity and "
-      + "every column with its role. Pass the profile's run id.",
-    parameters: z.object({ run: RUN }),
-    render: ({ run }: { run?: string }) => <ProfileCard run={run} />,
+      + "every column with its role. Pass the profile's id.",
+    parameters: z.object({ profile: RUN }),
+    render: ({ profile }: { profile?: string }) => <ProfileCard profile={profile} />,
   });
   useComponent({
     name: "show_finding",

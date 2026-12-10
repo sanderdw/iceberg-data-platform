@@ -86,10 +86,10 @@ def frontend(record, person, turn):
                    {"topic": topic, "answer": await person.answer(topic, question)})
 
     @tools.tool_plain
-    async def show_profile(run: str) -> str:
+    async def show_profile(profile: str) -> str:
         """Show the profile of the table: its size, the target's classes, the findings of high severity and every
-        column with its role. Pass the profile's run id."""
-        return log("show_profile", {"run": run}, "shown")
+        column with its role. Pass the profile's id."""
+        return log("show_profile", {"profile": profile}, "shown")
 
     @tools.tool_plain
     async def show_finding(finding: str) -> str:

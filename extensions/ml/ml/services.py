@@ -284,13 +284,23 @@ class Services:
             run = await self.runs.wait(run["id"], wait)
         return self.public_run(self.store.run(run["id"]))
 
-    async def get_profile(self, caller, run_id, wait=0):
-        run, _ = await self.run_for(caller, run_id)
-        if run["kind"] != "profile":
-            raise MlError(404, "This run is not a profile.", "unknown_run")
+    async def profile_for(self, caller, profile_id, status=404, code="unknown_profile"):
+        """A profile's run, by the profile's id (its run's id); `code` when it is no profile of the caller's teams."""
+        try:
+            run, _ = await self.run_for(caller, profile_id)
+        except MlError as exc:
+            if exc.code != "unknown_run":
+                raise
+            run = None
+        if not run or run["kind"] != "profile":
+            raise MlError(status, "No such profile in your teams.", code)
+        return run
+
+    async def get_profile(self, caller, profile_id, wait=0):
+        run = await self.profile_for(caller, profile_id)
         if wait and run["status"] in ("queued", "running"):
-            run = await self.runs.wait(run_id, wait)
-        result = self.store.result(run_id) if run["status"] == "success" else None
+            run = await self.runs.wait(profile_id, wait)
+        result = self.store.result(profile_id) if run["status"] == "success" else None
         return {"run": self.public_run(run), **profile_view(result)}
 
     # Runs
@@ -346,7 +356,7 @@ class Services:
             except MlError as exc:
                 problems.append({"field": "source", "message": str(exc), "code": exc.code})
         if profile:
-            run, _ = await self.run_for(caller, profile)
+            run = await self.profile_for(caller, profile, 422, "invalid_profile")
             found, warned = plans.against_profile(plan, self.store.result(profile) if run["status"] == "success"
                                                   else None)
             problems += found

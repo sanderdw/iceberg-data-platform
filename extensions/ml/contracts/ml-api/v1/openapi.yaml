@@ -801,20 +801,22 @@
         }
       }
     },
-    "/api/v1/profiles/{run}": {
+    "/api/v1/profiles/{profile}": {
       "get": {
         "summary": "A profile: columns, roles, statistics, findings and a drafted plan",
         "operationId": "getProfile",
         "parameters": [
           {
-            "name": "run",
+            "name": "profile",
             "in": "path",
             "required": true,
             "schema": {
               "type": "string",
               "pattern": "^run-[a-f0-9]{24}$",
-              "title": "Run"
-            }
+              "description": "The profile's id (as profileTable returns it).",
+              "title": "Profile"
+            },
+            "description": "The profile's id (as profileTable returns it)."
           },
           {
             "name": "wait",
@@ -5481,7 +5483,7 @@
               }
             ],
             "title": "Profile",
-            "description": "A profile run of the same table: its findings are checked against the plan."
+            "description": "The profile's id (as profileTable returns it), of the same table: its findings are checked against the plan."
           }
         },
         "additionalProperties": false,

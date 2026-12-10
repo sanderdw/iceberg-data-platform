@@ -53,7 +53,7 @@ On Kubernetes, change `llm.model` and `llm.env` with `helm upgrade`, which resta
     - **How to read the results**: in counts of real rows from the test part, which no candidate saw while training. For yes/no models a slider moves the **cut-off** between yes and no and shows how many false alarms and misses each setting gives; the extension suggests one from your costs. Which columns matter most, how the model does per group, and whether more data would help.
 
     The agent also draws a chart of the results, such as predicted against actual values, with the numbers it loads from the report.
-6. **Score a table.** Predictions for every row of a table you name, in a new Iceberg table in your team's database: a `prediction`, its `probability` for a category, and `reason_1` to `reason_3` with how much each column pushed that prediction. The scored table shows **Produced by** Machine Learning with its lineage. A model whose verdict is not *usable* scores only after you read why and choose **Use anyway**; its predictions then carry a quality warning.
+6. **Score a table.** Predictions for every row of a table you name, in a new Iceberg table in your team's database: a `prediction`, its `probability` for a category, and `reason_1` to `reason_3` with how much each column pushed that prediction. The plan's key columns and, for a plan tested on its latest rows, its time column come along, so every prediction can be joined back to its row. The scored table shows **Produced by** Machine Learning with its lineage. A model whose verdict is not *usable* scores only after you read why and choose **Use anyway**; its predictions then carry a quality warning.
 7. **Promote.** Promoting moves the plan to the next environment (acceptance, then production) and trains it there on that environment's data, in the databases of the same name. The report compares the new model with the one it replaces.
 
 The agent explains every term the first time it uses one, and shows a short card for concepts such as *overfitting*, *precision and recall* or *a pattern is not a cause*.
@@ -137,7 +137,7 @@ The `machine-learning` [agent skill](agent-skills.md) tells the agent how to int
 | `list_environments`, `enable_environment`, `disable_environment` | Where Machine Learning is enabled for a team (team administrators enable and disable) |
 | `list_source_tables` | The tables and views of a team database |
 | `get_glossary` | What every finding code means, and the concept cards |
-| `profile_table`, `get_profile` | Start a profile, with or without a target, and read its findings and drafted plan |
+| `profile_table`, `get_profile` | Start a profile, with or without a target, and read its findings and drafted plan. `get_profile` and `validate_plan` take the profile's id as `profile`: the `id` of the run `profile_table` returns |
 | `validate_plan`, `create_plan`, `update_plan`, `list_plans`, `get_plan` | Check, save and read plans; every change is a new version |
 | `delete_plan` | Deletes a plan with its versions. Needs `confirm_name` |
 | `train_plan` | Trains a plan version and returns the run; with `wait`, up to 600 seconds |

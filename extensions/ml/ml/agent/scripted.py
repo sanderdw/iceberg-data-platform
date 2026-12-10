@@ -108,7 +108,7 @@ def scripted(messages, info: AgentInfo):
     if "error" in profile:
         return ModelResponse(parts=[TextPart(f"I could not profile with that target: {profile['error']}")])
     if "show_profile" not in everything:
-        return call("show_profile", {"run": profile["profile"]})
+        return call("show_profile", {"profile": profile["profile"]})
     if not profile.get("draft"):
         return ModelResponse(parts=[TextPart("This target cannot be predicted from this table, so I make no plan.")])
     if "save_plan" not in everything:

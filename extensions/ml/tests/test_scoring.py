@@ -24,7 +24,7 @@ def trained(stack, trap="churn_leak", table="customers", **changes):
 
 
 def test_scoring_writes_predictions_with_reasons(stack):
-    _plan, model = trained(stack)
+    plan, model = trained(stack)
     body = {"database": "sales", "namespace": ["marts"], "table": "customers", "output": OUTPUT, "wait": 120}
     assert stack.call("POST", f"/models/{model['id']}/score", "carol", json=body).status_code == 403
     run = stack.call("POST", f"/models/{model['id']}/score", "bob", json=body).json()
@@ -35,6 +35,8 @@ def test_scoring_writes_predictions_with_reasons(stack):
     assert rows.num_rows == 3000
     assert {"customer_id", "prediction", "probability", "reason_1", "reason_1_effect", "model_id"} <= set(
         rows.column_names)
+    split = plan["document"]["split"]
+    assert split["kind"] == "time" and split["column"] in rows.column_names  # each prediction keeps its moment
     assert set(rows.column("prediction").to_pylist()) <= {"true", "false"}
     assert "cancel_date" not in set(rows.column("reason_1").to_pylist())  # left out, so it explains nothing
     properties = table.properties

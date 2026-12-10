@@ -66,11 +66,18 @@ def catalogs(job, token):
 
 
 def total_rows(snapshot):
+    """The snapshot's live rows from its summary, or None when the summary can't tell.
+
+    `total-records` counts every row in the data files, also the ones a position delete or deletion
+    vector removed (a dbt replace, for one, writes those); an equality delete's rows are only known
+    by reading the table."""
     if snapshot is None:
         return 0
-    summary = snapshot.summary
-    value = (summary.additional_properties if summary else {}).get("total-records")
-    return int(value) if value is not None else None
+    summary = (snapshot.summary.additional_properties if snapshot.summary else {})
+    value = summary.get("total-records")
+    if value is None or int(summary.get("total-equality-deletes", 0)):
+        return None
+    return int(value) - int(summary.get("total-position-deletes", 0))
 
 
 def sample_batches(batches, keep, total, seed=SEED):
@@ -110,6 +117,7 @@ def read_table(catalog, identifier, keep, columns=None):
             rows = rows if rows is not None else data.num_rows
         else:
             data = scan.to_arrow()
+            rows = data.num_rows
     return Source(
         data=data, kind="table", rows=rows, snapshot=str(snapshot.snapshot_id) if snapshot else None,
         description=table.properties.get("comment", ""),

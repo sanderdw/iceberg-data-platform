@@ -1,11 +1,13 @@
 """Profiles: every trap table gives the findings its construction promises, through the API and alone."""
 
+from types import SimpleNamespace
+
 import pytest
 
 from evals.traps import all_traps, by_name
 from runner.findings import Findings
 from runner.profile import profile
-from runner.source import Source
+from runner.source import Source, total_rows
 from tests.conftest import DATABASES, TEAM, ToolRefused
 from tests.lakehouse import put
 
@@ -20,6 +22,20 @@ def found(result):
 def matches(expected, findings):
     code, column = expected
     return any((code == "ANY" or code == c) and (column is None or column == col) for c, col in findings)
+
+
+def snapshot(**summary):
+    properties = {key.replace("_", "-"): str(value) for key, value in summary.items()}
+    return SimpleNamespace(summary=SimpleNamespace(additional_properties=properties))
+
+
+def test_a_tables_rows_leave_out_the_deleted_ones():
+    # A dbt replace deletes the old rows by position and appends the new ones: three builds of 1,878 rows.
+    assert total_rows(snapshot(total_records=5634, total_position_deletes=3756, total_equality_deletes=0)) == 1878
+    assert total_rows(snapshot(total_records=1878)) == 1878
+    assert total_rows(snapshot(total_records=10, total_equality_deletes=2)) is None
+    assert total_rows(snapshot()) is None
+    assert total_rows(None) == 0
 
 
 @pytest.mark.parametrize("trap", TRAPS, ids=[t.name for t in TRAPS])
@@ -89,11 +105,11 @@ def test_profile_through_the_api(stack):
     profiled = stack.call("GET", f"/profiles/{run['id']}", "carol").json()
     assert profiled["table"]["rows"] == trap.table.num_rows and profiled["target"]["name"] == "churned"
     assert ("LEAKAGE_SUSPECT", "cancel_date") in found(profiled)
-    assert stack.tool("get_profile", "carol", run=run["id"]) == profiled
+    assert stack.tool("get_profile", "carol", profile=run["id"]) == profiled
     logs = stack.call("GET", f"/runs/{run['id']}/logs").json()
     assert any("Profile ready" in line for line in logs["lines"]) and "token-read" not in str(logs)
     assert stack.call("GET", "/runs?kind=profile").json()["runs"][0]["id"] == run["id"]
-    assert stack.call("GET", f"/profiles/{run['id']}", "dave").json()["code"] == "unknown_run"
+    assert stack.call("GET", f"/profiles/{run['id']}", "dave").json()["code"] == "unknown_profile"
 
 
 def test_sources_must_be_the_teams(stack):
