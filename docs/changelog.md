@@ -1,5 +1,48 @@
 # Changelog
 
+## 1.0.1 - Unreleased
+
+One language for the whole platform: a [glossary](https://github.com/sanderdw/iceberg-data-platform/blob/main/GLOSSARY.md), and tools, pages and docs that use its words. Every rename is in place, without aliases.
+
+- **An ingestion, not a pipeline.** Ingestion's definitions are now called ingestions, the same way Replication's are replications. "Pipeline" means only the dbt app's graph of a project.
+    - The tools are `list_ingestions`, `get_ingestion`, `validate_ingestion`, `create_ingestion`, `update_ingestion`, `delete_ingestion`, `run_ingestion` and `set_secrets(ingestion)`, and REST is `/api/v1/ingestions`.
+    - Stored ingestions keep working without a migration.
+- **APIs that answer with lists.** Some APIs, such as Open-Meteo's weather, return one list per variable. `"lists_to_rows": true` turns those lists into one row per day, so they load as one table instead of a table per list. A date marker such as `{"type": "date", "days": -1}` lets a history keep growing. The `open-meteo-daily` template shows both.
+- **Preview an ingestion before it writes.** `preview_ingestion` and the **Preview** button show the tables, columns and first rows a run would write, without writing them.
+- **Run results show what was written.** Each table in a run's results now has its catalog address, its columns, and warnings for definitions that load the wrong shape:
+    - a table with only key columns;
+    - a column of separate values from an API that answers with lists (use `lists_to_rows`);
+    - a column that received no values.
+- **Lineage across the platform.**
+    - Ingestion and Replication record the source system on the tables they write (`lineage.source`).
+    - The user portal's new `get_table_lineage` follows a table's lineage across producers, from the source system through dbt to Machine Learning's predictions, with your own permissions.
+    - The catalog shows the source system under **Produced by**.
+    - Extension Bridge contract 1.2.0 adds `Producer.sourceSystem` and the live `rowCount`.
+- **Row counts leave out deleted rows.** The catalog, `describe_table` and Machine Learning used the snapshot's record total, which still counts rows that a dbt rebuild deleted. They now show the rows the table has.
+- **Machine Learning predictions keep their date.** A model tested on its latest rows writes its time column with each prediction, so predictions can be joined back to their day.
+- **Renamed tools.**
+    - User portal:
+        - `run_sql_read`, `run_sql_write` and `save_query` are `query_sql`, `execute_sql` and `create_saved_query`;
+        - `publish_semantic_model` takes `expected_version`.
+    - dbt:
+        - `get_lineage` is `get_node_lineage`, at `/projects/{project}/nodes/{node}/lineage`;
+        - `merge_to_main` takes `expected_revision`.
+    - Maintenance: `list_databases` is `list_policies`, at `GET /policies`.
+    - Machine Learning: `get_profile` takes `profile`.
+    - Replication: `set_replication_secrets` is `set_secrets`.
+    - Notebooks: a running marimo instance is a **session**, and a notebook is a file.
+        - The session tools are `list_sessions`, `start_session` and `stop_session`, at `/api/v1/sessions`.
+        - The file tools are `list_notebooks`, `create_notebook` and `copy_example`.
+    - Evaluations:
+        - a semantic model is `semantic_model`;
+        - `list_agent_models` is `get_agent_setup`;
+        - `promote_review` is `add_review_to_question_set`;
+        - the runs that cost LLM calls are `run_llm_comparison` and `run_semantic_model_uplift`;
+        - a review that became a case has the status `added`.
+- **API conventions** now say: words come from the glossary, another server's concept keeps its full name, a tool's verb says whether it starts a run, and `expected_revision` and `expected_version` guard against overwriting a change. See [API conventions](develop/api-conventions.md).
+- **Smaller images without pip, npm or uv.** The platform's and the extensions' images install their packages at build time only. Notebook sessions keep uv: installing packages from marimo works as before. Base images are pinned by digest, and the user portal's image is about a fifth smaller.
+- **Catalogs attach with `URI`.** DuckDB 2.0 deprecates the `ENDPOINT` option on an Iceberg `ATTACH` and warns about it. `iceberg_connect.py`, the Shares page's snippet, notebooks and Machine Learning now use `URI`. Scripts of your own with `ENDPOINT` keep working, with the warning. `ENDPOINT` on an S3 secret is unchanged.
+
 ## 1.0.0 - 2026-12-08
 
 The first stable release: the Extension Bridge contract is 1.0, and the portals, the extensions and their APIs follow one set of conventions and one design system.
