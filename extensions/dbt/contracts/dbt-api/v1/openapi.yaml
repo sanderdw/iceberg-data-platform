@@ -3635,10 +3635,10 @@
         }
       }
     },
-    "/api/v1/projects/{project}/lineage/{node}": {
+    "/api/v1/projects/{project}/nodes/{node}/lineage": {
       "get": {
         "summary": "Upstream and downstream nodes of a node",
-        "operationId": "getLineage",
+        "operationId": "getNodeLineage",
         "parameters": [
           {
             "name": "project",
@@ -3712,7 +3712,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Lineage"
+                  "$ref": "#/components/schemas/NodeLineage"
                 }
               }
             }
@@ -4615,73 +4615,6 @@
         ],
         "title": "FileList"
       },
-      "Lineage": {
-        "properties": {
-          "environment": {
-            "type": "string",
-            "enum": [
-              "development",
-              "acceptance",
-              "production"
-            ],
-            "title": "Environment"
-          },
-          "structureRun": {
-            "type": "string",
-            "title": "Structurerun"
-          },
-          "node": {
-            "type": "string",
-            "title": "Node"
-          },
-          "upstream": {
-            "items": {
-              "$ref": "#/components/schemas/LineageNode"
-            },
-            "type": "array",
-            "title": "Upstream"
-          },
-          "downstream": {
-            "items": {
-              "$ref": "#/components/schemas/LineageNode"
-            },
-            "type": "array",
-            "title": "Downstream"
-          }
-        },
-        "type": "object",
-        "required": [
-          "environment",
-          "structureRun",
-          "node",
-          "upstream",
-          "downstream"
-        ],
-        "title": "Lineage"
-      },
-      "LineageNode": {
-        "properties": {
-          "id": {
-            "type": "string",
-            "title": "Id"
-          },
-          "distance": {
-            "type": "integer",
-            "title": "Distance"
-          },
-          "type": {
-            "type": "string",
-            "title": "Type"
-          }
-        },
-        "type": "object",
-        "required": [
-          "id",
-          "distance",
-          "type"
-        ],
-        "title": "LineageNode"
-      },
       "Me": {
         "properties": {
           "user": {
@@ -4786,7 +4719,7 @@
             "title": "Message",
             "default": ""
           },
-          "revision": {
+          "expectedRevision": {
             "anyOf": [
               {
                 "type": "string",
@@ -4796,7 +4729,7 @@
                 "type": "null"
               }
             ],
-            "title": "Revision",
+            "title": "Expectedrevision",
             "description": "The branch head you reviewed; the merge is refused if the branch moved."
           }
         },
@@ -5058,6 +4991,73 @@
           "structureRun"
         ],
         "title": "NodeDetail"
+      },
+      "NodeLineage": {
+        "properties": {
+          "environment": {
+            "type": "string",
+            "enum": [
+              "development",
+              "acceptance",
+              "production"
+            ],
+            "title": "Environment"
+          },
+          "structureRun": {
+            "type": "string",
+            "title": "Structurerun"
+          },
+          "node": {
+            "type": "string",
+            "title": "Node"
+          },
+          "upstream": {
+            "items": {
+              "$ref": "#/components/schemas/NodeLineageStep"
+            },
+            "type": "array",
+            "title": "Upstream"
+          },
+          "downstream": {
+            "items": {
+              "$ref": "#/components/schemas/NodeLineageStep"
+            },
+            "type": "array",
+            "title": "Downstream"
+          }
+        },
+        "type": "object",
+        "required": [
+          "environment",
+          "structureRun",
+          "node",
+          "upstream",
+          "downstream"
+        ],
+        "title": "NodeLineage"
+      },
+      "NodeLineageStep": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "distance": {
+            "type": "integer",
+            "title": "Distance"
+          },
+          "type": {
+            "type": "string",
+            "title": "Type"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "distance",
+          "type"
+        ],
+        "title": "NodeLineageStep"
       },
       "Overwritten": {
         "properties": {

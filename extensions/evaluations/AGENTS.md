@@ -17,11 +17,14 @@
   dropped from the REST response, and then the tool and the operation differ.
 - REST is camelCase (`llmModel`, `targetDatabase`, `confirmName`); tool names and parameters are
   snake_case. A list is an object with one plural key. A resource is named by its noun
-  (`question_set`, `run`, `schedule`, `review`), never `id`. An LLM is `llm_model` / `llmModel`;
-  `model` always means a semantic model `{database, namespace, name}`. Errors are `EvalError` with
-  a stable code.
+  (`question_set`, `run`, `schedule`, `review`), never `id`. An LLM is `llm_model` / `llmModel`; a
+  semantic model, the user portal's concept, is `semantic_model` / `semanticModel`
+  `{database, namespace, name}`, never `model`. A tool that starts paid runs starts with `run_`;
+  "promote" means only "to the next environment". Errors are `EvalError` with a stable code.
 - Storage keeps its own names and values (`runs.status` is `done`, times are seconds, a case's LLM
-  is in `case_results.model`): the projections translate, so a rename never needs a migration.
+  is in `case_results.model`, a question set's semantic model in `question_sets.model`, a review
+  made a case is `promoted` with `promoted_to`): the projections translate, so a rename never needs
+  a migration. Conversational BI's evaluation API keeps its own `model` for a semantic model.
 - `evaluations/agent_client.py` is the client side of Conversational BI's evaluation API, and
   `FakeAgent` in `tests/conftest.py` the fake of it. `tests/test_agent_client.py` holds both against
   Conversational BI's contract file: change them together with `extensions/conversationalbi`.

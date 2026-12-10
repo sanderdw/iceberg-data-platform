@@ -71,7 +71,7 @@ class LauncherClient:
         )
         self.probe_http = probe_http or httpx.AsyncClient(timeout=2, trust_env=False)
         self.workspaces: dict[str, Workspace] = {}
-        # Starts in flight: notebook id -> owner. Counted against the limits and never reconciled away.
+        # Starts in flight: session id -> owner. Counted against the limits and never reconciled away.
         self.starting: dict[str, str] = {}
         self._lock = asyncio.Lock()
         self._starts: dict[tuple, list] = {}
@@ -106,7 +106,7 @@ class LauncherClient:
             except httpx.HTTPError:
                 pass
             try:
-                status = await self.http.get(f"/notebooks/{workspace.id}")
+                status = await self.http.get(f"/sessions/{workspace.id}")
                 if status.status_code == 200 and not status.json().get("alive", True):
                     return False
             except httpx.HTTPError:
@@ -163,12 +163,12 @@ class LauncherClient:
                 if owned >= self.settings.max_per_user:
                     raise NotebooksError(
                         429,
-                        f"You already have {owned} notebooks running, the most one person can have. "
+                        f"You already have {owned} sessions running, the most one person can have. "
                         "Stop one of them first.",
                         "busy",
                     )
-                if len(self.workspaces) + len(self.starting) >= self.settings.max_notebooks:
-                    raise NotebooksError(429, "All notebook slots are in use. Try again later.", "busy")
+                if len(self.workspaces) + len(self.starting) >= self.settings.max_sessions:
+                    raise NotebooksError(429, "All session slots are in use. Try again later.", "busy")
                 self.starting[id] = owner_subject
             try:
                 workspace = await self._launch(
@@ -199,7 +199,7 @@ class LauncherClient:
         }
         try:
             response = await self.http.post(
-                "/notebooks", json=payload, timeout=self.settings.start_seconds + LAUNCH_MARGIN_SECONDS
+                "/sessions", json=payload, timeout=self.settings.start_seconds + LAUNCH_MARGIN_SECONDS
             )
         except httpx.HTTPError as exc:
             # The launcher may have started it after all: remove whatever it made.
@@ -241,7 +241,7 @@ class LauncherClient:
 
     async def _delete_launcher(self, id: str):
         try:
-            await self.http.delete(f"/notebooks/{id}")
+            await self.http.delete(f"/sessions/{id}")
         except httpx.HTTPError:
             pass
 
@@ -267,7 +267,7 @@ class LauncherClient:
             await self.stop(id)
 
     async def reconcile(self):
-        """Forget notebooks whose container or pod is gone; the launcher stops the ones nobody tracks."""
+        """Forget sessions whose container or pod is gone; the launcher stops the ones nobody tracks."""
         keep = sorted({*self.workspaces, *self.starting})
         try:
             response = await self.http.post("/reconcile", json={"keep": keep})
@@ -277,7 +277,7 @@ class LauncherClient:
             LOG.warning("Launcher reconciliation did not complete: %s", type(exc).__name__)
             return
         async with self._lock:
-            # Only what was asked about: a notebook that started meanwhile is not in `alive`.
+            # Only what was asked about: a session that started meanwhile is not in `alive`.
             for id in [id for id in keep if id in self.workspaces and id not in alive]:
-                LOG.info("Notebook %s is gone; forgetting it", id[:8])
+                LOG.info("Session %s is gone; forgetting it", id[:8])
                 self.workspaces.pop(id, None)

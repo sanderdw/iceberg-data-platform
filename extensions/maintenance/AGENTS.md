@@ -34,8 +34,9 @@
   `applicable-policies` per table) with the run's own token, and the job carries them per table. Every
   action names the policy behind it.
 - A database has one schedule, in SQLite (`schedules`), set with `PUT`/`DELETE
-  /databases/{database}/schedule`, not through the policy. It needs a policy and runs at most once an hour,
-  stricter than the other extensions' five minutes (see `DECISIONS.md`).
+  /databases/{database}/schedule`, not through the policy. The database's policy is the parent of its
+  schedule and exclusions: a schedule needs a policy, and `delete_policy` removes both. The schedule runs
+  at most once an hour, stricter than the other extensions' five minutes (see `DECISIONS.md`).
 - The runner retries a commit Polaris refuses as a conflict (`table.ErrCommitFailed`) only when iceberg-go
   gave up on it: reload, plan again, commit, with bounded backoff (`runner/retry.go`). Do not add a retry
   around what iceberg-go already replays.

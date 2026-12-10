@@ -3,8 +3,8 @@
 Agents and scripts send a bearer token issued to `iceberg-notebooks-mcp` (or `ext-notebooks`).
 Browsers sign in through `ext-notebooks` with authorization code + PKCE and `offline_access`; their
 tokens stay on the server, and a session lasts until Keycloak refuses to refresh it or the browser
-leaves it unused for IDLE_SECONDS. Catalog access is minted per notebook through Bridge v1.1
-`user-tokens`, with the credentials of the notebook's owner (`Credentials`).
+leaves it unused for IDLE_SECONDS. Catalog access is minted per marimo session through Bridge v1.1
+`user-tokens`, with the credentials of the session's owner (`Credentials`).
 """
 
 import base64
@@ -34,7 +34,7 @@ SILENT_SECONDS = 60
 SESSION_SECONDS = 90 * 86400
 # A browser session nobody used for this long is dropped.
 IDLE_SECONDS = 30 * 86400
-# A notebook whose owner's newest bearer token expired longer ago than this, with no browser session, stops.
+# A marimo session whose owner's newest bearer token expired longer ago than this, with no browser session, stops.
 BEARER_GRACE_SECONDS = 300
 LOG = logging.getLogger(__name__)
 
@@ -244,8 +244,8 @@ class BrowserLogin:
         return [sid for _, sid in sorted(found, reverse=True)]
 
     async def sweep(self, owners: set[str]):
-        """Drop sessions idle for IDLE_SECONDS, and refresh the due sessions of notebook owners, so a sign-out,
-        disabled user or removed link in Keycloak ends them within minutes. Other sessions are left alone."""
+        """Drop browser sessions idle for IDLE_SECONDS, and refresh the due ones of marimo session owners, so a
+        sign-out, disabled user or removed link in Keycloak ends them within minutes. Other sessions are left alone."""
         now = time.monotonic()
         for sid, session in list(self.sessions.items()):
             if session.used <= now - IDLE_SECONDS:
@@ -293,8 +293,9 @@ class BrowserLogin:
 
 
 class Credentials:
-    """Whose token renews a notebook: the owner's live browser session, else the newest bearer token the
-    owner sent to the REST API or MCP. Notebooks belong to the owner (Keycloak subject), not to a session."""
+    """Whose token renews a marimo session: the owner's live browser session, else the newest bearer token the
+    owner sent to the REST API or MCP. Marimo sessions belong to the owner (Keycloak subject), not to a browser
+    session."""
 
     def __init__(self, login):
         self.login = login
@@ -317,7 +318,7 @@ class Credentials:
         bearer = self.bearers.get(subject)
         if bearer and bearer.expires_at > time.time() + 5:
             return bearer
-        raise NotebooksError(401, "The notebook's owner is no longer signed in.", "unauthorized")
+        raise NotebooksError(401, "The session's owner is no longer signed in.", "unauthorized")
 
     def available(self, subject: str) -> bool:
         """Whether the owner still has a browser session, or a bearer token that expired at most a grace ago."""

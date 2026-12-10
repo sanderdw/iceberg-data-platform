@@ -63,7 +63,7 @@ become the table's quality status. Generic tests take their parameters under `ar
 (dbt v2), for example `- relationships: {arguments: {to: ref('stg_carriers'), field: carrier_code}}`.
 
 get_pipeline_graph returns the DAG with each node's latest status; pass ref to see one branch (the
-pipeline viewer shows main unless the user picks a branch). get_node and get_lineage explain
+pipeline viewer shows main unless the user picks a branch). get_node and get_node_lineage explain
 one node. When a mart answers business questions, offer a semantic model for it (the platform's
 semantic-model skill), so agents and Conversational BI answer from its agreed metrics. Keep it in
 the project as semantic_models/<database>/<namespace>/<name>.yml (an Apache Ossie 0.3.0.dev0
@@ -228,12 +228,13 @@ def create_mcp(settings, services, verifier):
 
     @mcp.tool(annotations=DESTRUCTIVE)
     async def merge_to_main(project: ProjectId, branch: str, message: str = "",
-                            revision: Annotated[str | None, Field(pattern=r"^[0-9a-f]{7,40}$", description=(
-                                "The branch head you reviewed with get_diff; the merge is refused if the branch "
-                                "moved."))] = None) -> dict[str, Any]:
+                            expected_revision: Annotated[str | None, Field(
+                                pattern=r"^[0-9a-f]{7,40}$", description=(
+                                    "The branch head you reviewed with get_diff; the merge is refused if the "
+                                    "branch moved."))] = None) -> dict[str, Any]:
         """Merge a branch into main (team administrators). Acceptance and production build main; the hint
         says when main still needs a build in development for the pipeline viewer."""
-        return await call(services.merge_to_main, project, branch, message, revision)
+        return await call(services.merge_to_main, project, branch, message, expected_revision)
 
     @mcp.tool(annotations=WRITE)
     async def compile_project(project: ProjectId, environment: Environment = "development", ref: Ref = "main",
@@ -323,10 +324,11 @@ def create_mcp(settings, services, verifier):
         return await call(services.get_node, project, node, environment, ref or None)
 
     @mcp.tool(annotations=READ)
-    async def get_lineage(project: ProjectId, node: Node, environment: Environment = "development",
-                          depth: Annotated[int, Field(ge=1, le=20)] = 3, ref: RunRef = "") -> dict[str, Any]:
-        """Upstream and downstream nodes of a node, up to `depth` steps."""
-        return await call(services.lineage, project, node, environment, depth, ref or None)
+    async def get_node_lineage(project: ProjectId, node: Node, environment: Environment = "development",
+                               depth: Annotated[int, Field(ge=1, le=20)] = 3, ref: RunRef = "") -> dict[str, Any]:
+        """Upstream and downstream nodes of a node in the project's pipeline, up to `depth` steps. For the
+        tables a table was made from across producers, use the user portal's get_table_lineage."""
+        return await call(services.get_node_lineage, project, node, environment, depth, ref or None)
 
     return mcp
 

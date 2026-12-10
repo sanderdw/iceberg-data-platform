@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Notebooks (marimo) \u00b7 Iceberg Data Platform",
-    "description": "Isolated per-user marimo notebooks for PyIceberg, DuckDB, Polars, Iceberg v3 and dlt. Every notebook runs with a short-lived scoped personal Polaris token minted via Bridge v1.1 `user-tokens`. Authenticate with a Keycloak bearer token (client iceberg-notebooks-mcp) or sign in with the browser. Every operation is also an MCP tool at /mcp.",
+    "description": "Marimo notebooks for PyIceberg, DuckDB, Polars, Iceberg v3 and dlt, opened in isolated per-user sessions. Every session runs with a short-lived scoped personal Polaris token minted via Bridge v1.1 `user-tokens`. Authenticate with a Keycloak bearer token (client iceberg-notebooks-mcp) or sign in with the browser. Every operation is also an MCP tool at /mcp.",
     "version": "0.1.0"
   },
   "paths": {
@@ -72,7 +72,7 @@
             }
           },
           "429": {
-            "description": "Too many notebooks are running",
+            "description": "Too many sessions are running",
             "content": {
               "application/json": {
                 "schema": {
@@ -192,7 +192,7 @@
             }
           },
           "429": {
-            "description": "Too many notebooks are running",
+            "description": "Too many sessions are running",
             "content": {
               "application/json": {
                 "schema": {
@@ -326,7 +326,7 @@
             }
           },
           "429": {
-            "description": "Too many notebooks are running",
+            "description": "Too many sessions are running",
             "content": {
               "application/json": {
                 "schema": {
@@ -458,7 +458,7 @@
             }
           },
           "429": {
-            "description": "Too many notebooks are running",
+            "description": "Too many sessions are running",
             "content": {
               "application/json": {
                 "schema": {
@@ -566,7 +566,7 @@
             }
           },
           "429": {
-            "description": "Too many notebooks are running",
+            "description": "Too many sessions are running",
             "content": {
               "application/json": {
                 "schema": {
@@ -608,10 +608,10 @@
         }
       }
     },
-    "/api/v1/notebooks": {
+    "/api/v1/sessions": {
       "get": {
-        "summary": "List Notebooks",
-        "operationId": "listNotebooks",
+        "summary": "List Sessions",
+        "operationId": "listSessions",
         "parameters": [
           {
             "name": "team",
@@ -650,6 +650,366 @@
               ],
               "title": "Environment"
             }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionList"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No, invalid or expired sign-in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not allowed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such resource in your teams",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Not possible in the current state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The request is not valid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many sessions are running",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "The platform refused or failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Temporarily unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "summary": "Start Session",
+        "operationId": "startSession",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StartSessionInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Session"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No, invalid or expired sign-in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not allowed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such resource in your teams",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Not possible in the current state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The request is not valid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many sessions are running",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "The platform refused or failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Temporarily unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/sessions/{session}": {
+      "delete": {
+        "summary": "Stop Session",
+        "operationId": "stopSession",
+        "parameters": [
+          {
+            "name": "session",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{32}$",
+              "description": "Session id from listSessions.",
+              "title": "Session"
+            },
+            "description": "Session id from listSessions."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StoppedSession"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No, invalid or expired sign-in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not allowed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such resource in your teams",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Not possible in the current state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The request is not valid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many sessions are running",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "The platform refused or failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Temporarily unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/sessions/{session}/notebooks": {
+      "get": {
+        "summary": "List Notebooks",
+        "operationId": "listNotebooks",
+        "parameters": [
+          {
+            "name": "session",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{32}$",
+              "description": "Session id from listSessions.",
+              "title": "Session"
+            },
+            "description": "Session id from listSessions."
           }
         ],
         "responses": {
@@ -714,7 +1074,7 @@
             }
           },
           "429": {
-            "description": "Too many notebooks are running",
+            "description": "Too many sessions are running",
             "content": {
               "application/json": {
                 "schema": {
@@ -756,14 +1116,28 @@
         }
       },
       "post": {
-        "summary": "Start Notebook",
-        "operationId": "startNotebook",
+        "summary": "Create Notebook",
+        "operationId": "createNotebook",
+        "parameters": [
+          {
+            "name": "session",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{32}$",
+              "description": "Session id from listSessions.",
+              "title": "Session"
+            },
+            "description": "Session id from listSessions."
+          }
+        ],
         "requestBody": {
           "required": true,
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/StartNotebookInput"
+                "$ref": "#/components/schemas/CreateNotebookInput"
               }
             }
           }
@@ -774,7 +1148,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/NotebookSession"
+                  "$ref": "#/components/schemas/CreatedNotebook"
                 }
               }
             }
@@ -830,7 +1204,7 @@
             }
           },
           "429": {
-            "description": "Too many notebooks are running",
+            "description": "Too many sessions are running",
             "content": {
               "application/json": {
                 "schema": {
@@ -872,396 +1246,22 @@
         }
       }
     },
-    "/api/v1/notebooks/{notebook}": {
-      "delete": {
-        "summary": "Stop Notebook",
-        "operationId": "stopNotebook",
-        "parameters": [
-          {
-            "name": "notebook",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "pattern": "^[a-f0-9]{32}$",
-              "description": "Notebook id from listNotebooks.",
-              "title": "Notebook"
-            },
-            "description": "Notebook id from listNotebooks."
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/StoppedNotebook"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "No, invalid or expired sign-in",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Not allowed",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "No such resource in your teams",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "Not possible in the current state",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "The request is not valid",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "Too many notebooks are running",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Unexpected error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "502": {
-            "description": "The platform refused or failed",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "Temporarily unavailable",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/notebooks/{notebook}/files": {
-      "get": {
-        "summary": "List Notebook Files",
-        "operationId": "listNotebookFiles",
-        "parameters": [
-          {
-            "name": "notebook",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "pattern": "^[a-f0-9]{32}$",
-              "description": "Notebook id from listNotebooks.",
-              "title": "Notebook"
-            },
-            "description": "Notebook id from listNotebooks."
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/NotebookFileList"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "No, invalid or expired sign-in",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Not allowed",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "No such resource in your teams",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "Not possible in the current state",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "The request is not valid",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "Too many notebooks are running",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Unexpected error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "502": {
-            "description": "The platform refused or failed",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "Temporarily unavailable",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        }
-      },
+    "/api/v1/sessions/{session}/examples/{example}": {
       "post": {
-        "summary": "Create Notebook File",
-        "operationId": "createNotebookFile",
+        "summary": "Copy Example",
+        "operationId": "copyExample",
         "parameters": [
           {
-            "name": "notebook",
+            "name": "session",
             "in": "path",
             "required": true,
             "schema": {
               "type": "string",
               "pattern": "^[a-f0-9]{32}$",
-              "description": "Notebook id from listNotebooks.",
-              "title": "Notebook"
+              "description": "Session id from listSessions.",
+              "title": "Session"
             },
-            "description": "Notebook id from listNotebooks."
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/CreateFileInput"
-              }
-            }
-          }
-        },
-        "responses": {
-          "201": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/CreatedNotebookFile"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "No, invalid or expired sign-in",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Not allowed",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "No such resource in your teams",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "Not possible in the current state",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "The request is not valid",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "Too many notebooks are running",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Unexpected error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "502": {
-            "description": "The platform refused or failed",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "Temporarily unavailable",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/notebooks/{notebook}/examples/{example}": {
-      "post": {
-        "summary": "Copy Example Notebook",
-        "operationId": "copyExampleNotebook",
-        "parameters": [
-          {
-            "name": "notebook",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "pattern": "^[a-f0-9]{32}$",
-              "description": "Notebook id from listNotebooks.",
-              "title": "Notebook"
-            },
-            "description": "Notebook id from listNotebooks."
+            "description": "Session id from listSessions."
           },
           {
             "name": "example",
@@ -1280,7 +1280,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/CreatedNotebookFile"
+                  "$ref": "#/components/schemas/CreatedNotebook"
                 }
               }
             }
@@ -1336,7 +1336,7 @@
             }
           },
           "429": {
-            "description": "Too many notebooks are running",
+            "description": "Too many sessions are running",
             "content": {
               "application/json": {
                 "schema": {
@@ -1405,7 +1405,7 @@
         ],
         "title": "Apps"
       },
-      "CreateFileInput": {
+      "CreateNotebookInput": {
         "properties": {
           "name": {
             "type": "string",
@@ -1419,9 +1419,9 @@
         "required": [
           "name"
         ],
-        "title": "CreateFileInput"
+        "title": "CreateNotebookInput"
       },
-      "CreatedNotebookFile": {
+      "CreatedNotebook": {
         "properties": {
           "path": {
             "type": "string",
@@ -1437,7 +1437,7 @@
           "path",
           "url"
         ],
-        "title": "CreatedNotebookFile"
+        "title": "CreatedNotebook"
       },
       "Database": {
         "properties": {
@@ -1780,7 +1780,7 @@
         ],
         "title": "Membership"
       },
-      "NotebookFile": {
+      "Notebook": {
         "properties": {
           "path": {
             "type": "string",
@@ -1807,13 +1807,13 @@
           "path",
           "url"
         ],
-        "title": "NotebookFile"
+        "title": "Notebook"
       },
-      "NotebookFileList": {
+      "NotebookList": {
         "properties": {
           "notebooks": {
             "items": {
-              "$ref": "#/components/schemas/NotebookFile"
+              "$ref": "#/components/schemas/Notebook"
             },
             "type": "array",
             "title": "Notebooks"
@@ -1836,25 +1836,9 @@
           "examples",
           "allFilesUrl"
         ],
-        "title": "NotebookFileList"
-      },
-      "NotebookList": {
-        "properties": {
-          "notebooks": {
-            "items": {
-              "$ref": "#/components/schemas/NotebookSession"
-            },
-            "type": "array",
-            "title": "Notebooks"
-          }
-        },
-        "type": "object",
-        "required": [
-          "notebooks"
-        ],
         "title": "NotebookList"
       },
-      "NotebookSession": {
+      "Session": {
         "properties": {
           "id": {
             "type": "string",
@@ -1924,7 +1908,23 @@
           "url",
           "filesUrl"
         ],
-        "title": "NotebookSession"
+        "title": "Session"
+      },
+      "SessionList": {
+        "properties": {
+          "sessions": {
+            "items": {
+              "$ref": "#/components/schemas/Session"
+            },
+            "type": "array",
+            "title": "Sessions"
+          }
+        },
+        "type": "object",
+        "required": [
+          "sessions"
+        ],
+        "title": "SessionList"
       },
       "SharedDatabase": {
         "properties": {
@@ -2013,7 +2013,7 @@
         ],
         "title": "SharedObject"
       },
-      "StartNotebookInput": {
+      "StartSessionInput": {
         "properties": {
           "team": {
             "type": "string",
@@ -2056,25 +2056,25 @@
           "team",
           "database"
         ],
-        "title": "StartNotebookInput"
+        "title": "StartSessionInput"
       },
-      "StoppedNotebook": {
+      "StoppedSession": {
         "properties": {
           "deleted": {
             "type": "boolean",
             "title": "Deleted"
           },
-          "notebook": {
+          "session": {
             "type": "string",
-            "title": "Notebook"
+            "title": "Session"
           }
         },
         "type": "object",
         "required": [
           "deleted",
-          "notebook"
+          "session"
         ],
-        "title": "StoppedNotebook"
+        "title": "StoppedSession"
       },
       "User": {
         "properties": {

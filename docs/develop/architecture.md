@@ -14,7 +14,7 @@ flowchart LR
     end
     subgraph Extension[Extension, e.g. Notebooks, Conversational BI, dbt or Ingestion · own Compose project or Helm chart]
         ExtApp[Gateway: UI, API and /mcp<br/>Keycloak clients of the extension]
-        Worker[Query worker or launcher + isolated run / notebook container]
+        Worker[Query worker or launcher + isolated run / session container]
     end
     subgraph Core[Shared core · iceberg-platform]
         Keycloak
@@ -93,7 +93,7 @@ only through the Extension Bridge (`bridge` service, `/bridge/v1`), Iceberg REST
 
 Interactive extensions such as **Notebooks (marimo)** run each session in an isolated container (or Kubernetes Pod) via their own launcher (`nb-launcher`) and request short-lived scoped personal Polaris tokens (`user-tokens`, Bridge 1.1.0) so every notebook still signs in as the user while keeping the core user portal free of the Docker socket.
 
-The [Helm chart](kubernetes.md) runs the same services on Kubernetes, with extension runs and notebook pods in namespaces of their own instead of containers on the Docker host. With Compose, only the internal `monitor` collector (which feeds the admin portal's Infrastructure page) and the launchers of container-spawning extensions (`nb-launcher`, `dbt-launcher`, `ing-launcher`, `rep-launcher`, `mnt-launcher`, `ml-launcher`) mount the Docker socket. See the [security model](../security.md).
+The [Helm chart](kubernetes.md) runs the same services on Kubernetes, with extension runs and session pods in namespaces of their own instead of containers on the Docker host. With Compose, only the internal `monitor` collector (which feeds the admin portal's Infrastructure page) and the launchers of container-spawning extensions (`nb-launcher`, `dbt-launcher`, `ing-launcher`, `rep-launcher`, `mnt-launcher`, `ml-launcher`) mount the Docker socket. See the [security model](../security.md).
 
 ## Repository layout
 

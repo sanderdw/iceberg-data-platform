@@ -511,7 +511,7 @@ def test_shell_installs_ingestion_and_keeps_it_on_rerun(shell_installer):
     assert result.returncode == 0, result.stdout + result.stderr
     assert_started(env, ingestion=True)
     assert not any("--extension" in args for args in calls(env))
-    # The secret key decrypts the pipelines' secrets, so a rerun keeps it.
+    # The secret key decrypts the ingestions' secrets, so a rerun keeps it.
     assert {name: (ingestion / name).read_bytes() for name in kept} == kept
 
 

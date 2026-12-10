@@ -346,10 +346,10 @@ class Services:
         await self.project_for(caller, project_id)
         return await asyncio.to_thread(self.repos.diff, project_id, base, head)
 
-    async def merge_to_main(self, caller, project_id, branch, message="", revision=None):
+    async def merge_to_main(self, caller, project_id, branch, message="", expected_revision=None):
         _, me, _ = await self.project_for(caller, project_id, "admin")
         result = await asyncio.to_thread(self.repos.merge, project_id, branch, message, self.author(caller, me),
-                                         revision)
+                                         expected_revision)
         built = next((r for r in self.store.runs(project_id, "development", 200, "main")
                       if r["command"] in WRITE_COMMANDS and r["status"] == "success"), None)
         if not built or built["revision"] != result.get("revision"):
@@ -613,7 +613,7 @@ class Services:
         pipeline = await self.get_pipeline_graph(caller, project_id, environment, node, ref)
         return {**pipeline["nodes"][0], "environment": environment, "structureRun": pipeline["structureRun"]}
 
-    async def lineage(self, caller, project_id, node, environment="development", depth=3, ref=None):
+    async def get_node_lineage(self, caller, project_id, node, environment="development", depth=3, ref=None):
         await self.project_for(caller, project_id)
         run, structure = await asyncio.to_thread(self.latest_structure, project_id, environment, ref)
         if not structure:

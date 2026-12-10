@@ -62,8 +62,8 @@ Maintainer notes; the user documentation is `docs/install-kubernetes.md`.
   from the notebook's own pod IP. Pod-to-Service traffic keeps the source address on Kapsule's
   Cilium, so it works. To be safe, the endpoint now also refuses any request with `X-Forwarded-For`
   or `Forwarded`, because the ingress controller and notebooks share the pod range.
-- **The Ingestion gateway already refuses private hosts** when a pipeline is created, before any
-  run starts, so a pipeline cannot test the run's own isolation. A probe pod with the runner image
+- **The Ingestion gateway already refuses private hosts** when an ingestion is created, before any
+  run starts, so an ingestion cannot test the run's own isolation. A probe pod with the runner image
   in the runs namespace tests it instead.
 - **The Polaris bootstrap logged its root credential.** The admin tool's `run-java.sh` prints its
   whole command line, `--credential=...` included. The chart now starts `java -jar` directly; the

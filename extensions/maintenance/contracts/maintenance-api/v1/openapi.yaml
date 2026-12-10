@@ -460,10 +460,10 @@
         }
       }
     },
-    "/api/v1/databases": {
+    "/api/v1/policies": {
       "get": {
-        "summary": "Your teams' databases with their policy, schedule, last run and tables that need attention",
-        "operationId": "listDatabases",
+        "summary": "Your teams' databases' policies: whether one exists, its schedule, the last run and the tables that need attention",
+        "operationId": "listPolicies",
         "parameters": [
           {
             "name": "team",
@@ -510,7 +510,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/DatabaseList"
+                  "$ref": "#/components/schemas/PolicyList"
                 }
               }
             }
@@ -2246,112 +2246,6 @@
         "title": "DataCompaction",
         "description": "system.data-compaction: enable and config target-file-size-bytes, min-input-files, delete-ratio-threshold,\nremove-dangling-deletes, max-input-bytes-per-run."
       },
-      "Database": {
-        "properties": {
-          "id": {
-            "type": "string",
-            "title": "Id"
-          },
-          "name": {
-            "type": "string",
-            "title": "Name"
-          },
-          "team": {
-            "type": "string",
-            "title": "Team"
-          },
-          "teamName": {
-            "type": "string",
-            "title": "Teamname"
-          },
-          "environment": {
-            "type": "string",
-            "title": "Environment"
-          },
-          "role": {
-            "type": "string",
-            "title": "Role"
-          },
-          "policy": {
-            "anyOf": [
-              {
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Policy",
-            "description": "Whether maintenance policies are attached to the database's catalog; null where Maintenance is not enabled and cannot read them."
-          },
-          "schedule": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/Schedule"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "tables": {
-            "type": "integer",
-            "title": "Tables",
-            "description": "Tables seen by the last runs."
-          },
-          "attention": {
-            "type": "integer",
-            "title": "Attention",
-            "description": "Tables that need attention or failed."
-          },
-          "inspected": {
-            "type": "boolean",
-            "title": "Inspected"
-          },
-          "lastRun": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/RunSummary"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          }
-        },
-        "type": "object",
-        "required": [
-          "id",
-          "name",
-          "team",
-          "teamName",
-          "environment",
-          "role",
-          "policy",
-          "schedule",
-          "tables",
-          "attention",
-          "inspected",
-          "lastRun"
-        ],
-        "title": "Database"
-      },
-      "DatabaseList": {
-        "properties": {
-          "databases": {
-            "items": {
-              "$ref": "#/components/schemas/Database"
-            },
-            "type": "array",
-            "title": "Databases"
-          }
-        },
-        "type": "object",
-        "required": [
-          "databases"
-        ],
-        "title": "DatabaseList"
-      },
       "DatabaseName": {
         "properties": {
           "id": {
@@ -2980,6 +2874,22 @@
         "type": "object",
         "title": "PolicyInput"
       },
+      "PolicyList": {
+        "properties": {
+          "policies": {
+            "items": {
+              "$ref": "#/components/schemas/PolicySummary"
+            },
+            "type": "array",
+            "title": "Policies"
+          }
+        },
+        "type": "object",
+        "required": [
+          "policies"
+        ],
+        "title": "PolicyList"
+      },
       "PolicyRef": {
         "properties": {
           "name": {
@@ -3076,6 +2986,98 @@
           "orphanFileRemoval"
         ],
         "title": "PolicyRefs"
+      },
+      "PolicySummary": {
+        "properties": {
+          "database": {
+            "type": "string",
+            "title": "Database"
+          },
+          "databaseName": {
+            "type": "string",
+            "title": "Databasename"
+          },
+          "team": {
+            "type": "string",
+            "title": "Team"
+          },
+          "teamName": {
+            "type": "string",
+            "title": "Teamname"
+          },
+          "environment": {
+            "type": "string",
+            "title": "Environment"
+          },
+          "role": {
+            "type": "string",
+            "title": "Role",
+            "description": "Your role in the database's team."
+          },
+          "exists": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Exists",
+            "description": "Whether maintenance policies are attached to the database's catalog; null where Maintenance is not enabled and cannot read them."
+          },
+          "schedule": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Schedule"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "tables": {
+            "type": "integer",
+            "title": "Tables",
+            "description": "Tables seen by the last runs."
+          },
+          "attention": {
+            "type": "integer",
+            "title": "Attention",
+            "description": "Tables that need attention or failed."
+          },
+          "inspected": {
+            "type": "boolean",
+            "title": "Inspected"
+          },
+          "lastRun": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RunSummary"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "database",
+          "databaseName",
+          "team",
+          "teamName",
+          "environment",
+          "role",
+          "exists",
+          "schedule",
+          "tables",
+          "attention",
+          "inspected",
+          "lastRun"
+        ],
+        "title": "PolicySummary",
+        "description": "A database's policy: the parent of its exclusions and its schedule."
       },
       "PolicyTypeInfo": {
         "properties": {

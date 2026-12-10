@@ -732,7 +732,7 @@ async function openEditor(node, box) {
     if (!await confirmDialog(`Merge ${name} into main?`, 'Acceptance and production build main.', 'Merge')) return;
     button.disabled = true;
     try {
-      const result = await api(`/projects/${id}/merge`, {method: 'POST', body: JSON.stringify({branch: name, revision: loaded?.revision})});
+      const result = await api(`/projects/${id}/merge`, {method: 'POST', body: JSON.stringify({branch: name, expectedRevision: loaded?.revision})});
       say((result.merged ? `Merged ${name} into main @ ${result.revision.slice(0, 7)}.` : `main already contains ${name}.`)
         + (result.hint ? ' The pipeline shows main once main is built in Development.' : ''));
       const development = project.environments.find(e => e.environment === 'development');

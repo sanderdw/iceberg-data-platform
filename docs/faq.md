@@ -60,7 +60,7 @@ Polaris vends short-lived storage credentials, limited to one table's location a
 
 ### A package I installed is gone.
 
-Packages you install with marimo's package installer go to `/tmp/packages` and disappear when the notebook container stops. Add permanent dependencies to the notebook image. See [notebooks](notebooks.md).
+Packages you install with marimo's package installer go to `/tmp/packages` and disappear when the session stops. Add permanent dependencies to the notebook image. See [notebooks](notebooks.md).
 
 ### Can two people edit the same notebook?
 

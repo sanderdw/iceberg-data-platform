@@ -328,7 +328,7 @@ kubectl -n iceberg logs job/keycloak-bootstrap
   controller. Check the DNS record and `kubectl -n iceberg describe certificaterequest`.
 - **Sign-in fails with "Invalid redirect URI":** the browser address differs from the one at the first
   install. `baseDomain` and the hosts are fixed once Keycloak has imported its realm.
-- **A notebook does not start:** the first notebook on a node pulls a large image. Raise
+- **A session does not start:** the first session on a node pulls a large image. Raise
   `notebooks.startSeconds`, and check `kubectl -n iceberg-notebooks get events`.
 
 ## Uninstall

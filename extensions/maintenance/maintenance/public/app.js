@@ -276,12 +276,12 @@ async function render(keep = false, poll = false) {
 }
 function go(hash, message) { if (message) flash = message; if (location.hash === hash) render(true); else location.hash = hash; }
 
-async function startRun(database, mode, tables) {
-  if (mode === 'maintain' && !await confirmDialog(`Run maintenance on ${database.name}?`,
+async function startRun(policy, mode, tables) {
+  if (mode === 'maintain' && !await confirmDialog(`Run maintenance on ${policy.databaseName}?`,
     `Applies the policy now in ${LABELS[database.environment]}, as ${teamName(database.team)}'s service account. Expired snapshots can no longer be used for time travel.`,
     'Run maintenance', true)) return;
   try {
-    const run = await send(`/databases/${database.id}/runs`, 'POST', {mode, tables: tables || null});
+    const run = await send(`/databases/${policy.database}/runs`, 'POST', {mode, tables: tables || null});
     go(`#/runs/${run.id}`, [`${MODES[mode]} started.`]);
   } catch (error) { failure(error); }
 }
@@ -293,7 +293,7 @@ async function renderHome(token) {
   if (route.team) query.set('team', route.team);
   if (route.environment) query.set('environment', route.environment);
   const tableQuery = new URLSearchParams([...query, ['limit', TABLE_LIMIT]]);
-  const [{databases}, {tables, total}] = await Promise.all([api(`/databases?${query}`), api(`/tables?${tableQuery}`)]);
+  const [{policies}, {tables, total}] = await Promise.all([api(`/policies?${query}`), api(`/tables?${tableQuery}`)]);
   if (token !== renderToken) return;
   const setFilter = changes => {
     const next = new URLSearchParams({team: route.team, environment: route.environment, attention: route.attention ? '1' : '', ...changes});
@@ -302,7 +302,7 @@ async function renderHome(token) {
   };
   const needs = tables.filter(t => ['attention', 'failed'].includes(t.state));
   const shown = route.attention ? needs : tables;
-  const runsBusy = databases.some(d => ACTIVE.has(d.lastRun?.status));
+  const runsBusy = policies.some(d => ACTIVE.has(d.lastRun?.status));
   const filters = h('div', {class: 'filters'},
     me.memberships.length > 1 && h('select', {class: 'pill', 'aria-label': 'Team', onchange: e => setFilter({team: e.target.value})},
       h('option', {value: '', text: 'All teams'}),
@@ -316,22 +316,22 @@ async function renderHome(token) {
   paint(runsBusy,
     heading('Maintenance', h('h1', {text: 'Table health'}),
       'Snapshots, small files and delete files in your teams\' Iceberg databases, and the policies that keep them in check. Runs act as each team\'s service account.'),
-    live('filters', filters), live('stats', statsRow(databases, total, needs)),
+    live('filters', filters), live('stats', statsRow(policies, total, needs)),
     live('limit', total > tables.length && h('div', {class: 'alert', text: `Showing the first ${number.format(tables.length)} of ${number.format(total)} tables. Choose a team or an environment, or open a database, to see the rest.`})),
-    live('tables', tables.length ? tableList(shown) : emptyState(databases)),
-    live('databases', databasesCard(databases)),
+    live('tables', tables.length ? tableList(shown) : emptyState(policies)),
+    live('databases', databasesCard(policies)),
     h('div', {class: 'spaced-top'}, agentCard()));
   if (runsBusy) schedulePoll(4000);
 }
 
-function statsRow(databases, total, needs) {
-  const runs = databases.map(d => d.lastRun).filter(Boolean);
+function statsRow(policies, total, needs) {
+  const runs = policies.map(d => d.lastRun).filter(Boolean);
   const expired = runs.reduce((sum, r) => sum + (r.summary?.totals?.snapshotsExpired || 0), 0);
   const compacted = runs.reduce((sum, r) => sum + (r.summary?.totals?.filesCompacted || 0), 0);
-  const policies = databases.filter(d => d.policy).length;
+  const withPolicy = policies.filter(d => d.exists).length;
   return h('div', {class: 'stats'},
     h('div', {class: 'stat'}, h('span', {class: 'label', text: 'Tables'}), h('span', {class: 'value', text: number.format(total)}),
-      h('span', {class: 'sub', text: `${databases.length} databases · ${policies} with a policy`})),
+      h('span', {class: 'sub', text: `${policies.length} databases · ${withPolicy} with a policy`})),
     h('div', {class: 'stat'}, h('span', {class: 'label'}, needs.length ? h('i', {class: 'status-dot warning', 'aria-hidden': 'true'}) : null, 'Needs attention'), h('span', {class: 'value', text: number.format(needs.length)}),
       h('span', {class: 'sub', text: needs.length ? 'Small files, snapshots or deletes' : 'All tables are in shape'})),
     h('div', {class: 'stat'}, h('span', {class: 'label', text: 'Expired in the last runs'}), h('span', {class: 'value', text: number.format(expired)}),
@@ -368,8 +368,8 @@ function tableList(tables, withDatabase = true) {
       h('td', {class: 'wide'}, lastRunCell(t))))))));
 }
 
-function emptyState(databases) {
-  const first = databases.find(d => isWriter(d.role) && enabledIn(d.team).includes(d.environment));
+function emptyState(policies) {
+  const first = policies.find(d => isWriter(d.role) && enabledIn(d.team).includes(d.environment));
   return h('section', {class: 'card empty-state'},
     h('h2', {text: 'No table health yet: check your tables first'}),
     h('p', {text: 'A health check reads every table\'s snapshots, files and delete files from the catalog, and changes nothing. Then a team administrator sets a policy per database: how long history stays, how big files should be and when maintenance runs.'}),
@@ -377,20 +377,20 @@ function emptyState(databases) {
       h('li', {}, h('span', {text: '1'}), 'Enable an environment'),
       h('li', {}, h('span', {text: '2'}), 'Check a database\'s health'),
       h('li', {}, h('span', {text: '3'}), 'Set a policy and a schedule')),
-    first ? h('div', {class: 'actions'}, h('button', {type: 'button', class: 'button primary', text: `Check ${first.name}`, onclick: () => startRun(first, 'inspect')}))
-      : databases.length ? h('p', {class: 'small-print'}, 'Enable Maintenance for an environment in ', h('a', {href: IcebergSettings.href(), text: 'Settings'}), ' to check its databases.')
+    first ? h('div', {class: 'actions'}, h('button', {type: 'button', class: 'button primary', text: `Check ${first.databaseName}`, onclick: () => startRun(first, 'inspect')}))
+      : policies.length ? h('p', {class: 'small-print'}, 'Enable Maintenance for an environment in ', h('a', {href: IcebergSettings.href(), text: 'Settings'}), ' to check its databases.')
       : h('p', {class: 'small-print', text: 'Your teams have no databases yet.'}));
 }
 
-function databasesCard(databases) {
-  if (!databases.length) return null;
+function databasesCard(policies) {
+  if (!policies.length) return null;
   return h('section', {class: 'card table-scroll spaced-top'},
     h('div', {class: 'section-title'}, h('h2', {text: 'Databases'}), h('span', {class: 'small-print', text: 'Policies live in Apache Polaris'})),
     labelCells(h('table', {class: 'responsive'},
       h('thead', {}, h('tr', {}, ['Database', 'Policy', 'Schedule (UTC)', 'Tables', 'Last run'].map((t, i) => h('th', {scope: 'col', class: i === 3 ? 'number' : null, text: t})))),
-      h('tbody', {}, databases.map(d => h('tr', {},
-        h('td', {class: 'name-cell wide'}, h('a', {href: `#/databases/${d.id}`, text: d.name}), h('p', {text: `${d.teamName} · ${LABELS[d.environment]}`})),
-        h('td', {}, d.policy ? chip('success', 'Policy') : d.policy === false ? chip('idle', 'No policy') : h('span', {class: 'muted small', title: 'Maintenance is not enabled here, so it cannot read the policies.', text: '—'})),
+      h('tbody', {}, policies.map(d => h('tr', {},
+        h('td', {class: 'name-cell wide'}, h('a', {href: `#/databases/${d.database}`, text: d.databaseName}), h('p', {text: `${d.teamName} · ${LABELS[d.environment]}`})),
+        h('td', {}, d.exists ? chip('success', 'Policy') : d.exists === false ? chip('idle', 'No policy') : h('span', {class: 'muted small', title: 'Maintenance is not enabled here, so it cannot read the policies.', text: '—'})),
         h('td', {class: 'mono'}, d.schedule ? (d.schedule.enabled ? d.schedule.cron : `${d.schedule.cron} (paused)`) : h('span', {class: 'muted', text: '—'})),
         h('td', {class: 'number'}, number.format(d.tables), d.attention ? h('div', {class: 'reasons', text: `${d.attention} need attention`}) : null),
         h('td', {class: 'wide'}, d.lastRun ? h('div', {class: 'run-cell'}, h('a', {href: `#/runs/${d.lastRun.id}`}, runChip(d.lastRun.status)),
@@ -414,12 +414,12 @@ function agentCard() {
 
 // One database: its tables, policy and runs
 async function renderDatabase(token) {
-  const [{databases}, {tables, total}, policy, {runs}] = await Promise.all([api('/databases'), api(`/tables?database=${route.id}&limit=${TABLE_LIMIT}`),
+  const [{policies}, {tables, total}, policy, {runs}] = await Promise.all([api('/policies'), api(`/tables?database=${route.id}&limit=${TABLE_LIMIT}`),
     readPolicy(route.id), api(`/databases/${route.id}/runs?limit=10`)]);
   if (token !== renderToken) return;
-  const d = databases.find(x => x.id === route.id);
+  const d = policies.find(x => x.database === route.id);
   if (!d) throw new Error('No such database in your teams.');
-  crumbs([`${d.teamName} · ${d.name}`]);
+  crumbs([`${d.teamName} · ${d.databaseName}`]);
   const active = runs.find(r => ACTIVE.has(r.status));
   const enabled = enabledIn(d.team).includes(d.environment);
   const blocked = !enabled ? 'Not enabled in this environment.' : active ? 'A run is in progress.' : '';
@@ -433,8 +433,8 @@ async function renderDatabase(token) {
   };
   watchStatus(runs[0], runs[0] && `${MODES[runs[0].mode]}: ${runs[0].status}.`);
   paint(Boolean(active),
-    heading(`${d.teamName} · ${LABELS[d.environment]}`, h('h1', {text: d.name}), null,
-      h('a', {class: 'button', href: `#/databases/${d.id}/policy`, text: isAdmin(d.role) ? 'Edit policy' : 'Policy'}),
+    heading(`${d.teamName} · ${LABELS[d.environment]}`, h('h1', {text: d.databaseName}), null,
+      h('a', {class: 'button', href: `#/databases/${d.database}/policy`, text: isAdmin(d.role) ? 'Edit policy' : 'Policy'}),
       button('inspect', 'Check health', 'button'), button('dry-run', 'Dry run', 'button'), button('maintain', 'Run maintenance', 'button primary')),
     enabled ? null : IcebergSettings.notice(membership(d.team), d.environment),
     live('status', h('div', {class: 'status-line spaced'}, policy?.exists ? chip('success', 'Policy') : chip('idle', policy ? 'No policy' : 'Policies unknown'),
@@ -505,7 +505,7 @@ function policySummary(policy, d) {
     policy.exclusions.length ? h('p', {class: 'small-print', text: `Excluded: ${policy.exclusions.map(exclusionText).join(', ')}`}) : null,
     foreign.length ? h('p', {class: 'small-print', text: `Set by another tool: ${foreign.map(p => `${p.namespace}.${p.name}`).join(', ')}`}) : null,
     !policy.exists && h('p', {class: 'small-print', text: 'No policy yet. These are the defaults a new policy starts with; a type without a policy is not maintained.'}),
-    h('a', {class: 'button small', href: `#/databases/${d.id}/policy`, text: isAdmin(d.role) ? (policy.exists ? 'Edit policy' : 'Create policy') : 'Open policy'}));
+    h('a', {class: 'button small', href: `#/databases/${d.database}/policy`, text: isAdmin(d.role) ? (policy.exists ? 'Edit policy' : 'Create policy') : 'Open policy'}));
 }
 
 // A database's schedule: one per database, set and removed on its own (PUT and DELETE …/schedule). It applies the
@@ -525,11 +525,11 @@ function scheduleCard(policy, d) {
   const result = h('div', {class: 'result', role: 'alert'});
   const save = async event => {
     event.preventDefault();
-    try { await send(`/databases/${d.id}/schedule`, 'PUT', {cron: cron.value.trim(), enabled: enabled.getAttribute('aria-checked') === 'true'}); go(location.hash, ['Schedule saved.']); }
+    try { await send(`/databases/${d.database}/schedule`, 'PUT', {cron: cron.value.trim(), enabled: enabled.getAttribute('aria-checked') === 'true'}); go(location.hash, ['Schedule saved.']); }
     catch (error) { formError(result, error, {invalid_cron: cron}); }
   };
   const remove = async () => {
-    try { await send(`/databases/${d.id}/schedule`, 'DELETE'); go(location.hash, ['Schedule removed.']); } catch (error) { formError(result, error); }
+    try { await send(`/databases/${d.database}/schedule`, 'DELETE'); go(location.hash, ['Schedule removed.']); } catch (error) { formError(result, error); }
   };
   return h('section', {class: 'card'}, h('h2', {text: 'Schedule'}),
     s ? scheduleFacts(s) : h('p', {class: 'small', text: 'Not scheduled. Maintenance runs only when someone starts it.'}),
@@ -562,13 +562,13 @@ function numberInput(value, min, max, disabled, onchange) {
 function field(label, control, help) { return h('label', {class: 'field'}, h('span', {text: label}), control, help && h('span', {class: 'help', text: help})); }
 
 async function renderPolicy(token) {
-  const [{databases}, {tables}, policy] = await Promise.all([api('/databases'), api(`/tables?database=${route.id}&limit=${TABLE_LIMIT}`), readPolicy(route.id)]);
+  const [{policies}, {tables}, policy] = await Promise.all([api('/policies'), api(`/tables?database=${route.id}&limit=${TABLE_LIMIT}`), readPolicy(route.id)]);
   if (token !== renderToken) return;
-  const d = databases.find(x => x.id === route.id);
+  const d = policies.find(x => x.database === route.id);
   if (!d) throw new Error('No such database in your teams.');
-  crumbs([`${d.teamName} · ${d.name}`, `#/databases/${d.id}`], ['Policy']);
+  crumbs([`${d.teamName} · ${d.databaseName}`, `#/databases/${d.database}`], ['Policy']);
   if (!policy) {
-    fill($('#content'), heading(`${d.teamName} · ${LABELS[d.environment]}`, h('h1', {text: `Policy of ${d.name}`}), null),
+    fill($('#content'), heading(`${d.teamName} · ${LABELS[d.environment]}`, h('h1', {text: `Policy of ${d.databaseName}`}), null),
       IcebergSettings.notice(membership(d.team), d.environment),
       h('section', {class: 'card'}, h('p', {class: 'small', text: 'Its policies are Apache Polaris policies that Maintenance reads and writes as the team\'s service account, so Maintenance is enabled here first.'})));
     return;
@@ -668,21 +668,21 @@ async function renderPolicy(token) {
     // The versions read: Polaris refuses a type someone changed since. The schedule is set on the database's page.
     const expectedVersions = Object.fromEntries(Object.entries(policy.policies).map(([key, p]) => [key, p ? p.version : null]));
     try {
-      await send(`/databases/${d.id}/policy`, 'PATCH', {settings: s, exclusions, expectedVersions});
-      go(`#/databases/${d.id}`, [policy.exists ? 'Policy saved.' : 'Policy created. Set a schedule to maintain this database regularly.']);
+      await send(`/databases/${d.database}/policy`, 'PATCH', {settings: s, exclusions, expectedVersions});
+      go(`#/databases/${d.database}`, [policy.exists ? 'Policy saved.' : 'Policy created. Set a schedule to maintain this database regularly.']);
     } catch (error) {
       formError(result, error.code === 'revision_conflict' ? Object.assign(error, {message: `${error.message} Reload the page to see the changes.`}) : error);
     }
   };
   const remove = async () => {
-    if (!await confirmDialog(`Remove the policy of ${d.name}?`, 'Its Polaris policies are detached from the database, the ones Maintenance created are deleted with its exclusions, and the schedule goes too. Policies other tools attached to namespaces or tables stay. Table health and past runs stay.', 'Remove policy', true)) return;
-    try { await send(`/databases/${d.id}/policy`, 'DELETE'); go(`#/databases/${d.id}`, ['Policy removed.']); } catch (error) { formError(result, error); }
+    if (!await confirmDialog(`Remove the policy of ${d.databaseName}?`, 'Its Polaris policies are detached from the database, the ones Maintenance created are deleted with its exclusions, and the schedule goes too. Policies other tools attached to namespaces or tables stay. Table health and past runs stay.', 'Remove policy', true)) return;
+    try { await send(`/databases/${d.database}/policy`, 'DELETE'); go(`#/databases/${d.database}`, ['Policy removed.']); } catch (error) { formError(result, error); }
   };
   const enabled = enabledIn(d.team).includes(d.environment);
   // Save submits the settings' form, so the browser checks each number's bounds first.
   const form = h('form', {id: 'policy-form', class: 'policy-form', onsubmit: save}, sections);
   fill($('#content'),
-    heading(`${d.teamName} · ${LABELS[d.environment]}`, h('h1', {text: `Policy of ${d.name}`}),
+    heading(`${d.teamName} · ${LABELS[d.environment]}`, h('h1', {text: `Policy of ${d.databaseName}`}),
       admin ? 'Applies to every table in the database, except where an exclusion or a policy on a namespace or table overrides it.' : 'Only a team administrator changes the policy.',
       isWriter(d.role) && h('button', {type: 'button', class: 'button', text: 'Dry run', disabled: !enabled, title: enabled ? 'Plans the saved policies' : 'Not enabled in this environment.', onclick: () => startRun(d, 'dry-run')}),
       admin && policy.exists && h('button', {type: 'button', class: 'button danger', text: 'Remove', onclick: remove}),
@@ -695,7 +695,7 @@ async function renderPolicy(token) {
       h('div', {class: 'stack'},
         h('section', {class: 'card'}, h('h2', {text: 'Schedule'}),
           policy.schedule ? scheduleFacts(policy.schedule) : h('p', {class: 'small', text: 'Not scheduled. Maintenance runs only when someone starts it.'}),
-          h('a', {class: 'button small', href: `#/databases/${d.id}`, text: !admin || !policy.exists ? 'Back to database' : policy.schedule ? 'Change the schedule' : 'Set the schedule'})),
+          h('a', {class: 'button small', href: `#/databases/${d.database}`, text: !admin || !policy.exists ? 'Back to database' : policy.schedule ? 'Change the schedule' : 'Set the schedule'})),
         h('section', {class: 'card estimate'}, h('div', {class: 'section-title'}, h('h2', {text: 'From the last check'}),
           h('span', {class: 'small-print', text: tables.length ? 'Estimated' : 'No health yet'})), estimate,
           h('p', {class: 'small-print', text: 'A dry run plans the saved policies exactly and changes nothing.'})),
@@ -715,7 +715,7 @@ async function renderTable(token) {
   const t = await api(`/databases/${route.id}/tables/${encodeURIComponent(route.table)}`);
   if (token !== renderToken) return;
   crumbs([`${teamName(t.team)} · ${t.databaseName}`, `#/databases/${t.database}`], [t.name]);
-  const health = t.health || {}, d = {id: t.database, name: t.databaseName, team: t.team, environment: t.environment};
+  const health = t.health || {}, d = {database: t.database, databaseName: t.databaseName, team: t.team, environment: t.environment};
   const writer = isWriter(t.role), enabled = enabledIn(t.team).includes(t.environment);
   const [namespace, ...rest] = t.name.split('.');
   fill($('#content'),

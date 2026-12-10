@@ -460,10 +460,10 @@
         }
       }
     },
-    "/api/v1/teams/{team}/environments/{environment}/agent-models": {
+    "/api/v1/teams/{team}/environments/{environment}/agent-setup": {
       "get": {
         "summary": "The semantic models the agent answers from for a team, and the LLMs a run may choose",
-        "operationId": "listAgentModels",
+        "operationId": "getAgentSetup",
         "parameters": [
           {
             "name": "team",
@@ -496,7 +496,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/AgentModels"
+                  "$ref": "#/components/schemas/AgentSetup"
                 }
               }
             }
@@ -1522,10 +1522,10 @@
         }
       }
     },
-    "/api/v1/question-sets/{questionSet}/compare-llm-models": {
+    "/api/v1/question-sets/{questionSet}/llm-comparison": {
       "post": {
-        "summary": "One run per LLM, to compare them with compare_runs",
-        "operationId": "compareLlmModels",
+        "summary": "Start one run per LLM, to compare them with compare_runs; each run costs LLM calls",
+        "operationId": "runLlmComparison",
         "parameters": [
           {
             "name": "questionSet",
@@ -1543,7 +1543,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/CompareInput"
+                "$ref": "#/components/schemas/LlmComparisonInput"
               }
             }
           }
@@ -1642,10 +1642,10 @@
         }
       }
     },
-    "/api/v1/question-sets/{questionSet}/measure-semantic-model": {
+    "/api/v1/question-sets/{questionSet}/semantic-model-uplift": {
       "post": {
-        "summary": "What the semantic model adds: one run with it and one with only the table schemas",
-        "operationId": "measureSemanticModel",
+        "summary": "Start two runs, with the semantic model and with only the table schemas, to see what it adds; both cost LLM calls",
+        "operationId": "runSemanticModelUplift",
         "parameters": [
           {
             "name": "questionSet",
@@ -1681,7 +1681,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Measurement"
+                  "$ref": "#/components/schemas/UpliftRuns"
                 }
               }
             }
@@ -2750,7 +2750,7 @@
                   "enum": [
                     "open",
                     "dismissed",
-                    "promoted"
+                    "added"
                   ],
                   "type": "string"
                 },
@@ -2988,10 +2988,10 @@
         }
       }
     },
-    "/api/v1/reviews/{review}/promote": {
+    "/api/v1/reviews/{review}/add-to-question-set": {
       "post": {
-        "summary": "Turn a reviewed conversation into a case of a question set",
-        "operationId": "promoteReview",
+        "summary": "Turn a reviewed conversation into a case of a question set, as a new version",
+        "operationId": "addReviewToQuestionSet",
         "parameters": [
           {
             "name": "review",
@@ -3009,7 +3009,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/PromoteInput"
+                "$ref": "#/components/schemas/AddReviewInput"
               }
             }
           }
@@ -3020,7 +3020,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Promotion"
+                  "$ref": "#/components/schemas/AddedReview"
                 }
               }
             }
@@ -3111,42 +3111,73 @@
   },
   "components": {
     "schemas": {
-      "AgentModels": {
+      "AddReviewInput": {
         "properties": {
-          "semanticModels": {
-            "items": {
-              "$ref": "#/components/schemas/AgentSemanticModel"
-            },
-            "type": "array",
-            "title": "Semanticmodels"
+          "questionSet": {
+            "type": "string",
+            "pattern": "^qs-[a-f0-9]{24}$",
+            "title": "Questionset"
           },
-          "llmModels": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array",
-            "title": "Llmmodels",
-            "description": "The LLMs a run may choose."
+          "name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[a-z0-9][a-z0-9_-]{0,59}$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
           },
-          "schemaOnly": {
-            "type": "boolean",
-            "title": "Schemaonly",
-            "description": "Whether measure_semantic_model's control arm is allowed."
+          "expect": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expect",
+            "description": "query, refusal, clarify or decline; by default the query the agent ran."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "questionSet"
+        ],
+        "title": "AddReviewInput"
+      },
+      "AddedReview": {
+        "properties": {
+          "review": {
+            "$ref": "#/components/schemas/Review"
+          },
+          "case": {
+            "type": "string",
+            "title": "Case",
+            "description": "The new case's name."
+          },
+          "questionSet": {
+            "$ref": "#/components/schemas/QuestionSetDetail"
           }
         },
         "type": "object",
         "required": [
-          "semanticModels",
-          "llmModels",
-          "schemaOnly"
+          "review",
+          "case",
+          "questionSet"
         ],
-        "title": "AgentModels"
+        "title": "AddedReview"
       },
       "AgentSemanticModel": {
         "properties": {
-          "model": {
+          "semanticModel": {
             "$ref": "#/components/schemas/SemanticModel",
-            "description": "The reference a question set takes as its model."
+            "description": "The reference a question set takes as its semanticModel."
           },
           "name": {
             "type": "string",
@@ -3168,13 +3199,44 @@
         },
         "type": "object",
         "required": [
-          "model",
+          "semanticModel",
           "name",
           "databaseName",
           "environment",
           "shared"
         ],
         "title": "AgentSemanticModel"
+      },
+      "AgentSetup": {
+        "properties": {
+          "semanticModels": {
+            "items": {
+              "$ref": "#/components/schemas/AgentSemanticModel"
+            },
+            "type": "array",
+            "title": "Semanticmodels"
+          },
+          "llmModels": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Llmmodels",
+            "description": "The LLMs a run may choose."
+          },
+          "schemaOnly": {
+            "type": "boolean",
+            "title": "Schemaonly",
+            "description": "Whether run_semantic_model_uplift's control arm is allowed."
+          }
+        },
+        "type": "object",
+        "required": [
+          "semanticModels",
+          "llmModels",
+          "schemaOnly"
+        ],
+        "title": "AgentSetup"
       },
       "Apps": {
         "properties": {
@@ -3355,27 +3417,6 @@
         ],
         "title": "Change"
       },
-      "CompareInput": {
-        "properties": {
-          "llmModels": {
-            "items": {
-              "type": "string",
-              "maxLength": 200
-            },
-            "type": "array",
-            "maxItems": 5,
-            "minItems": 2,
-            "title": "Llmmodels",
-            "description": "The LLMs to compare, from list_agent_models' llmModels."
-          }
-        },
-        "additionalProperties": false,
-        "type": "object",
-        "required": [
-          "llmModels"
-        ],
-        "title": "CompareInput"
-      },
       "ComparedAnswer": {
         "properties": {
           "passed": {
@@ -3484,7 +3525,7 @@
                 "type": "null"
               }
             ],
-            "description": "Only between the two runs of measure_semantic_model: what the semantic model adds."
+            "description": "Only between the two runs of run_semantic_model_uplift: what the semantic model adds."
           }
         },
         "type": "object",
@@ -3952,6 +3993,27 @@
         ],
         "title": "LiveEvaluation"
       },
+      "LlmComparisonInput": {
+        "properties": {
+          "llmModels": {
+            "items": {
+              "type": "string",
+              "maxLength": 200
+            },
+            "type": "array",
+            "maxItems": 5,
+            "minItems": 2,
+            "title": "Llmmodels",
+            "description": "The LLMs to compare, from get_agent_setup's llmModels."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "llmModels"
+        ],
+        "title": "LlmComparisonInput"
+      },
       "Me": {
         "properties": {
           "user": {
@@ -4032,27 +4094,6 @@
         ],
         "title": "Me"
       },
-      "Measurement": {
-        "properties": {
-          "pair": {
-            "type": "string",
-            "title": "Pair"
-          },
-          "control": {
-            "$ref": "#/components/schemas/Run"
-          },
-          "semantic": {
-            "$ref": "#/components/schemas/Run"
-          }
-        },
-        "type": "object",
-        "required": [
-          "pair",
-          "control",
-          "semantic"
-        ],
-        "title": "Measurement"
-      },
       "Membership": {
         "properties": {
           "team": {
@@ -4075,99 +4116,6 @@
           "role"
         ],
         "title": "Membership"
-      },
-      "ModelRef": {
-        "properties": {
-          "database": {
-            "type": "string",
-            "pattern": "^db-[a-f0-9]{32}$",
-            "title": "Database"
-          },
-          "namespace": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array",
-            "maxItems": 20,
-            "minItems": 1,
-            "title": "Namespace"
-          },
-          "name": {
-            "type": "string",
-            "pattern": "^[A-Za-z0-9_-]{1,256}$",
-            "title": "Name"
-          }
-        },
-        "additionalProperties": false,
-        "type": "object",
-        "required": [
-          "database",
-          "namespace",
-          "name"
-        ],
-        "title": "ModelRef"
-      },
-      "PromoteInput": {
-        "properties": {
-          "questionSet": {
-            "type": "string",
-            "pattern": "^qs-[a-f0-9]{24}$",
-            "title": "Questionset"
-          },
-          "name": {
-            "anyOf": [
-              {
-                "type": "string",
-                "pattern": "^[a-z0-9][a-z0-9_-]{0,59}$"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Name"
-          },
-          "expect": {
-            "anyOf": [
-              {
-                "additionalProperties": true,
-                "type": "object"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Expect",
-            "description": "query, refusal, clarify or decline; by default the query the agent ran."
-          }
-        },
-        "additionalProperties": false,
-        "type": "object",
-        "required": [
-          "questionSet"
-        ],
-        "title": "PromoteInput"
-      },
-      "Promotion": {
-        "properties": {
-          "review": {
-            "$ref": "#/components/schemas/Review"
-          },
-          "case": {
-            "type": "string",
-            "title": "Case",
-            "description": "The new case's name."
-          },
-          "questionSet": {
-            "$ref": "#/components/schemas/QuestionSetDetail"
-          }
-        },
-        "type": "object",
-        "required": [
-          "review",
-          "case",
-          "questionSet"
-        ],
-        "title": "Promotion"
       },
       "QuestionSetChange": {
         "properties": {
@@ -4195,10 +4143,10 @@
             ],
             "title": "Description"
           },
-          "model": {
+          "semanticModel": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/ModelRef"
+                "$ref": "#/components/schemas/SemanticModelRef"
               },
               {
                 "type": "null"
@@ -4295,7 +4243,7 @@
             "title": "Agent",
             "description": "The agent under evaluation."
           },
-          "model": {
+          "semanticModel": {
             "$ref": "#/components/schemas/SemanticModel"
           },
           "rubric": {
@@ -4399,7 +4347,7 @@
           "name",
           "description",
           "agent",
-          "model",
+          "semanticModel",
           "rubric",
           "targetDatabase",
           "version",
@@ -4444,8 +4392,8 @@
             "title": "Description",
             "default": ""
           },
-          "model": {
-            "$ref": "#/components/schemas/ModelRef",
+          "semanticModel": {
+            "$ref": "#/components/schemas/SemanticModelRef",
             "description": "The semantic model the expected queries run on."
           },
           "yaml": {
@@ -4474,7 +4422,7 @@
         "required": [
           "team",
           "name",
-          "model",
+          "semanticModel",
           "yaml"
         ],
         "title": "QuestionSetInput"
@@ -4511,7 +4459,7 @@
             "title": "Agent",
             "description": "The agent under evaluation."
           },
-          "model": {
+          "semanticModel": {
             "$ref": "#/components/schemas/SemanticModel"
           },
           "rubric": {
@@ -4582,7 +4530,7 @@
           "name",
           "description",
           "agent",
-          "model",
+          "semanticModel",
           "rubric",
           "targetDatabase",
           "version",
@@ -4675,8 +4623,9 @@
             "type": "string",
             "title": "Answer"
           },
-          "model": {
-            "$ref": "#/components/schemas/SemanticModel"
+          "semanticModel": {
+            "$ref": "#/components/schemas/SemanticModel",
+            "description": "The semantic model the agent answered from."
           },
           "queries": {
             "items": {
@@ -4720,9 +4669,10 @@
             "enum": [
               "open",
               "dismissed",
-              "promoted"
+              "added"
             ],
-            "title": "Status"
+            "title": "Status",
+            "description": "added: made a case of a question set (add_review_to_question_set)."
           },
           "createdAt": {
             "type": "string",
@@ -4763,7 +4713,7 @@
             ],
             "title": "Note"
           },
-          "promotedTo": {
+          "addedTo": {
             "anyOf": [
               {
                 "type": "string"
@@ -4772,8 +4722,8 @@
                 "type": "null"
               }
             ],
-            "title": "Promotedto",
-            "description": "<question set id>:<case name>, once promoted."
+            "title": "Addedto",
+            "description": "<question set id>:<case name>, once added to a question set."
           }
         },
         "type": "object",
@@ -4785,7 +4735,7 @@
           "askedAt",
           "question",
           "answer",
-          "model",
+          "semanticModel",
           "queries",
           "llmModel",
           "traceId",
@@ -4795,7 +4745,7 @@
           "reviewedBy",
           "reviewedAt",
           "note",
-          "promotedTo"
+          "addedTo"
         ],
         "title": "Review"
       },
@@ -4994,7 +4944,7 @@
               }
             ],
             "title": "Pair",
-            "description": "Shared by the two runs of measure_semantic_model."
+            "description": "Shared by the two runs of run_semantic_model_uplift."
           }
         },
         "type": "object",
@@ -5168,7 +5118,7 @@
               }
             ],
             "title": "Pair",
-            "description": "Shared by the two runs of measure_semantic_model."
+            "description": "Shared by the two runs of run_semantic_model_uplift."
           },
           "questionSetName": {
             "type": "string",
@@ -5213,7 +5163,7 @@
             "type": "string",
             "maxLength": 200,
             "title": "Llmmodel",
-            "description": "An LLM the agent should answer with, from list_agent_models' llmModels; empty for its default.",
+            "description": "An LLM the agent should answer with, from get_agent_setup's llmModels; empty for its default.",
             "default": ""
           }
         },
@@ -5342,7 +5292,7 @@
               }
             ],
             "title": "Llmmodel",
-            "description": "An LLM the agent should answer with, from list_agent_models' llmModels; empty for its default."
+            "description": "An LLM the agent should answer with, from get_agent_setup's llmModels; empty for its default."
           },
           "enabled": {
             "anyOf": [
@@ -5372,7 +5322,7 @@
             "type": "string",
             "maxLength": 200,
             "title": "Llmmodel",
-            "description": "An LLM the agent should answer with, from list_agent_models' llmModels; empty for its default.",
+            "description": "An LLM the agent should answer with, from get_agent_setup's llmModels; empty for its default.",
             "default": ""
           },
           "enabled": {
@@ -5455,6 +5405,37 @@
         ],
         "title": "SemanticModel"
       },
+      "SemanticModelRef": {
+        "properties": {
+          "database": {
+            "type": "string",
+            "pattern": "^db-[a-f0-9]{32}$",
+            "title": "Database"
+          },
+          "namespace": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 20,
+            "minItems": 1,
+            "title": "Namespace"
+          },
+          "name": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{1,256}$",
+            "title": "Name"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "database",
+          "namespace",
+          "name"
+        ],
+        "title": "SemanticModelRef"
+      },
       "Uplift": {
         "properties": {
           "questions": {
@@ -5490,6 +5471,27 @@
           "byKind"
         ],
         "title": "Uplift"
+      },
+      "UpliftRuns": {
+        "properties": {
+          "pair": {
+            "type": "string",
+            "title": "Pair"
+          },
+          "control": {
+            "$ref": "#/components/schemas/Run"
+          },
+          "semantic": {
+            "$ref": "#/components/schemas/Run"
+          }
+        },
+        "type": "object",
+        "required": [
+          "pair",
+          "control",
+          "semantic"
+        ],
+        "title": "UpliftRuns"
       },
       "User": {
         "properties": {

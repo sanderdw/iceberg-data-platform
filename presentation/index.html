@@ -439,7 +439,7 @@
         <tr><td class="mono">list_semantic_models · describe_semantic_model</td><td>Datasets, joins, agreed metrics and AI context · a summary, searchable, for large models</td></tr>
         <tr><td class="mono">query_semantic_model</td><td>Answers from the agreed metrics and joins, read with the user's own grants</td></tr>
         <tr><td class="mono">list_dimension_values · preview_rows</td><td>Exact filter values and up to 100 rows at any snapshot</td></tr>
-        <tr><td class="mono">run_sql_read · run_sql_write</td><td>Isolated DuckDB <code>sql-worker</code> + saved queries in RustFS, with your own grants</td></tr>
+        <tr><td class="mono">query_sql · execute_sql</td><td>Isolated DuckDB <code>sql-worker</code> + saved queries in RustFS, with your own grants</td></tr>
         <tr><td class="mono">list · create · update · delete_share</td><td>Team administrators only · sharing a model adds its tables</td></tr>
         <tr><td class="mono">create · rename · delete_database</td><td>Team administrators only · delete needs the exact name</td></tr>
       </tbody></table>
@@ -516,7 +516,7 @@
       <li>Revoking a membership stops affected sessions within 30 seconds.</li>
       <li>A data share holds one read grant per table, view or semantic model. A receiving team never gets administration; an external secret is shown once, never stored. A listing in the data catalog publishes metadata only.</li>
       <li>MCP accepts only tokens issued to the server's own client, such as <code>iceberg-user-mcp</code>, verified on every call: an agent never holds more than its user.</li>
-      <li>Extensions get no platform secrets or storage keys: team admins enable them per environment and platform admins can revoke them. Container runs and notebooks are isolated by dedicated launchers (or Kubernetes namespaces).</li>
+      <li>Extensions get no platform secrets or storage keys: team admins enable them per environment and platform admins can revoke them. Container runs and notebook sessions are isolated by dedicated launchers (or Kubernetes namespaces).</li>
     </ul>
   </div>
 </section>
@@ -539,7 +539,7 @@
 <section class="shot-slide">
   <div class="head"><span class="label">03 · Demo · SQL workbench</span><h2>The team checks the tables with SQL, in the browser</h2></div>
   <div class="fig"><img class="shot" src="screenshots/78-user-sql-workbench.png" alt="SQL workbench in the user portal: a read-only DuckDB query on grid-sensors joins the congestion outlook to assets, feeders and substations and counts the offtake congestion points per substation, with the result grid below"></div>
-  <aside class="notes">The SQL page of the user portal runs DuckDB SQL on the team's databases and received shares, with the user's own grants. It starts in Read-only; writers switch to Write to create and change tables and views. Queries run in the sql-worker container, on an internal network with only Polaris, RustFS and the user portal: no internet, no platform secrets, and CREATE SECRET is refused. Saved queries are kept per team in RustFS, and results export as CSV or Parquet. AI agents get the same with run_sql_read and run_sql_write. This is ad-hoc SQL; the agreed answer comes from the semantic model on the next slide.</aside>
+  <aside class="notes">The SQL page of the user portal runs DuckDB SQL on the team's databases and received shares, with the user's own grants. It starts in Read-only; writers switch to Write to create and change tables and views. Queries run in the sql-worker container, on an internal network with only Polaris, RustFS and the user portal: no internet, no platform secrets, and CREATE SECRET is refused. Saved queries are kept per team in RustFS, and results export as CSV or Parquet. AI agents get the same with query_sql and execute_sql. This is ad-hoc SQL; the agreed answer comes from the semantic model on the next slide.</aside>
 </section>
 
 <section>

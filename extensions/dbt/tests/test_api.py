@@ -271,7 +271,7 @@ def test_staged_run_contains_generated_profiles_and_platform_macros(stack):
     assert all(m.uid == 10001 for m in staged.getmembers())
 
 
-def test_pipeline_graph_and_lineage(stack):
+def test_pipeline_graph_and_node_lineage(stack):
     id = create(stack)["id"]
     enable(stack)
     empty = stack.call("GET", f"/projects/{id}/pipeline", "carol").json()
@@ -298,10 +298,11 @@ def test_pipeline_graph_and_lineage(stack):
     assert seconds(detail["lastRunAt"]) == seconds(run["finishedAt"])
     unknown = stack.call("GET", f"/projects/{id}/nodes/model.shop.nope", "carol")
     assert (unknown.status_code, unknown.json()["code"]) == (404, "unknown_node")
-    lineage = stack.call("GET", f"/projects/{id}/lineage/model.shop.regions_per_country", "carol").json()
+    lineage = stack.call("GET", f"/projects/{id}/nodes/model.shop.regions_per_country/lineage", "carol").json()
     assert {n["id"] for n in lineage["upstream"]} == {"model.shop.stg_regions", "seed.shop.regions",
                                                        "source.shop.raw.events"}
-    assert stack.call("GET", f"/projects/{id}/lineage/model.shop.stg_regions?depth=21", "carol").json()["code"] == \
+    assert stack.call("GET", f"/projects/{id}/nodes/model.shop.stg_regions/lineage?depth=21",
+                      "carol").json()["code"] == \
         "invalid_request"
 
 
@@ -593,7 +594,8 @@ def test_tools_return_what_the_api_returns(stack):
             ("get_pipeline_graph", {"project": id}, f"/projects/{id}/pipeline"),
             ("get_pipeline_graph", {"project": id, "ref": "wip"}, f"/projects/{id}/pipeline?ref=wip"),
             ("get_node", {"project": id, "node": node}, f"/projects/{id}/nodes/{node}"),
-            ("get_lineage", {"project": id, "node": node, "depth": 1}, f"/projects/{id}/lineage/{node}?depth=1")):
+            ("get_node_lineage", {"project": id, "node": node, "depth": 1},
+             f"/projects/{id}/nodes/{node}/lineage?depth=1")):
         wait_for(stack, stack.services.store.runs(id)[0]["id"], lambda r: r["status"] == "success")
         assert stack.tool(tool, "carol", **arguments) == stack.call("GET", path, "carol").json(), tool
     assert list(stack.tool("list_projects")) == ["projects"] and list(stack.tool("list_runs", project=id)) == ["runs"]
@@ -620,7 +622,7 @@ def test_tools_return_what_the_api_returns(stack):
         stack.tool("delete_project", project=id, confirm_name="nope")
     wait_for(stack, held["id"], lambda r: r["status"] == "cancelled")
     stack.launcher.hold = False
-    merged = stack.tool("merge_to_main", project=id, branch="wip", revision=commit["revision"])
+    merged = stack.tool("merge_to_main", project=id, branch="wip", expected_revision=commit["revision"])
     assert merged["merged"] is True
     assert stack.tool("delete_branch", "bob", project=id, name="wip") == {"deleted": True, "branch": "wip"}
     assert stack.tool("delete_schedule", "bob", schedule=schedule["id"]) == {"deleted": True,
@@ -678,7 +680,7 @@ def test_tool_parameters_and_annotations(stack):
     read = (True, False, True, False)
     for tool in ("whoami", "list_environments", "list_projects", "get_project", "list_files", "read_file",
                  "list_branches", "get_history", "get_diff", "list_runs", "get_run", "get_run_logs",
-                 "list_schedules", "get_pipeline_graph", "get_node", "get_lineage"):
+                 "list_schedules", "get_pipeline_graph", "get_node", "get_node_lineage"):
         assert hints(tool) == read, tool
     for tool in ("delete_project", "delete_branch", "delete_schedule", "disable_environment", "merge_to_main"):
         assert hints(tool) == (False, True, False, False), tool
@@ -941,9 +943,10 @@ def test_only_heads_of_main_reach_production_and_docs(stack):
     reviewed = stack.call("POST", f"/projects/{id}/commits", "bob", json={
         "branch": "wip", "message": "tidy", "expectedRevision": hidden,
         "files": {"models/evil.sql": None, "models/good.sql": "select 2"}}).json()["revision"]
-    stale = stack.call("POST", f"/projects/{id}/merge", "alice", json={"branch": "wip", "revision": hidden})
+    stale = stack.call("POST", f"/projects/{id}/merge", "alice", json={"branch": "wip", "expectedRevision": hidden})
     assert (stale.status_code, stale.json()["code"]) == (409, "revision_conflict")
-    merged = stack.call("POST", f"/projects/{id}/merge", "alice", json={"branch": "wip", "revision": reviewed}).json()
+    merged = stack.call("POST", f"/projects/{id}/merge", "alice", json={"branch": "wip",
+                                                                     "expectedRevision": reviewed}).json()
     assert merged["merged"] is True
 
     def run(body, user="bob"):

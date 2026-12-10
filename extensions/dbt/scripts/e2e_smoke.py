@@ -165,7 +165,7 @@ async def main():
         nodes = {n["id"]: n for n in pipeline["nodes"]}
         orders = nodes[f"model.{name}.country_orders"]
         assert orders["status"] == "success" and orders["tests"]["pass"] >= 1, orders
-        lineage = await reader.call("get_lineage", project=id, node=f"model.{name}.country_orders")
+        lineage = await reader.call("get_node_lineage", project=id, node=f"model.{name}.country_orders")
         assert f"seed.{name}.regions" in {n["id"] for n in lineage["upstream"]}
         node = await reader.call("get_node", project=id, node=f"model.{name}.country_orders")
         assert node["columns"] and node["compiledSql"] and node["lastRunAt"].endswith("Z"), node

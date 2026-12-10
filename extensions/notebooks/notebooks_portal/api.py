@@ -1,5 +1,5 @@
 """REST API v1. Every operation has an MCP tool of the same capability (OPERATIONS), so agents
-and scripts can do everything; the Notebooks page uses the same API with the browser session.
+and scripts can do everything; the Notebooks page uses the same API with the browser's sign-in cookie.
 """
 
 from typing import Annotated, Any, Literal
@@ -16,17 +16,17 @@ OPERATIONS = {
     "enableEnvironment": "enable_environment",
     "disableEnvironment": "disable_environment",
     "listExamples": "list_examples",
+    "listSessions": "list_sessions",
+    "startSession": "start_session",
+    "stopSession": "stop_session",
     "listNotebooks": "list_notebooks",
-    "startNotebook": "start_notebook",
-    "stopNotebook": "stop_notebook",
-    "listNotebookFiles": "list_notebook_files",
-    "createNotebookFile": "create_notebook_file",
-    "copyExampleNotebook": "copy_example_notebook",
+    "createNotebook": "create_notebook",
+    "copyExample": "copy_example",
 }
 
 EnvironmentName = Literal["development", "acceptance", "production"]
 TeamId = Annotated[str, PathParam(pattern=r"^team-[a-f0-9]{32}$")]
-NotebookId = Annotated[str, PathParam(pattern=r"^[a-f0-9]{32}$", description="Notebook id from listNotebooks.")]
+SessionId = Annotated[str, PathParam(pattern=r"^[a-f0-9]{32}$", description="Session id from listSessions.")]
 ExampleId = Annotated[str, PathParam(pattern=r"^[a-z0-9][a-z0-9_.-]{0,80}\.py$")]
 
 
@@ -34,7 +34,7 @@ class Input(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
-class StartNotebookInput(Input):
+class StartSessionInput(Input):
     team: str = Field(pattern=r"^team-[a-f0-9]{32}$")
     environment: EnvironmentName = "development"
     database: str = Field(pattern=r"^db-[a-f0-9]{32}$")
@@ -42,7 +42,7 @@ class StartNotebookInput(Input):
     table: str = Field(default="", max_length=256)
 
 
-class CreateFileInput(Input):
+class CreateNotebookInput(Input):
     name: str = Field(min_length=1, max_length=64)
 
 
@@ -146,7 +146,7 @@ class ExampleList(BaseModel):
     examples: list[ExampleItem]
 
 
-class NotebookSession(BaseModel):
+class Session(BaseModel):
     id: str
     team: str
     teamName: str
@@ -160,28 +160,28 @@ class NotebookSession(BaseModel):
     filesUrl: str
 
 
-class NotebookList(BaseModel):
-    notebooks: list[NotebookSession]
+class SessionList(BaseModel):
+    sessions: list[Session]
 
 
-class StoppedNotebook(BaseModel):
+class StoppedSession(BaseModel):
     deleted: bool
-    notebook: str
+    session: str
 
 
-class NotebookFile(BaseModel):
+class Notebook(BaseModel):
     path: str
     url: str
     modified: float | None = None
 
 
-class NotebookFileList(BaseModel):
-    notebooks: list[NotebookFile]
+class NotebookList(BaseModel):
+    notebooks: list[Notebook]
     examples: list[ExampleItem]
     allFilesUrl: str
 
 
-class CreatedNotebookFile(BaseModel):
+class CreatedNotebook(BaseModel):
     path: str
     url: str
 
@@ -194,7 +194,7 @@ ERRORS = {
         404: "No such resource in your teams",
         409: "Not possible in the current state",
         422: "The request is not valid",
-        429: "Too many notebooks are running",
+        429: "Too many sessions are running",
         500: "Unexpected error",
         502: "The platform refused or failed",
         503: "Temporarily unavailable",
@@ -245,17 +245,17 @@ def router(services, caller_dep):
     async def list_examples(caller: Caller):
         return await services.list_examples(caller)
 
-    @r.get("/notebooks", operation_id="listNotebooks", response_model=NotebookList)
-    async def list_notebooks(
+    @r.get("/sessions", operation_id="listSessions", response_model=SessionList)
+    async def list_sessions(
         caller: Caller,
         team: Annotated[str | None, Query(pattern=r"^team-[a-f0-9]{32}$")] = None,
         environment: EnvironmentName | None = None,
     ):
-        return await services.list_notebooks(caller, team, environment)
+        return await services.list_sessions(caller, team, environment)
 
-    @r.post("/notebooks", operation_id="startNotebook", status_code=201, response_model=NotebookSession)
-    async def start_notebook(data: StartNotebookInput, caller: Caller):
-        return await services.start_notebook(
+    @r.post("/sessions", operation_id="startSession", status_code=201, response_model=Session)
+    async def start_session(data: StartSessionInput, caller: Caller):
+        return await services.start_session(
             caller,
             team=data.team,
             environment=data.environment,
@@ -264,29 +264,29 @@ def router(services, caller_dep):
             table=data.table,
         )
 
-    @r.delete("/notebooks/{notebook}", operation_id="stopNotebook", response_model=StoppedNotebook)
-    async def stop_notebook(notebook: NotebookId, caller: Caller):
-        return await services.stop_notebook(caller, notebook)
+    @r.delete("/sessions/{session}", operation_id="stopSession", response_model=StoppedSession)
+    async def stop_session(session: SessionId, caller: Caller):
+        return await services.stop_session(caller, session)
 
-    @r.get("/notebooks/{notebook}/files", operation_id="listNotebookFiles", response_model=NotebookFileList)
-    async def list_notebook_files(notebook: NotebookId, caller: Caller):
-        return await services.list_files(caller, notebook)
+    @r.get("/sessions/{session}/notebooks", operation_id="listNotebooks", response_model=NotebookList)
+    async def list_notebooks(session: SessionId, caller: Caller):
+        return await services.list_notebooks(caller, session)
 
     @r.post(
-        "/notebooks/{notebook}/files",
-        operation_id="createNotebookFile",
+        "/sessions/{session}/notebooks",
+        operation_id="createNotebook",
         status_code=201,
-        response_model=CreatedNotebookFile,
+        response_model=CreatedNotebook,
     )
-    async def create_notebook_file(notebook: NotebookId, data: CreateFileInput, caller: Caller):
-        return await services.create_file(caller, notebook, data.name)
+    async def create_notebook(session: SessionId, data: CreateNotebookInput, caller: Caller):
+        return await services.create_notebook(caller, session, data.name)
 
     @r.post(
-        "/notebooks/{notebook}/examples/{example}",
-        operation_id="copyExampleNotebook",
-        response_model=CreatedNotebookFile,
+        "/sessions/{session}/examples/{example}",
+        operation_id="copyExample",
+        response_model=CreatedNotebook,
     )
-    async def copy_example_notebook(notebook: NotebookId, example: ExampleId, caller: Caller):
-        return await services.copy_example(caller, notebook, example)
+    async def copy_example(session: SessionId, example: ExampleId, caller: Caller):
+        return await services.copy_example(caller, session, example)
 
     return r

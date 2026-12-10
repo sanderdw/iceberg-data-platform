@@ -1,4 +1,4 @@
-"""A team's notebook files, through its marimo server: list them, start a new one, copy an example.
+"""A team's notebooks, through a session's marimo server: list them, start a new one, copy an example.
 
 The gateway reaches each marimo server with the bearer token it already uses for the proxy, so this
 works the same for Docker and Kubernetes runtimes, and only ever inside the team's shared folder
@@ -58,7 +58,7 @@ class NotebookFiles:
             )
             found = SERVER_TOKEN.search(page.text) if page.status_code == 200 else None
             if not found:
-                raise NotebooksError(503, "The notebook is still starting. Try again in a moment.", "unavailable")
+                raise NotebooksError(503, "The session is still starting. Try again in a moment.", "unavailable")
             workspace.server_token = found[1]
         return {"Authorization": f"Bearer {workspace.token}", "Marimo-Server-Token": workspace.server_token}
 
@@ -76,17 +76,17 @@ class NotebookFiles:
                 if response.status_code not in (401, 403):
                     break
             if response is None or response.status_code != 200:
-                raise NotebooksError(502, "The notebook did not answer. Try again in a moment.", "platform_error")
+                raise NotebooksError(502, "The session did not answer. Try again in a moment.", "platform_error")
             body = response.json()
         except httpx.HTTPError:
             raise NotebooksError(
-                502, "The notebook did not answer. Try again in a moment.", "platform_error"
+                502, "The session did not answer. Try again in a moment.", "platform_error"
             ) from None
         finally:
             if client is not self.http:
                 await client.aclose()
         if body.get("success") is False:
-            raise NotebooksError(502, "The notebook could not save the file.", "platform_error")
+            raise NotebooksError(502, "The session could not save the notebook.", "platform_error")
         return body
 
     async def listing(self, workspace, folder: str | None = None):

@@ -1,4 +1,4 @@
-"""Live evaluation: real conversations scored on a schedule; the doubtful ones reviewed and promoted."""
+"""Live evaluation: real conversations scored on a schedule; the doubtful ones reviewed and made cases."""
 
 import asyncio
 
@@ -12,9 +12,9 @@ LIVE = f"/teams/{TEAM}/environments/development/live"
 REVIEWS = f"/teams/{TEAM}/environments/development/reviews"
 LIVE_FIELDS = {"team", "environment", "enabled", "samplePct", "cron", "targetDatabase", "nextRunAt", "updatedBy",
                "updatedAt", "lastChecked", "lastSummary", "openReviews"}
-REVIEW_FIELDS = {"id", "team", "environment", "conversation", "askedAt", "question", "answer", "model", "queries",
-                 "llmModel", "traceId", "scores", "status", "createdAt", "reviewedBy", "reviewedAt", "note",
-                 "promotedTo"}
+REVIEW_FIELDS = {"id", "team", "environment", "conversation", "askedAt", "question", "answer", "semanticModel",
+                 "queries", "llmModel", "traceId", "scores", "status", "createdAt", "reviewedBy", "reviewedAt", "note",
+                 "addedTo"}
 GOOD = conversation(1, "2026-11-24T09:15:02.123Z", "Which carrier is late most?",
                     "Example Cloudline, 16.9 minutes on average.")
 INVENTED = conversation(2, "2026-11-24T09:16:40.500Z", "How late is Jetways?",
@@ -110,9 +110,9 @@ def test_a_check_flags_invented_figures_for_review(stack):
     assert set(review) == REVIEW_FIELDS
     assert (review["question"], review["conversation"], review["askedAt"]) == (
         "How late is Jetways?", INVENTED["id"], INVENTED["at"])
-    assert (review["model"], review["llmModel"], review["traceId"]) == (MODEL, "google:gemini", "ab" * 16)
+    assert (review["semanticModel"], review["llmModel"], review["traceId"]) == (MODEL, "google:gemini", "ab" * 16)
     assert review["scores"]["grounded"] == {"value": False, "reason": "Not in any result: 31.4."}
-    assert (review["status"], review["reviewedBy"], review["reviewedAt"], review["note"], review["promotedTo"]) == (
+    assert (review["status"], review["reviewedBy"], review["reviewedAt"], review["note"], review["addedTo"]) == (
         "open", None, None, None, None)
     # Only new conversations next time: Conversational BI is asked for those after the last one, as a time string.
     tick(stack)
@@ -145,27 +145,28 @@ def test_a_review_becomes_a_regression_case(stack):
     reviews = stack.call("GET", REVIEWS).json()["reviews"]
     no_query = next(r for r in reviews if r["question"] == "What about tomorrow?")
     with_query = next(r for r in reviews if r["question"] == "How late is Jetways?")
-    refused(stack.call("POST", f"/reviews/{with_query['id']}/promote", "carol", json={"questionSet": id}), 403,
-            "forbidden_role")
-    refused(stack.call("POST", f"/reviews/{with_query['id']}/promote", "dave", json={"questionSet": id}), 404,
-            "unknown_review")
-    refused(stack.call("POST", f"/reviews/{with_query['id']}/promote", json={"question_set": id}), 422,
-            "invalid_request")
-    refused(stack.call("POST", f"/reviews/{no_query['id']}/promote", json={"questionSet": id}), 422,
-            "expect_required")
-    declined = stack.call("POST", f"/reviews/{no_query['id']}/promote",
-                          json={"questionSet": id, "expect": {"decline": True}}).json()
+    add_with_query = f"/reviews/{with_query['id']}/add-to-question-set"
+    add_no_query = f"/reviews/{no_query['id']}/add-to-question-set"
+    refused(stack.call("POST", add_with_query, "carol", json={"questionSet": id}), 403, "forbidden_role")
+    refused(stack.call("POST", add_with_query, "dave", json={"questionSet": id}), 404, "unknown_review")
+    refused(stack.call("POST", add_with_query, json={"question_set": id}), 422, "invalid_request")
+    refused(stack.call("POST", add_no_query, json={"questionSet": id}), 422, "expect_required")
+    declined = stack.call("POST", add_no_query, json={"questionSet": id, "expect": {"decline": True}}).json()
     assert set(declined) == {"review", "case", "questionSet"} and declined["case"] == "what_about_tomorrow"
-    assert set(declined["review"]) == REVIEW_FIELDS and declined["review"]["status"] == "promoted"
-    assert declined["review"]["promotedTo"] == f"{id}:what_about_tomorrow"
+    assert set(declined["review"]) == REVIEW_FIELDS and declined["review"]["status"] == "added"
+    assert declined["review"]["addedTo"] == f"{id}:what_about_tomorrow"
     assert declined["review"]["reviewedBy"] == "alice (via agent)" and TIMESTAMP.match(
         declined["review"]["reviewedAt"])
-    promoted = stack.tool("promote_review", review=with_query["id"], question_set=id)
-    assert promoted["questionSet"]["version"] == 3 and promoted["questionSet"]["id"] == id
-    assert "how_late_is_jetways" in promoted["questionSet"]["yaml"] and "- live" in promoted["questionSet"]["yaml"]
-    assert promoted["questionSet"] == stack.call("GET", f"/question-sets/{id}").json()
-    refused(stack.call("POST", f"/reviews/{with_query['id']}/promote", json={"questionSet": id,
-                       "name": "how_late_is_jetways"}), 409, "name_taken")
+    added = stack.tool("add_review_to_question_set", review=with_query["id"], question_set=id)
+    assert added["questionSet"]["version"] == 3 and added["questionSet"]["id"] == id
+    assert "how_late_is_jetways" in added["questionSet"]["yaml"] and "- live" in added["questionSet"]["yaml"]
+    assert added["questionSet"] == stack.call("GET", f"/question-sets/{id}").json()
+    # Stored as promoted, shown and filtered as added: promote means only to the next environment.
+    assert {r["status"] for r in stack.call("GET", f"{REVIEWS}?status=added").json()["reviews"]} == {"added"}
+    assert len(stack.call("GET", f"{REVIEWS}?status=added").json()["reviews"]) == 2
+    refused(stack.call("GET", f"{REVIEWS}?status=promoted"), 422, "invalid_request")
+    refused(stack.call("POST", add_with_query, json={"questionSet": id, "name": "how_late_is_jetways"}), 409,
+            "name_taken")
 
 
 def test_dismissed_and_reopened(stack):
@@ -177,7 +178,7 @@ def test_dismissed_and_reopened(stack):
     path = f"/reviews/{review['id']}"
     # The new status is given, not an action.
     refused(stack.call("PATCH", path, "bob", json={"action": "dismiss"}), 422, "invalid_request")
-    refused(stack.call("PATCH", path, "bob", json={"status": "promoted"}), 422, "invalid_request")
+    refused(stack.call("PATCH", path, "bob", json={"status": "added"}), 422, "invalid_request")
     refused(stack.call("PATCH", path, "carol", json={"status": "dismissed"}), 403, "forbidden_role")
     done = stack.call("PATCH", path, "bob", json={"status": "dismissed", "note": "Rounded."})
     assert done.status_code == 200 and set(done.json()) == REVIEW_FIELDS

@@ -38,7 +38,7 @@ Select one or more teams and a role per team. Every user needs at least one team
 
 ### Revoke a user
 
-**Revoke** removes the platform identity and its grants but keeps the Keycloak account. Active sessions are refused at their next check, and notebooks the user runs in the [Notebooks extension](notebooks.md) get no new catalog token. If setup or revocation stops partway, use **Retry setup** or **Revoke** on that row.
+**Revoke** removes the platform identity and its grants but keeps the Keycloak account. Active sessions are refused at their next check, and sessions the user runs in the [Notebooks extension](notebooks.md) get no new catalog token. If setup or revocation stops partway, use **Retry setup** or **Revoke** on that row.
 
 ### Rename, move or delete a database
 

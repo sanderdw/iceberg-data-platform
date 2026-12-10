@@ -1,9 +1,9 @@
 """Launch isolated marimo editors as Kubernetes pods in a dedicated notebooks namespace.
 
-The notebooks namespace holds only notebook pods, their storage (one ReadWriteOnce PVC per team
+The notebooks namespace holds only session pods, their storage (one ReadWriteOnce PVC per team
 and environment) and their own Secrets: creating pods there grants nothing else. ExternalName
 Services named polaris, rustfs and workspace-gateway point at the platform and gateway, so
-notebooks see the same addresses as on Docker; a NetworkPolicy in the chart replaces the
+sessions see the same addresses as on Docker; a NetworkPolicy in the chart replaces the
 per-session Docker network.
 """
 
@@ -18,8 +18,8 @@ from launcher.app import (
     RUNTIME_LABEL,
     SESSION_LABEL,
     LauncherError,
-    StartNotebookInput,
-    notebook_environment,
+    StartSessionInput,
+    session_environment,
 )
 from launcher.kube import Kube, KubeError
 from notebooks_portal.config import VERSION
@@ -65,7 +65,7 @@ class KubernetesLauncher:
         return f"/api/v1/namespaces/{self.namespace}/{kind}" + (f"/{name}" if name else "")
 
     def recover(self):
-        """Remove orphan notebook pods and secrets; team PVCs persist."""
+        """Remove orphan session pods and secrets; team PVCs persist."""
         selector = f"{RUNTIME_LABEL}={self.scope}"
         try:
             self.kube.delete_collection(self.path("pods"), selector)
@@ -156,12 +156,12 @@ class KubernetesLauncher:
             },
         }
 
-    def start(self, data: StartNotebookInput) -> dict[str, Any]:
+    def start(self, data: StartSessionInput) -> dict[str, Any]:
         with self.lock:
             if data.id in self.sessions:
-                raise LauncherError(409, "This notebook session already exists.")
+                raise LauncherError(409, "This session already exists.")
             if len(self.sessions) >= self.limit:
-                raise LauncherError(409, "All notebook slots are in use. Close a notebook first.")
+                raise LauncherError(409, "All session slots are in use. Stop a session first.")
             self.sessions[data.id] = {"state": "starting", "started": time.monotonic()}
         name = f"{self.scope}-marimo-{data.id}"
         try:
@@ -171,7 +171,7 @@ class KubernetesLauncher:
                 {
                     "metadata": {"name": name, "labels": self.labels(**{SESSION_LABEL: data.id})},
                     "type": "Opaque",
-                    "stringData": notebook_environment(data, self.gateway_port),
+                    "stringData": session_environment(data, self.gateway_port),
                 },
             )
             pod = self.kube.create(self.path("pods"), self.pod_spec(data.id, data.filespace, claim, name))
@@ -189,7 +189,7 @@ class KubernetesLauncher:
             upstream = f"http://{ip}:2718"
             with self.lock:
                 if data.id not in self.sessions:
-                    raise LauncherError(409, "This notebook session was stopped while it started.")
+                    raise LauncherError(409, "This session was stopped while it started.")
                 self.sessions[data.id].update({"state": "running", "pod": name, "upstream": upstream})
             return {"id": data.id, "upstream": upstream}
         except KubeError as exc:

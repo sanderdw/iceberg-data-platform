@@ -1,5 +1,23 @@
 # Changelog
 
+## Unreleased
+
+- **A notebook is a file, a session runs it.** A notebook is a marimo file in the team's shared folder; the running,
+  isolated marimo instance in which you open notebooks for one database is a **session**. The names now say so,
+  without aliases. MCP tools: `list_sessions`, `start_session` and `stop_session(session)` (were `list_notebooks`,
+  `start_notebook` and `stop_notebook(notebook)`), and `list_notebooks(session)`, `create_notebook(session, name)`
+  and `copy_example(session, example)` (were `list_notebook_files`, `create_notebook_file` and
+  `copy_example_notebook`). REST: `GET`/`POST /api/v1/sessions`, `DELETE /sessions/{session}`,
+  `GET`/`POST /sessions/{session}/notebooks` and `POST /sessions/{session}/examples/{example}`, operationIds
+  `listSessions` … `copyExample`, the list envelope `{"sessions": [...]}`, `{"deleted": true, "session": ...}` on
+  stop and the error code `unknown_session`. The page says sessions. Team folders, volumes, PVCs and the
+  `MAX_NOTEBOOKS`, `NOTEBOOKS_MAX_PER_USER` and `NOTEBOOK_*` settings stay as they are: update scripts and agent
+  instructions, nothing else.
+- **Catalogs attach with `URI`.** DuckDB 2.0 deprecates `ENDPOINT` on an Iceberg `ATTACH`, so notebooks use `URI`.
+  `ENDPOINT` on an S3 secret is unchanged.
+- **Images without pip.** The service image has neither pip nor uv. The session image keeps uv, with which marimo
+  installs a notebook's packages; `pip` is gone there too. Base images are pinned by digest.
+
 ## 0.1.0 - 2026-12-08
 
 - **Serves its agent skill** at `/workspace/SKILL.md`, without sign-in, so `iceberg_connect.py init` and `update`

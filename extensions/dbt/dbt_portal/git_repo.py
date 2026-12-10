@@ -196,15 +196,15 @@ class GitRepos:
         return {"base": base, "head": head, "files": files, "patch": patch[:200_000],
                 "truncated": len(patch) > 200_000}
 
-    def merge(self, project, branch, message, author, revision=None):
+    def merge(self, project, branch, message, author, expected=None):
         """Merge `branch` into main, always with a merge commit.
 
         main's first-parent line then holds only the project's first commit and merge results, which
         `was_main_head` checks: a branch's intermediate commits never become promotable. With
-        `revision`, the branch must still be at the head that was reviewed.
+        `expected`, the branch must still be at the head that was reviewed.
         """
         source, target = self.resolve(project, branch), self.resolve(project, "main")
-        if revision and self.resolve(project, revision) != source:
+        if expected and self.resolve(project, expected) != source:
             raise DbtError(409, f"{branch} changed since it was reviewed. Review it again, then merge.",
                            "revision_conflict")
         if self.git(project, "merge-base", "--is-ancestor", source, target, check=False).returncode == 0:

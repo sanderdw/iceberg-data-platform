@@ -33,7 +33,7 @@ snapshots, compacts small data files (applying their deletes), removes dangling 
 manifests and removes orphan files, per database, on a schedule or on demand.
 
 Start with whoami (your teams, roles, databases, the policy types and defaults, and where
-Maintenance is enabled), then list_databases and list_table_health (attention=true for tables that
+Maintenance is enabled), then list_policies and list_table_health (attention=true for tables that
 need work). Table health comes from the last run that saw a table: inspect_database refreshes it and
 changes nothing. Runs only happen in environments a team administrator enabled: enable_environment
 turns one on (ask the user first: runs act for the whole team). Policies are read and written as
@@ -64,7 +64,8 @@ Ask the user before maintaining in acceptance or production, before changing a p
 and before any tool marked destructive."""
 
 Environment = Literal["development", "acceptance", "production"]
-DatabaseId = Annotated[str, Field(pattern=r"^db-[a-f0-9]{32}$", description="Database id from list_databases.")]
+DatabaseId = Annotated[str, Field(pattern=r"^db-[a-f0-9]{32}$",
+                                  description="Database id from whoami or list_policies.")]
 TableName = Annotated[str, Field(min_length=3, max_length=300,
                                  description="namespace.table, as list_table_health shows.")]
 RunId = Annotated[str, Field(pattern=r"^run-[a-f0-9]{24}$", description="Run id.")]
@@ -147,9 +148,10 @@ def create_mcp(settings, services, verifier):
         return await call(services.disable_environment, team, environment)
 
     @mcp.tool(annotations=READ)
-    async def list_databases(team: TeamId | None = None, environment: Environment | None = None) -> dict[str, Any]:
-        """Your teams' databases with their policy, schedule, last run and how many tables need attention."""
-        return await call(services.list_databases, team, environment)
+    async def list_policies(team: TeamId | None = None, environment: Environment | None = None) -> dict[str, Any]:
+        """One policy per database of your teams: whether it exists (null where Maintenance is not enabled), its
+        schedule, the last run and how many tables need attention."""
+        return await call(services.list_policies, team, environment)
 
     @mcp.tool(annotations=READ)
     async def list_table_health(database: DatabaseId | None = None, team: TeamId | None = None,

@@ -30,7 +30,7 @@ the extension is not installed: stop and tell the user to run the installer agai
 1. `whoami`: teams, your role, databases per environment, `enabledEnvironments`, the `policyTypes` and
    their `defaults`. Nothing runs, and no policy can be read, where Maintenance is not enabled; a team
    administrator enables it with `enable_environment` (ask the user first: runs act for the whole team).
-2. `list_databases`, then `list_table_health` with `attention=true`. It returns at most `limit` tables
+2. `list_policies` (one per database: whether it exists, its schedule, the last run), then `list_table_health` with `attention=true`. It returns at most `limit` tables
    (500 by default) and `total`, the number that match: narrow by `database` when there are more.
    Health comes from the last run that saw a table; if a database has none or it is old,
    `inspect_database` with `wait=120` refreshes it. It only reads.
@@ -49,9 +49,10 @@ the extension is not installed: stop and tell the user to run the installer agai
    `types` is left out; the list replaces the old one). For tables that must keep their full history you
    can also set the table properties `history.expire.*`. Policies another tool attached in Polaris count
    too; `exclusion_conflict` means a table already has its own policy of that type.
-6. A schedule is separate from the policy and needs one: `set_schedule` with a five-field `cron` in
+6. A database's policy is the parent of its exclusions and its schedule: a schedule needs a policy, and
+   `delete_policy` removes both. Set the schedule on its own: `set_schedule` with a five-field `cron` in
    UTC, at most once an hour (`enabled=false` pauses it), and `delete_schedule` to remove it.
-   `get_policy` and `list_databases` show it as `schedule`, with `nextRunAt` and `lastRun`.
+   `get_policy` and `list_policies` show it as `schedule`, with `nextRunAt` and `lastRun`.
 7. Maintain now only when the user asks: `run_maintenance` (needs a policy; it always maintains), then
    `get_run` and `get_run_logs`.
 

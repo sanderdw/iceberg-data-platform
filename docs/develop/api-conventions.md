@@ -13,16 +13,16 @@ Follow these rules when you change an extension or write a new one. `extensions/
 | MCP tool results | The same object the REST operation returns |
 | Values, such as statuses, modes and error codes | Not field names, so not converted |
 
-A path parameter is named after its resource: `{project}`, `{pipeline}`, `{run}`, `{questionSet}`. Never `{id}`.
+A path parameter is named after its resource: `{project}`, `{ingestion}`, `{run}`, `{questionSet}`. Never `{id}`.
 
-Document formats that are stored keep their own keys: question-set YAML, pipeline definitions, and the governed query spec, including its `order_by`.
+Document formats that are stored keep their own keys: question-set YAML, ingestion definitions, and the governed query spec, including its `order_by`.
 
 ## Responses
 
 - **Projections only.** A function in `services.py` builds every response from the stored row. No stored column names, no internal columns such as watermarks or service principals, and no Bridge response passed through.
 - **Types.** A yes or no is a boolean. Something absent is `null`, not an empty string.
 - **Times** are RFC 3339 strings in UTC with milliseconds, such as `2026-11-24T09:15:02.123Z`, produced by one `timestamp()` function per service. Storage keeps what it has.
-- **Lists** are an object with one named plural key, such as `{"pipelines": [...]}`, in REST exactly as in MCP. A list that can grow without bound takes `limit`, with a stated default and maximum. A value outside the range is refused, not clamped.
+- **Lists** are an object with one named plural key, such as `{"ingestions": [...]}`, in REST exactly as in MCP. A list that can grow without bound takes `limit`, with a stated default and maximum. A value outside the range is refused, not clamped.
 
 ## Verbs and status codes
 
@@ -30,7 +30,7 @@ Document formats that are stored keep their own keys: question-set YAML, pipelin
 | --- | --- | --- |
 | Create | `POST` on the collection | 201, with the resource |
 | Update | `PATCH` on the resource; what is left out stays | 200, with the resource |
-| Replace a whole singleton, such as a pipeline's schedule | `PUT` | 200 |
+| Replace a whole singleton, such as an ingestion's schedule | `PUT` | 200 |
 | Delete | `DELETE` on the resource | 200, `{"deleted": true, "<noun>": "<id>"}` |
 | Start a run | `POST …/runs` | 202, with the run |
 | Another action, such as validate, compile or cancel | `POST` | 200 |
@@ -38,7 +38,7 @@ Document formats that are stored keep their own keys: question-set YAML, pipelin
 
 ## Delete and confirmation
 
-A delete needs the resource's exact current name when the resource is addressed by an opaque id and deleting it removes data, history, authored content or other people's access. Databases, data shares, dbt projects, pipelines, replications, question sets, and Machine Learning's plans and models need it. `delete_semantic_model` also asks for the name, as a deliberate safeguard.
+A delete needs the resource's exact current name when the resource is addressed by an opaque id and deleting it removes data, history, authored content or other people's access. Databases, data shares, dbt projects, ingestions, replications, question sets, and Machine Learning's plans and models need it. `delete_semantic_model` also asks for the name, as a deliberate safeguard.
 
 Pass it as `?confirmName=` in REST and `confirm_name` in MCP, never as a JSON body on `DELETE`. A wrong name is 422 `confirmation_mismatch`.
 
@@ -120,11 +120,15 @@ On the page, every extension enables and disables itself the same way, with the 
 
 ## MCP names
 
-- **Tools** are `verb_noun`: `list_pipelines`, `get_run`, `run_project`. `update_` merges, `set_` replaces a singleton or writes write-only values such as secrets. `whoami` is the one name without a noun.
+- **Tools** are `verb_noun`: `list_ingestions`, `get_run`, `run_project`. `update_` merges, `set_` replaces a singleton or writes write-only values such as secrets. `whoami` is the one name without a noun.
 - **The same concept has the same name on every server**: `whoami`, `list_environments`, `list_runs`, `get_run`, `get_run_logs`, `cancel_run`, `list_semantic_models`, `describe_semantic_model`, `query_semantic_model`, `delete_share`.
-- **A name never means two things.** `list_tables` is the user portal's catalog listing, so Maintenance has `list_table_health` and Machine Learning `list_source_tables`. `get_pipeline` is an Ingestion pipeline, so dbt has `get_pipeline_graph`.
-- **Parameters name the resource**: `project`, `pipeline`, `run`, `schedule`, `question_set`. Never a bare `id`.
-- **Semantic models:** the name is `model` and the document is `definition`. An LLM is `llm_model`, never `model`.
+- **Words come from the [glossary](https://github.com/sanderdw/iceberg-data-platform/blob/main/GLOSSARY.md).** A tool, parameter, field, page or document uses the glossary's term for a concept, and never a word the glossary lists under *Avoid*.
+- **A name never means two things.** `list_tables` is the user portal's catalog listing, so Maintenance has `list_table_health` and Machine Learning `list_source_tables`. A pipeline is the graph of a dbt project (`get_pipeline_graph`); what Ingestion loads with is an ingestion (`get_ingestion`). Lineage is a table's lineage across producers (`get_table_lineage`); dbt's lineage inside a project is `get_node_lineage`.
+- **Another server's concept keeps its full name.** Inside a server a short name is fine: Machine Learning's `model` is its trained model, the user portal's `model` is a semantic model. A tool that refers to another server's concept uses that concept's full name, such as `semantic_model` in Evaluations.
+- **Parameters name the resource**: `project`, `ingestion`, `run`, `schedule`, `question_set`, `session`. Never a bare `id`.
+- **Verbs say what a call costs.** A tool that starts a run is named `run_…` or after the action it performs (`train_plan`, `score_table`, `profile_table`, `preview_model`, `preview_ingestion`). A reading verb (`get_`, `list_`, `compare_`, `describe_`) never starts a run. `preview_` returns rows without writing a table. `promote_` moves something to the next environment, and means nothing else.
+- **Guards against overwriting a change**: `expected_revision` (`expectedRevision`) for an opaque revision, such as a Git commit; `expected_version` (`expectedVersion`) where the version is a number people see, such as a plan or a semantic model.
+- **Semantic models:** the name is `model` in the user portal and Conversational BI, which are about semantic models, and `semantic_model` (`semanticModel`) on every other server. The document is `definition`. An LLM is `llm_model`, never `model`.
 
 ## Annotations
 

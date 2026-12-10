@@ -16,7 +16,7 @@ from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 from websockets.asyncio.server import serve
 
-from launcher.app import RUNTIME_LABEL, SESSION_LABEL, DockerLauncher, StartNotebookInput
+from launcher.app import RUNTIME_LABEL, SESSION_LABEL, DockerLauncher, StartSessionInput
 from launcher.app import create_app as create_launcher_app
 from launcher.kubernetes import KubernetesLauncher
 from notebooks_portal import api
@@ -278,7 +278,9 @@ def test_openapi_contract_matches_app():
     # The conventions: GET /me, resource-named path parameters, never {id}.
     assert "/api/v1/me" in spec["paths"] and "/api/v1/whoami" not in spec["paths"]
     assert not any("{id}" in path for path in spec["paths"])
-    assert "/api/v1/notebooks/{notebook}" in spec["paths"]
+    assert "/api/v1/sessions/{session}" in spec["paths"]
+    assert "/api/v1/sessions/{session}/notebooks" in spec["paths"]
+    assert not any("{notebook}" in path for path in spec["paths"])
 
 
 def test_mcp_tool_parity():
@@ -290,8 +292,12 @@ def test_mcp_tool_parity():
     assert {t.name for t in tools} == set(api.OPERATIONS.values())
     for tool in tools:
         assert "id" not in tool.input_schema.get("properties", {}), tool.name
-    stop = next(t for t in tools if t.name == "stop_notebook")
-    assert list(stop.input_schema["properties"]) == ["notebook"]
+    # Every parameter that holds a session id is `session`.
+    params = {t.name: list(t.input_schema["properties"]) for t in tools}
+    assert params["stop_session"] == ["session"]
+    assert params["list_notebooks"] == ["session"]
+    assert params["create_notebook"] == ["session", "name"]
+    assert params["copy_example"] == ["session", "example"]
 
 
 def test_me_and_environments_follow_the_conventions():
@@ -322,7 +328,7 @@ def test_me_and_environments_follow_the_conventions():
 # Starting and stopping
 
 
-def test_start_notebook_scopes_access_by_role_and_ownership():
+def test_start_session_scopes_access_by_role_and_ownership():
     bridge = FakeBridge(role="writer", enabled_envs=("development",))
     launcher = FakeLauncher()
     app = create_app(make_settings(), bridge=bridge, verifier=FakeVerifier(), launcher=launcher)
@@ -330,35 +336,35 @@ def test_start_notebook_scopes_access_by_role_and_ownership():
     with TestClient(app) as client:
         # Owned DB as writer -> write token
         res = client.post(
-            "/api/v1/notebooks",
+            "/api/v1/sessions",
             json={"team": TEAM, "environment": "development", "database": DB_OWNED},
             headers=headers,
         )
         assert res.status_code == 201
-        owned_nb = res.json()
-        assert owned_nb["access"] == "write"
-        assert owned_nb["shared"] is False
+        owned = res.json()
+        assert owned["access"] == "write"
+        assert owned["shared"] is False
         assert bridge.minted[-1][:3] == (TEAM, "development", "write")
-        # The launcher gets no catalog token: the notebook asks the gateway for one.
+        # The launcher gets no catalog token: the session asks the gateway for one.
         assert "access_token" not in launcher.started[-1] and "bearer_token" not in launcher.started[-1]
 
         # Shared DB as writer -> read token only!
         res = client.post(
-            "/api/v1/notebooks",
+            "/api/v1/sessions",
             json={"team": TEAM, "environment": "development", "database": DB_SHARED},
             headers=headers,
         )
         assert res.status_code == 201
-        shared_nb = res.json()
-        assert shared_nb["access"] == "read"
-        assert shared_nb["shared"] is True
-        assert shared_nb["url"].endswith("?file=shared_workspace.py")
+        shared = res.json()
+        assert shared["access"] == "read"
+        assert shared["shared"] is True
+        assert shared["url"].endswith("?file=shared_workspace.py")
         assert bridge.minted[-1][:3] == (TEAM, "development", "read")
 
         # Reader on owned DB -> read token only!
         bridge.role = "reader"
         res = client.post(
-            "/api/v1/notebooks",
+            "/api/v1/sessions",
             json={"team": TEAM, "environment": "development", "database": DB_OWNED},
             headers=headers,
         )
@@ -368,26 +374,32 @@ def test_start_notebook_scopes_access_by_role_and_ownership():
 
         # A database the team cannot use is a body field that does not resolve.
         res = client.post(
-            "/api/v1/notebooks",
+            "/api/v1/sessions",
             json={"team": TEAM, "environment": "acceptance", "database": DB_OWNED},
             headers=headers,
         )
         assert (res.status_code, res.json()["code"]) == (422, "invalid_database")
 
-        res = client.delete(f"/api/v1/notebooks/{owned_nb['id']}", headers=headers)
-        assert res.json() == {"deleted": True, "notebook": owned_nb["id"]}
-        res = client.delete(f"/api/v1/notebooks/{owned_nb['id']}", headers=headers)
-        assert (res.status_code, res.json()["code"]) == (404, "unknown_notebook")
+        listed = client.get("/api/v1/sessions", headers=headers).json()
+        assert list(listed) == ["sessions"]
+        assert {owned["id"], shared["id"]} <= {s["id"] for s in listed["sessions"]}
+
+        res = client.delete(f"/api/v1/sessions/{owned['id']}", headers=headers)
+        assert res.json() == {"deleted": True, "session": owned["id"]}
+        res = client.delete(f"/api/v1/sessions/{owned['id']}", headers=headers)
+        assert (res.status_code, res.json()["code"]) == (404, "unknown_session")
+        res = client.get(f"/api/v1/sessions/{owned['id']}/notebooks", headers=headers)
+        assert (res.status_code, res.json()["code"]) == (404, "unknown_session")
 
 
-def test_disable_environment_stops_active_notebooks_and_blocks_new_ones():
+def test_disable_environment_stops_running_sessions_and_blocks_new_ones():
     bridge = FakeBridge(role="admin", enabled_envs=("development",))
     launcher = FakeLauncher()
     app = create_app(make_settings(), bridge=bridge, verifier=FakeVerifier(), launcher=launcher)
     headers = {"Authorization": "Bearer good-token"}
     with TestClient(app) as client:
         nb = client.post(
-            "/api/v1/notebooks",
+            "/api/v1/sessions",
             json={"team": TEAM, "environment": "development", "database": DB_OWNED},
             headers=headers,
         ).json()
@@ -399,7 +411,7 @@ def test_disable_environment_stops_active_notebooks_and_blocks_new_ones():
         assert nb["id"] not in launcher.workspaces
 
         res = client.post(
-            "/api/v1/notebooks",
+            "/api/v1/sessions",
             json={"team": TEAM, "environment": "development", "database": DB_OWNED},
             headers=headers,
         )
@@ -409,7 +421,7 @@ def test_disable_environment_stops_active_notebooks_and_blocks_new_ones():
 
 def launcher_client(settings, launches, delay=0.0):
     async def launcher_handler(request: httpx.Request):
-        if request.method == "POST" and request.url.path == "/notebooks":
+        if request.method == "POST" and request.url.path == "/sessions":
             launches.append(json.loads(request.content))
             await asyncio.sleep(delay)
             return httpx.Response(201, json={"id": launches[-1]["id"], "upstream": "http://10.0.0.7:2718"})
@@ -460,7 +472,7 @@ def test_launcher_client_waits_for_ready_and_waits_longer_than_the_launcher():
         await lc.close()
 
     asyncio.run(run())
-    assert seen["/notebooks"] > 180
+    assert seen["/sessions"] > 180
 
 
 def test_launcher_client_removes_a_start_it_gave_up_on():
@@ -484,11 +496,11 @@ def test_launcher_client_removes_a_start_it_gave_up_on():
         await lc.close()
 
     asyncio.run(run())
-    assert len(deleted) == 1 and deleted[0].startswith("/notebooks/")
+    assert len(deleted) == 1 and deleted[0].startswith("/sessions/")
 
 
 @pytest.mark.parametrize(("refusal", "expected"), [
-    ((409, "All notebook slots are in use. Close a notebook first."), (409, "All notebook slots are in use.")),
+    ((409, "All session slots are in use. Stop a session first."), (409, "All session slots are in use.")),
     # A wrong launcher token is the installation's fault: a 401 would sign the person out.
     ((401, "Launcher token required."), (503, "The notebook launcher is unavailable.")),
     ((422, "Invalid request."), (503, "The notebook launcher is unavailable.")),
@@ -512,13 +524,13 @@ def test_a_launcher_refusal_reaches_the_person_only_as_a_conflict(refusal, expec
     asyncio.run(run())
 
 
-def test_concurrent_starts_of_the_same_notebook_start_once():
+def test_concurrent_starts_of_the_same_session_start_once():
     async def run():
         launches = []
         lc = launcher_client(make_settings(), launches, delay=0.05)
         first, second = await asyncio.gather(lc.start(**start_args()), lc.start(**start_args()))
         assert first is second and len(launches) == 1
-        # Another database is another notebook.
+        # Another database is another session.
         await lc.start(**start_args(database=DB_SHARED))
         assert len(launches) == 2 and lc._starts == {}
         await lc.close()
@@ -535,10 +547,10 @@ def test_per_user_cap_refuses_with_busy():
     headers = {"Authorization": "Bearer good-token"}
     with TestClient(app) as client:
         body = {"team": TEAM, "environment": "development", "database": DB_OWNED}
-        assert client.post("/api/v1/notebooks", json=body, headers=headers).status_code == 201
-        # The same notebook again is not a second one.
-        assert client.post("/api/v1/notebooks", json=body, headers=headers).status_code == 201
-        res = client.post("/api/v1/notebooks", json={**body, "database": DB_SHARED}, headers=headers)
+        assert client.post("/api/v1/sessions", json=body, headers=headers).status_code == 201
+        # The same session again is not a second one.
+        assert client.post("/api/v1/sessions", json=body, headers=headers).status_code == 201
+        res = client.post("/api/v1/sessions", json={**body, "database": DB_SHARED}, headers=headers)
         assert res.status_code == 429
         assert res.json()["code"] == "busy" and "Stop one" in res.json()["error"]
         assert len(launches) == 1
@@ -611,7 +623,7 @@ def test_sessions_unused_for_30_days_are_dropped_and_use_is_tracked():
     assert calls == []
 
 
-def test_sweep_refreshes_only_sessions_of_notebook_owners_and_survives_an_outage():
+def test_sweep_refreshes_only_browser_sessions_of_session_owners_and_survives_an_outage():
     calls, status = [], {"value": 400}
 
     async def run():
@@ -636,7 +648,7 @@ def test_sweep_refreshes_only_sessions_of_notebook_owners_and_survives_an_outage
     assert all(path.endswith("/token") for path, _ in calls)
 
 
-def test_sweep_stops_notebooks_of_owners_without_a_credential():
+def test_sweep_stops_sessions_of_owners_without_a_credential():
     calls = []
     launcher = FakeLauncher()
     app = browser_app(launcher=launcher, login_http=keycloak(calls, 400))
@@ -657,7 +669,7 @@ def test_sweep_stops_notebooks_of_owners_without_a_credential():
     assert "sub-gone" not in credentials.bearers and launcher.reconciled == 1
 
 
-def test_sign_out_revokes_the_refresh_token_and_stops_notebooks_without_another_credential():
+def test_sign_out_revokes_the_refresh_token_and_stops_sessions_without_another_credential():
     calls = []
     launcher = FakeLauncher()
     launcher.workspaces[NB_ID] = workspace()
@@ -684,14 +696,14 @@ def test_sign_out_revokes_the_refresh_token_and_stops_notebooks_without_another_
     }
 
 
-def test_sign_out_survives_a_failed_revocation_and_keeps_notebooks_with_a_bearer():
+def test_sign_out_survives_a_failed_revocation_and_keeps_sessions_with_a_bearer():
     calls = []
     launcher = FakeLauncher()
     launcher.workspaces[NB_ID] = workspace()
     app = browser_app(launcher=launcher, login_http=keycloak(calls, 500))
     with TestClient(app) as client:
         # The owner also works through MCP or the REST API with a bearer token.
-        assert client.get("/api/v1/notebooks", headers={"Authorization": "Bearer agent-token"}).status_code == 200
+        assert client.get("/api/v1/sessions", headers={"Authorization": "Bearer agent-token"}).status_code == 200
         client.cookies.set(COOKIE, "sid-1")
         assert client.post("/auth/logout", json={}).status_code == 200
     assert app.state.login.sessions == {} and len(calls) == 1
@@ -704,7 +716,7 @@ def test_internal_token_renewal_uses_the_owners_session_then_their_bearer():
     launcher.workspaces[NB_ID] = workspace()
     app = browser_app(launcher=launcher, bridge=bridge)
     app.state.login.sessions.clear()
-    url = f"/internal/notebooks/{NB_ID}/token"
+    url = f"/internal/sessions/{NB_ID}/token"
     renew = {"Authorization": f"Bearer {MARIMO_TOKEN}"}
     with TestClient(app) as client:
         # Missing token, forwarded request -> 401
@@ -715,7 +727,7 @@ def test_internal_token_renewal_uses_the_owners_session_then_their_bearer():
         assert (res.status_code, res.json()["code"]) == (401, "unauthorized")
 
         # A bearer call (REST or MCP) from the owner makes renewal possible.
-        assert client.get("/api/v1/notebooks", headers={"Authorization": "Bearer agent-token"}).status_code == 200
+        assert client.get("/api/v1/sessions", headers={"Authorization": "Bearer agent-token"}).status_code == 200
         res = client.get(url, headers=renew)
         assert res.status_code == 200
         assert res.json() == {"access_token": "polaris-personal-write-1", "expires_in": 3600}
@@ -809,7 +821,7 @@ def test_http_proxy_strips_credentials_checks_origin_and_limits_framing():
         assert client.get(f"/workspaces/{NB_ID}/a/%2e%2e/b").status_code == 404
         assert len(seen) == count
 
-        # Someone else's notebook, or no session, is not proxied.
+        # Someone else's session, or no sign-in, is not proxied.
         client.cookies.clear()
         assert client.get(f"/workspaces/{NB_ID}/").status_code == 401
 
@@ -879,7 +891,7 @@ def test_websocket_proxy_relays_to_marimo_and_refuses_foreign_origins():
 # Files
 
 
-def test_notebook_files_list_create_and_copy_example():
+def test_notebooks_list_create_and_copy_example():
     ws = workspace(upstream="http://10.0.0.5:2718")
     created_uploads = []
 
@@ -968,8 +980,8 @@ def test_docker_launcher_hardening_and_auth():
         "sharedObjects": None,
     }
     with TestClient(app) as client:
-        assert client.post("/notebooks", json=payload).status_code == 401
-        res = client.post("/notebooks", json=payload, headers={"X-Launcher-Token": "x" * 48})
+        assert client.post("/sessions", json=payload).status_code == 401
+        res = client.post("/sessions", json=payload, headers={"X-Launcher-Token": "x" * 48})
         assert res.status_code == 201
         assert res.json() == {"id": NB_ID, "upstream": "http://172.25.0.9:2718"}
         kwargs = daemon.containers.run.call_args.kwargs
@@ -980,14 +992,14 @@ def test_docker_launcher_hardening_and_auth():
         # No catalog token in the container's environment (visible in `docker inspect`).
         assert "ICEBERG_ACCESS_TOKEN" not in environment and "ICEBERG_TOKEN_URI" not in environment
         assert environment["ICEBERG_SESSION_TOKEN_URL"] == (
-            f"http://workspace-gateway:3016/internal/notebooks/{NB_ID}/token"
+            f"http://workspace-gateway:3016/internal/sessions/{NB_ID}/token"
         )
         # The gateway may not hand the launcher a token either.
         res = client.post(
-            "/notebooks", json={**payload, "id": "e" * 32, "accessToken": "x"}, headers={"X-Launcher-Token": "x" * 48}
+            "/sessions", json={**payload, "id": "e" * 32, "accessToken": "x"}, headers={"X-Launcher-Token": "x" * 48}
         )
         assert res.status_code == 422
-        assert client.delete(f"/notebooks/{NB_ID}", headers={"X-Launcher-Token": "x" * 48}).json() == {"stopped": True}
+        assert client.delete(f"/sessions/{NB_ID}", headers={"X-Launcher-Token": "x" * 48}).json() == {"stopped": True}
 
 
 def test_docker_launcher_reconciles_dead_untracked_and_orphan_runtimes():
@@ -1053,7 +1065,7 @@ class FakeKube:
 def test_kubernetes_launcher_pod_security_labels_and_cleanup():
     kube = FakeKube()
     kl = KubernetesLauncher({"NOTEBOOK_NAMESPACE": "iceberg-notebooks", "RUNNER_IMAGE": "nb:0.1.0"}, kube=kube)
-    data = StartNotebookInput(
+    data = StartSessionInput(
         id=NB_ID,
         token="t" * 32,
         filespace="c" * 32,
@@ -1082,7 +1094,7 @@ def test_kubernetes_launcher_removes_the_pod_of_a_start_it_abandons():
     kube = FakeKube()
     kube.phase = "Failed"
     kl = KubernetesLauncher({"NOTEBOOK_NAMESPACE": "nb", "NOTEBOOK_START_SECONDS": "1"}, kube=kube)
-    data = StartNotebookInput(id=NB_ID, token="t" * 32, filespace="c" * 32, database=DB_OWNED, environment="development")
+    data = StartSessionInput(id=NB_ID, token="t" * 32, filespace="c" * 32, database=DB_OWNED, environment="development")
     with pytest.raises(Exception):  # noqa: B017 - LauncherError
         kl.start(data)
     deleted = [path for op, path, *_ in kube.calls if op == "delete"]

@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- **`get_node_lineage` replaces `get_lineage`.** On the platform, lineage means the tables a table was made from
+  across producers; this tool shows the upstream and downstream nodes of one node inside a project's pipeline.
+  Its REST operation is `GET /projects/{project}/nodes/{node}/lineage` (`getNodeLineage`), next to `get_node`.
+- **`merge_to_main` takes `expected_revision`** (REST `expectedRevision`), the same name `write_files` uses for the
+  branch head you reviewed. `revision` is gone.
+- **Images without pip or uv.** The service and run images install their packages at build time only. Base
+  images are pinned by digest.
+
 ## 0.2.0 - 2026-12-08
 
 The REST API and the MCP tools follow the platform's one set of conventions. Nothing of the old shapes

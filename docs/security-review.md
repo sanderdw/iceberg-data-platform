@@ -48,7 +48,7 @@ These matter most in classes.
 - The Notebooks extension proxy buffers whole responses in memory. The extension gateways read request bodies before checking the caller, without a size limit.
 - dbt's run queue is unbounded, so one member can hold the team's run slots.
 - Nothing limits disk use: notebook and run volumes, collected run artifacts and dlt staging can fill the host.
-- Docker's default address pools allow about 25 notebook sessions and runs at once, below the class sizes the documentation mentions.
+- Docker's default address pools allow about 25 sessions and runs at once, below the class sizes the documentation mentions.
 - Restarting a dbt or Ingestion gateway or launcher, or one failed status check, can leave a run container behind or block a project until the run limit.
 - In the OpenMetadata extension, one listing that fails to publish blocks the removal of every other team's withdrawn listings.
 

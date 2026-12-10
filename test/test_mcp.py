@@ -439,13 +439,13 @@ def test_semantic_models_are_published_queried_and_deleted_as_the_caller(stack, 
     result = call(stack, stack.token, "publish_semantic_model", {**where, "definition": EVENTS_MODEL})
     assert result.is_error and "exists at version 1" in text(result)
     result = call(stack, stack.token, "publish_semantic_model",
-                  {**where, "definition": EVENTS_MODEL, "entity_version": 1})
+                  {**where, "definition": EVENTS_MODEL, "expected_version": 1})
     assert result.structured_content["action"] == "updated" and result.structured_content["entityVersion"] == 2
     broken = {**EVENTS_MODEL, "description": "", "metrics": [{"name": "x", "description": "X. Unit: count.",
                                                               "expression": "count(*)"}],
               "datasets": [{**EVENTS_MODEL["datasets"][0], "fields": [
                   {"name": "id", "dimension": True, "expression": "id"}]}]}
-    result = call(stack, stack.token, "publish_semantic_model", {**where, "definition": broken, "entity_version": 2})
+    result = call(stack, stack.token, "publish_semantic_model", {**where, "definition": broken, "expected_version": 2})
     assert result.is_error and "no description" in text(result) and '"is_time"' in text(result)
     assert [w[0] for w in writes] == ["POST", "PUT"]
 
@@ -796,7 +796,7 @@ def test_streamable_http_round_trip_authenticates_each_request(stack):
          "delete_semantic_model", "create_database", "rename_database", "delete_database",
          "list_share_teams", "list_shares", "list_received_shares", "create_share", "update_share",
          "rotate_share_credential", "delete_share",
-         "run_sql_read", "run_sql_write", "list_saved_queries", "get_saved_query", "save_query",
+         "query_sql", "execute_sql", "list_saved_queries", "get_saved_query", "create_saved_query",
          "delete_saved_query"]
     )
     # Hints as (readOnly, destructive, idempotent); openWorld is false for every tool.
@@ -804,11 +804,11 @@ def test_streamable_http_round_trip_authenticates_each_request(stack):
         "list_databases", "list_namespaces", "list_tables", "describe_table", "describe_view", "get_table_lineage",
         "preview_rows", "list_semantic_models", "describe_semantic_model", "query_semantic_model",
         "list_dimension_values", "list_share_teams", "list_shares", "list_received_shares",
-        "run_sql_read", "list_saved_queries", "get_saved_query",
+        "query_sql", "list_saved_queries", "get_saved_query",
     }
     expected = {
         **dict.fromkeys(reads, (True, False, True)),
-        **dict.fromkeys(("create_database", "create_share", "save_query"), (False, False, False)),
+        **dict.fromkeys(("create_database", "create_share", "create_saved_query"), (False, False, False)),
         "rename_database": (False, False, True),
         # Replaces the selection of objects, so it can withdraw access; a repeat changes nothing further.
         "update_share": (False, True, True),
@@ -816,7 +816,7 @@ def test_streamable_http_round_trip_authenticates_each_request(stack):
         "publish_semantic_model": (False, True, False),
         **dict.fromkeys(
             ("delete_database", "rotate_share_credential", "delete_share", "delete_semantic_model",
-             "run_sql_write", "delete_saved_query"),
+             "execute_sql", "delete_saved_query"),
             (False, True, False),
         ),
     }
@@ -827,7 +827,7 @@ def test_streamable_http_round_trip_authenticates_each_request(stack):
     schemas = {t.name: t.input_schema for t in tools}
     assert schemas["publish_semantic_model"]["required"] == ["database", "namespace", "model", "definition"]
     assert set(schemas["publish_semantic_model"]["properties"]) == {
-        "database", "namespace", "model", "definition", "entity_version"}
+        "database", "namespace", "model", "definition", "expected_version"}
     assert schemas["delete_semantic_model"]["required"] == ["database", "namespace", "model", "confirm_name"]
     assert schemas["delete_share"]["required"] == ["database", "share", "confirm_name"]
     assert not result.is_error, text(result)

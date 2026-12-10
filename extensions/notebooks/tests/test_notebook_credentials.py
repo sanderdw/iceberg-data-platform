@@ -6,7 +6,7 @@ import httpx
 import pytest
 from notebook import credentials
 
-ENDPOINT = "http://workspace-gateway:3016/internal/notebooks/notebook-1/token"
+ENDPOINT = "http://workspace-gateway:3016/internal/sessions/notebook-1/token"
 
 
 @pytest.fixture(autouse=True)
@@ -39,7 +39,7 @@ def test_notebook_caches_the_token_until_shortly_before_it_expires(monkeypatch, 
     clock["now"] += 1
     assert credentials.access_token() == "second"
     assert credentials.access_token(fresh=True) == "third"
-    with pytest.raises(RuntimeError, match="Could not renew notebook access") as exc:
+    with pytest.raises(RuntimeError, match="Could not renew this session's catalog access") as exc:
         credentials.access_token(fresh=True)
     assert "private" not in str(exc.value) and "runtime-secret" not in str(exc.value)
     # A failed renewal never leaves the old token in use.
@@ -82,5 +82,5 @@ def test_notebook_reads_token_after_entrypoint_removes_environment(monkeypatch, 
     assert credentials.access_token() == "fresh-token"
     assert get.call_args.kwargs["headers"] == {"Authorization": "Bearer runtime-file-secret"}
     token_file.unlink()
-    with pytest.raises(RuntimeError, match="Could not renew notebook access"):
+    with pytest.raises(RuntimeError, match="Could not renew this session's catalog access"):
         credentials.access_token(fresh=True)

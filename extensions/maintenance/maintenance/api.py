@@ -14,7 +14,7 @@ from .errors import MaintenanceError
 # two tools, so that only the one that changes tables is marked destructive.
 OPERATIONS = {
     "whoami": "whoami", "listEnvironments": "list_environments", "enableEnvironment": "enable_environment",
-    "disableEnvironment": "disable_environment", "listDatabases": "list_databases",
+    "disableEnvironment": "disable_environment", "listPolicies": "list_policies",
     "listTableHealth": "list_table_health", "getTableHealth": "get_table_health", "getPolicy": "get_policy",
     "updatePolicy": "update_policy", "deletePolicy": "delete_policy", "setSchedule": "set_schedule",
     "deleteSchedule": "delete_schedule", "runMaintenance": ("inspect_database", "run_maintenance"),
@@ -332,14 +332,16 @@ class AppliedPolicies(BaseModel):
 Me.model_rebuild()
 
 
-class Database(BaseModel):
-    id: str
-    name: str
+class PolicySummary(BaseModel):
+    """A database's policy: the parent of its exclusions and its schedule."""
+
+    database: str
+    databaseName: str
     team: str
     teamName: str
     environment: str
-    role: str
-    policy: bool | None = Field(description="Whether maintenance policies are attached to the database's catalog; "
+    role: str = Field(description="Your role in the database's team.")
+    exists: bool | None = Field(description="Whether maintenance policies are attached to the database's catalog; "
                                             "null where Maintenance is not enabled and cannot read them.")
     schedule: Schedule | None
     tables: int = Field(description="Tables seen by the last runs.")
@@ -348,8 +350,8 @@ class Database(BaseModel):
     lastRun: RunSummary | None
 
 
-class DatabaseList(BaseModel):
-    databases: list[Database]
+class PolicyList(BaseModel):
+    policies: list[PolicySummary]
 
 
 class TableHealth(BaseModel):
@@ -414,10 +416,11 @@ def router(services, caller_dependency):
     async def disable(team: TeamId, environment: EnvironmentName, caller: Caller):
         return await services.disable_environment(caller, team, environment)
 
-    @api.get("/databases", operation_id="listDatabases", response_model=DatabaseList,
-             summary="Your teams' databases with their policy, schedule, last run and tables that need attention")
-    async def databases(caller: Caller, team: Team = None, environment: EnvironmentName | None = None):
-        return await services.list_databases(caller, team, environment)
+    @api.get("/policies", operation_id="listPolicies", response_model=PolicyList,
+             summary="Your teams' databases' policies: whether one exists, its schedule, the last run and the tables "
+                     "that need attention")
+    async def policies(caller: Caller, team: Team = None, environment: EnvironmentName | None = None):
+        return await services.list_policies(caller, team, environment)
 
     @api.get("/tables", operation_id="listTableHealth", response_model=TableHealthList,
              summary="Table health from the last runs, with what needs attention")

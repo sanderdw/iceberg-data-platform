@@ -236,7 +236,7 @@ def stack(tmp_path):
 
         def create(user="alice", environment="development", yaml=YAML, name="flights_checks", **fields):
             return call("POST", "/question-sets", user, json={
-                "team": TEAM, "environment": environment, "name": name, "model": MODEL, "yaml": yaml, **fields})
+                "team": TEAM, "environment": environment, "name": name, "semanticModel": MODEL, "yaml": yaml, **fields})
 
         def rpc(method, user, **params):
             response = client.post("/mcp", json={"jsonrpc": "2.0", "id": 1, "method": method, "params": params},

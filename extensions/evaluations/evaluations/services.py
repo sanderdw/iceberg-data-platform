@@ -8,7 +8,7 @@ Authorization mirrors the platform's team roles, read from the Bridge on every c
 | writer | Also create, edit and delete question sets and start runs in development |
 | admin, bucket-admin | Also enable environments, work in acceptance and production, schedule, run live evaluation |
 
-Reviewing live conversations (dismiss, promote to a case) needs the writer role; the question set a
+Reviewing live conversations (dismiss, add to a question set as a case) needs the writer role; the question set a
 case goes to follows its own rules.
 
 Runs ask the agent for the team, never as the person who started them: Conversational BI answers
@@ -33,6 +33,9 @@ VIA_AGENT = " (via agent)"
 # Live evaluation of a team environment nobody set up yet.
 LIVE_DEFAULTS = {"enabled": False, "sample_pct": 20, "cron": "0 * * * *", "target_database": ""}
 MODEL_KEYS = ("database", "namespace", "name")
+# A review made a case is stored as `promoted`; the API calls it `added`, as promote means only: to the next
+# environment.
+REVIEW_STATUS = {"promoted": "added"}
 
 
 def timestamp(value):
@@ -143,7 +146,7 @@ class Services:
         return {
             "id": item["id"], "team": item["team"], "environment": item["environment"], "name": item["name"],
             "description": item["description"], "agent": item["agent"],
-            "model": {k: item["model"][k] for k in MODEL_KEYS}, "rubric": item["rubric"],
+            "semanticModel": {k: item["model"][k] for k in MODEL_KEYS}, "rubric": item["rubric"],
             "targetDatabase": item["target_database"] or None, "version": item["version"],
             "createdAt": timestamp(item["created_at"]), "createdBy": item["created_by"],
             "updatedAt": timestamp(item["updated_at"]), "updatedBy": item["updated_by"], "role": role,
@@ -216,11 +219,12 @@ class Services:
             "id": review["id"], "team": review["team"], "environment": review["environment"],
             "conversation": review["conversation"], "askedAt": timestamp(review["asked_at"]),
             "question": review["question"], "answer": review["answer"],
-            "model": {k: review["model"][k] for k in MODEL_KEYS}, "queries": review["queries"],
+            "semanticModel": {k: review["model"][k] for k in MODEL_KEYS}, "queries": review["queries"],
             "llmModel": review["llm_model"] or None, "traceId": review["trace_id"] or None,
-            "scores": review["scores"], "status": review["status"], "createdAt": timestamp(review["created_at"]),
+            "scores": review["scores"], "status": REVIEW_STATUS.get(review["status"], review["status"]),
+            "createdAt": timestamp(review["created_at"]),
             "reviewedBy": review["reviewed_by"] or None, "reviewedAt": timestamp(review["reviewed_at"]),
-            "note": review["note"] or None, "promotedTo": review["promoted_to"] or None,
+            "note": review["note"] or None, "addedTo": review["promoted_to"] or None,
         }
 
     def public_me(self, me, discovery, enabled):
@@ -301,12 +305,12 @@ class Services:
         await self.bridge.revoke(caller.token, enabled[environment]["id"])
         return self.public_environment(me, team, environment, None)
 
-    async def agent_models(self, caller, team, environment):
+    async def agent_setup(self, caller, team, environment):
         """The semantic models the agent can answer from for this team, and the LLMs a run may choose."""
         await self.member(caller, team)
         await self.bridge.principal_for(team, environment)
         found = await self.agent.models(team, environment)
-        return {"semanticModels": [{"model": {k: m["model"][k] for k in MODEL_KEYS}, "name": m["name"],
+        return {"semanticModels": [{"semanticModel": {k: m["model"][k] for k in MODEL_KEYS}, "name": m["name"],
                                     "databaseName": m["databaseName"], "environment": m["environment"],
                                     "shared": bool(m["shared"])} for m in found["semanticModels"]],
                 "llmModels": [str(name) for name in found["llmModels"]], "schemaOnly": bool(found["schemaOnly"])}
@@ -343,7 +347,7 @@ class Services:
         self.needs(role, environment, "edit")
         self.name_taken(team, environment, name)
         created = self.store.create_set(
-            team, environment, name, AGENT, data["model"], questions.dump(cases, name), len(cases),
+            team, environment, name, AGENT, data["semanticModel"], questions.dump(cases, name), len(cases),
             self.by(caller, me), description=data.get("description") or "", rubric=data.get("rubric") or "",
             target_database=data.get("targetDatabase") or "")
         return self.detail(created, role)
@@ -356,7 +360,7 @@ class Services:
             raise EvalError(422, "A question set needs at least one case.", "invalid_request")
         fields = {column: data[key] for key, column in (
             ("name", "name"), ("description", "description"), ("rubric", "rubric"),
-            ("targetDatabase", "target_database"), ("model", "model")) if data.get(key) is not None}
+            ("targetDatabase", "target_database"), ("semanticModel", "model")) if data.get(key) is not None}
         name = fields.get("name", found["name"])
         if name != found["name"]:
             self.name_taken(found["team"], found["environment"], name)
@@ -400,7 +404,7 @@ class Services:
         found, me, _ = await self.question_set_for(caller, id, "run")
         return self.public_run(await self.start(found, self.by(caller, me), llm_model or ""))
 
-    async def compare_llm_models(self, caller, id, llm_models):
+    async def run_llm_comparison(self, caller, id, llm_models):
         found, me, _ = await self.question_set_for(caller, id, "run")
         llm_models = list(dict.fromkeys(m for m in llm_models if m))
         if not 2 <= len(llm_models) <= MAX_COMPARE:
@@ -408,7 +412,7 @@ class Services:
         runs = [await self.start(found, self.by(caller, me), m) for m in llm_models]
         return {"runs": [self.public_run(r) for r in runs]}
 
-    async def measure_semantic_model(self, caller, id, llm_model=""):
+    async def run_semantic_model_uplift(self, caller, id, llm_model=""):
         """The same questions and LLM twice: with the semantic model, and with only the table schemas."""
         found, me, _ = await self.question_set_for(caller, id, "run")
         await self.bridge.principal_for(found["team"], found["environment"])
@@ -547,7 +551,8 @@ class Services:
 
     async def list_reviews(self, caller, team, environment, status=None, limit=100):
         await self.member(caller, team)
-        return {"reviews": [self.public_review(r) for r in self.store.reviews(team, environment, status, limit)]}
+        stored = {v: k for k, v in REVIEW_STATUS.items()}.get(status, status)
+        return {"reviews": [self.public_review(r) for r in self.store.reviews(team, environment, stored, limit)]}
 
     async def review_for(self, caller, review_id, minimum="writer"):
         review = self.store.review(review_id)
@@ -564,12 +569,12 @@ class Services:
                                  reviewed_by=self.by(caller, me), reviewed_at=time.time())
         return self.public_review(self.store.review(review_id))
 
-    async def promote_review(self, caller, review_id, question_set_id, name=None, expect=None):
+    async def add_review_to_question_set(self, caller, review_id, question_set_id, name=None, expect=None):
         """A real question becomes a case; by default with the query the agent ran, as a reviewer approved it."""
         review, me = await self.review_for(caller, review_id)
         found, _, role = await self.question_set_for(caller, question_set_id, "edit")
         if (found["team"], found["environment"]) != (review["team"], review["environment"]):
-            raise EvalError(422, "Promote to a question set of the same team and environment.", "invalid_request")
+            raise EvalError(422, "Add it to a question set of the same team and environment.", "invalid_request")
         if expect is None:
             ran = [q for q in review["queries"] if "error" not in q]
             if not ran:
@@ -577,7 +582,7 @@ class Services:
                                      "(expect).", "expect_required")
             if any(review["model"].get(k) != found["model"][k] for k in MODEL_KEYS):
                 raise EvalError(422, "This conversation used another semantic model than the question set.",
-                                "other_model")
+                                "other_semantic_model")
             spec = {k: v for k, v in ran[-1]["spec"].items() if k in ("metrics", "dimensions", "filters",
                                                                       "order_by", "limit") and v}
             expect = {"query": spec}
@@ -592,7 +597,7 @@ class Services:
             raise EvalError(409, "The question set already has a case with this name.", "name_taken")
         cases = [*current, case]
         self.store.update_set(found["id"], self.by(caller, me), yaml=questions.dump(cases, found["name"]),
-                              cases=len(cases), note=f"promoted from live review {review_id}")
+                              cases=len(cases), note=f"added from live review {review_id}")
         self.store.update_review(review_id, status="promoted", promoted_to=f"{found['id']}:{case.name}",
                                  reviewed_by=self.by(caller, me), reviewed_at=time.time())
         return {"review": self.public_review(self.store.review(review_id)), "case": case.name,

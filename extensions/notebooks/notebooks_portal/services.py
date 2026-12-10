@@ -140,7 +140,7 @@ class Services:
     async def list_examples(self, caller) -> dict:
         return {"examples": list_example_catalog(self.settings.examples_enabled)}
 
-    async def list_notebooks(self, caller, team: str | None = None, environment: str | None = None) -> dict:
+    async def list_sessions(self, caller, team: str | None = None, environment: str | None = None) -> dict:
         items = [
             w.public()
             for w in self.launcher.workspaces.values()
@@ -148,9 +148,9 @@ class Services:
             and (team is None or w.team == team)
             and (environment is None or w.environment == environment)
         ]
-        return {"notebooks": items}
+        return {"sessions": items}
 
-    async def start_notebook(
+    async def start_session(
         self,
         caller,
         *,
@@ -171,9 +171,9 @@ class Services:
         if db.get("status") not in (None, "ready"):
             raise NotebooksError(409, "This database is not ready yet.", "database_not_ready")
         access = "read" if (shared or membership["role"] not in WRITERS) else "write"
-        # The Bridge mints this notebook's tokens later; asking now refuses a start it would never serve.
+        # The Bridge mints this session's tokens later; asking now refuses a start it would never serve.
         await self.bridge.user_catalog_token(
-            caller.token, team, environment, access, f"start notebook for {db['name']}"
+            caller.token, team, environment, access, f"start session for {db['name']}"
         )
         workspace = await self.launcher.start(
             owner_subject=caller.subject,
@@ -189,47 +189,47 @@ class Services:
         )
         return workspace.public()
 
-    def _owned(self, caller, notebook: str):
-        workspace = self.launcher.workspaces.get(notebook)
+    def _owned(self, caller, session: str):
+        workspace = self.launcher.workspaces.get(session)
         if not workspace or workspace.owner_subject != caller.subject:
-            raise NotebooksError(404, "You have no running notebook with that id.", "unknown_notebook")
+            raise NotebooksError(404, "You have no running session with that id.", "unknown_session")
         return workspace
 
-    async def authorize_workspace(self, caller, notebook: str, *, fresh: bool = False):
-        workspace = self._owned(caller, notebook)
+    async def authorize_workspace(self, caller, session: str, *, fresh: bool = False):
+        workspace = self._owned(caller, session)
         me = await self.bridge.me(caller.token, fresh=fresh)
         membership = self._membership(me, workspace.team)
         if not self._resolve_database(me, workspace.team, workspace.environment, workspace.database):
-            raise NotebooksError(403, "You no longer have access to this notebook's database.", "forbidden_role")
+            raise NotebooksError(403, "You no longer have access to this session's database.", "forbidden_role")
         if workspace.access == "write" and (workspace.shared or membership["role"] not in WRITERS):
             raise NotebooksError(403, "Your write access in this team was removed.", "forbidden_role")
         return workspace
 
-    async def stop_notebook(self, caller, notebook: str) -> dict:
-        self._owned(caller, notebook)
-        await self.launcher.stop(notebook)
-        return {"deleted": True, "notebook": notebook}
+    async def stop_session(self, caller, session: str) -> dict:
+        self._owned(caller, session)
+        await self.launcher.stop(session)
+        return {"deleted": True, "session": session}
 
-    async def list_files(self, caller, notebook: str) -> dict:
-        workspace = await self.authorize_workspace(caller, notebook)
+    async def list_notebooks(self, caller, session: str) -> dict:
+        workspace = await self.authorize_workspace(caller, session)
         return await self.files.files(workspace)
 
-    async def create_file(self, caller, notebook: str, name: str) -> dict:
-        workspace = await self.authorize_workspace(caller, notebook)
+    async def create_notebook(self, caller, session: str, name: str) -> dict:
+        workspace = await self.authorize_workspace(caller, session)
         return await self.files.create(workspace, name)
 
-    async def copy_example(self, caller, notebook: str, example: str) -> dict:
-        workspace = await self.authorize_workspace(caller, notebook)
+    async def copy_example(self, caller, session: str, example: str) -> dict:
+        workspace = await self.authorize_workspace(caller, session)
         return await self.files.copy_example(workspace, example)
 
     async def renew_token(self, workspace, caller) -> dict:
-        """Mint a fresh scoped personal Polaris token for an active notebook container."""
+        """Mint a fresh scoped personal Polaris token for a running session."""
         await self.authorize_workspace(caller, workspace.id, fresh=True)
         issued = await self.bridge.user_catalog_token(
             caller.token,
             workspace.team,
             workspace.environment,
             workspace.access,
-            f"renew notebook {workspace.id[:8]}",
+            f"renew session {workspace.id[:8]}",
         )
         return {"access_token": issued["accessToken"], "expires_in": int(issued["expiresIn"])}

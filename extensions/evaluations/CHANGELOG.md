@@ -1,5 +1,32 @@
 # Changelog
 
+## Unreleased
+
+Tools, REST and the page use the platform's glossary, without aliases: update scripts and agent instructions.
+Stored question sets, runs and reviews stay as they are.
+
+- **A semantic model is `semantic_model`.** It is the user portal's concept, so Evaluations names it in full:
+  `create_question_set(semantic_model)` and `update_question_set(semantic_model)` (were `model`), and
+  `semanticModel` in REST (was `model`) on a question set, its create and update bodies, a review, and each
+  of `get_agent_setup`'s `semanticModels`. The error code for a review of another semantic model is
+  `other_semantic_model` (was `other_model`). An LLM stays `llm_model` / `llmModel`.
+- **`get_agent_setup`** (was `list_agent_models`): the agent's semantic models and the LLMs a run may choose,
+  which are two different things. REST: `GET /api/v1/teams/{team}/environments/{environment}/agent-setup`,
+  operationId `getAgentSetup`, schema `AgentSetup` (were `…/agent-models`, `listAgentModels`, `AgentModels`).
+- **Tools that start paid runs start with `run_`.** `run_llm_comparison` (was `compare_llm_models`) starts one
+  run per LLM; `run_semantic_model_uplift` (was `measure_semantic_model`) starts the pair with and without the
+  semantic model. REST: `POST /api/v1/question-sets/{questionSet}/llm-comparison` (`runLlmComparison`, body
+  `LlmComparisonInput`) and `POST …/semantic-model-uplift` (`runSemanticModelUplift`, response `UpliftRuns`),
+  were `…/compare-llm-models` and `…/measure-semantic-model`. The page's button is **Run semantic model
+  uplift**. `compare_runs` keeps its name: it only reads.
+- **`add_review_to_question_set`** (was `promote_review`): promote means only "to the next environment". REST:
+  `POST /api/v1/reviews/{review}/add-to-question-set`, operationId `addReviewToQuestionSet`, schemas
+  `AddReviewInput` and `AddedReview` (were `…/promote`, `promoteReview`, `PromoteInput`, `Promotion`). A
+  review made a case has `status` `added` and `addedTo` (were `promoted` and `promotedTo`), also in
+  `list_reviews(status)`; storage keeps `promoted`.
+- **Images without pip or uv.** The image installs its packages at build time only. Base images are pinned by
+  digest.
+
 ## 0.1.2 - 2026-12-08
 
 The REST API and the MCP tools follow the platform's one set of conventions. Nothing of the old shapes

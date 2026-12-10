@@ -164,7 +164,7 @@ Maintenance's own:
   policy"). A shorter interval adds commits that conflict with writers and gains nothing. A cron that
   runs more often is refused with `invalid_cron`.
 - **The schedule is set on its own.** `PUT` and `DELETE /databases/{database}/schedule` (`set_schedule`,
-  `delete_schedule`), as a pipeline has one schedule in Ingestion. It is Maintenance's own, in SQLite: Polaris
+  `delete_schedule`), as an ingestion has one schedule in Ingestion. It is Maintenance's own, in SQLite: Polaris
   has no schedules. A schedule applies the policy, so it needs one (`policy_required`), and deleting the
   policy removes it. Setting it changes no policy version: someone changing when maintenance runs does not
   conflict with someone editing what it does.

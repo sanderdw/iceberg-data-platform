@@ -98,13 +98,13 @@ def main():
     reader("POST", f"/teams/{team}/environments/development", expect=403)
     admin("POST", f"/teams/{team}/environments/development")
 
-    models = admin("GET", f"/teams/{team}/environments/development/agent-models")
-    own = next(m for m in models["semanticModels"] if m["name"] == "flights" and not m["shared"])
-    database = own["model"]["database"]
+    setup = admin("GET", f"/teams/{team}/environments/development/agent-setup")
+    own = next(m for m in setup["semanticModels"] if m["name"] == "flights" and not m["shared"])
+    database = own["semanticModel"]["database"]
     name = f"flights_smoke_{uuid.uuid4().hex[:8]}"
     example = (ROOT / "examples" / "flights.yaml").read_text()
-    body = {"team": team, "environment": "development", "name": name, "model": own["model"], "yaml": example,
-            "targetDatabase": database}
+    body = {"team": team, "environment": "development", "name": name, "semanticModel": own["semanticModel"],
+            "yaml": example, "targetDatabase": database}
     reader("POST", "/question-sets", expect=403, json=body)
     created = admin("POST", "/question-sets", expect=201, json=body)
     try:
@@ -131,8 +131,8 @@ def main():
         assert compared["reliable"] and first["summary"]["reliable"]
         assert reader("GET", f"/runs/{second['id']}")["summary"]["passed"] == 1
 
-        if models.get("schemaOnly"):
-            pair = admin("POST", f"/question-sets/{created['id']}/measure-semantic-model", expect=202)
+        if setup.get("schemaOnly"):
+            pair = admin("POST", f"/question-sets/{created['id']}/semantic-model-uplift", expect=202)
             control, semantic = wait(admin, pair["control"]["id"]), wait(admin, pair["semantic"]["id"])
             assert control["arm"] == "control" and control["summary"]["passed"] == 1, control["summary"]
             measured = admin("GET", f"/runs/{control['id']}/compare/{semantic['id']}")["uplift"]

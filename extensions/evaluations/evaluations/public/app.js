@@ -217,9 +217,9 @@ async function newSetForm() {
     }
     model.replaceChildren(el('option', { value: '' }, 'Loading…'));
     try {
-      ({ semanticModels: models } = await api('GET', `/teams/${team.value}/environments/${environment.value}/agent-models`));
+      ({ semanticModels: models } = await api('GET', `/teams/${team.value}/environments/${environment.value}/agent-setup`));
       model.replaceChildren(...(models.length ? models.map((m, i) => el('option', { value: i },
-        `${m.databaseName} / ${m.model.namespace.join('.')} / ${m.name}${m.shared ? ' (shared)' : ''}`))
+        `${m.databaseName} / ${m.semanticModel.namespace.join('.')} / ${m.name}${m.shared ? ' (shared)' : ''}`))
         : [el('option', { value: '' }, 'No semantic models here')]));
       pickTarget();
       error.textContent = '';
@@ -229,11 +229,11 @@ async function newSetForm() {
       error.textContent = e.message;
     }
   }
-  // By default the results go to the database of the model, when it is the team's own.
+  // By default the results go to the database of the semantic model, when it is the team's own.
   function pickTarget() {
     const chosen = models[Number(model.value)];
     target.replaceChildren(...databaseOptions(team.value, environment.value,
-      chosen && !chosen.shared ? chosen.model.database : ''));
+      chosen && !chosen.shared ? chosen.semanticModel.database : ''));
   }
   team.addEventListener('change', loadModels);
   environment.addEventListener('change', loadModels);
@@ -258,7 +258,7 @@ async function newSetForm() {
     if (!chosen) { error.textContent = 'Choose a semantic model.'; return; }
     try {
       const created = await api('POST', '/question-sets', {
-        team: team.value, environment: environment.value, name: name.value, model: chosen.model, yaml: yaml.value,
+        team: team.value, environment: environment.value, name: name.value, semanticModel: chosen.semanticModel, yaml: yaml.value,
         targetDatabase: target.value,
       });
       location.hash = `#/sets/${created.id}`;
@@ -293,12 +293,12 @@ async function questionSet(id, view) {
     } catch (e) { notice(e.message, true); }
   } }, 'Run now'), el('button', { type: 'button', class: 'button', title: 'One run with the semantic model and one where the same LLM has only the table schemas', onclick: async () => {
     try {
-      await api('POST', `/question-sets/${id}/measure-semantic-model`, { llmModel: model.value.trim() });
+      await api('POST', `/question-sets/${id}/semantic-model-uplift`, { llmModel: model.value.trim() });
       state.view = 'runs';
       await questionSet(id);
-      notice('Measuring: one run with the semantic model and one with only the table schemas.');
+      notice('Started two runs: one with the semantic model and one with only the table schemas.');
     } catch (e) { notice(e.message, true); }
-  } }, 'Measure the semantic model')] : []));
+  } }, 'Run semantic model uplift')] : []));
   for (const button of $('set-views').querySelectorAll('button')) {
     button.setAttribute('aria-pressed', String(button.dataset.view === state.view));
     button.onclick = () => { state.view = button.dataset.view; renderSetView(); };
@@ -364,7 +364,7 @@ function runsTable(set) {
         : run.status === 'success' ? `${pct(s.passRate)} (${s.passed}/${s.answered ?? s.cases})` : run.error || ''),
       el('td', {}, run.llmModel || 'Default',
         run.arm === 'control' ? el('span', { class: 'agent' }, 'Schemas only') : null,
-        measured ? el('a', { class: 'agent', href: `#/compare/${run.id}/${partner.id}` }, 'What the model adds') : null),
+        measured ? el('a', { class: 'agent', href: `#/compare/${run.id}/${partner.id}` }, 'What the semantic model adds') : null),
       el('td', { class: 'nowrap' }, s.inputTokens !== undefined ? `${s.inputTokens + s.outputTokens} tokens` : ''),
       el('td', {}, startedBy(run)));
   });
@@ -395,7 +395,7 @@ function casesView(set) {
   };
   return [
     el('section', { class: 'card' }, el('h2', {}, 'Cases'),
-      el('p', { class: 'small' }, 'Each case has a question and one expected outcome: query (the governed query that answers it), refusal (an error code the agent must explain), clarify (ask back) or decline (no answer from this model).'),
+      el('p', { class: 'small' }, 'Each case has a question and one expected outcome: query (the governed query that answers it), refusal (an error code the agent must explain), clarify (ask back) or decline (no answer from this semantic model).'),
       el('label', { class: 'field' }, el('span', {}, 'Cases (YAML)'), yaml),
       editable ? el('div', { class: 'actions' }, el('label', { class: 'field' }, el('span', {}, 'What changed'), note),
         el('button', { type: 'button', class: 'button', onclick: save }, 'Save')) : null),
@@ -453,7 +453,7 @@ function settingsView(set) {
   return [el('section', { class: 'card' },
     el('dl', { class: 'facts' },
       el('dt', {}, 'Agent'), el('dd', {}, set.agent),
-      el('dt', {}, 'Model'), el('dd', {}, `${set.model.database} / ${set.model.namespace.join('.')} / ${set.model.name}`),
+      el('dt', {}, 'Semantic model'), el('dd', {}, `${set.semanticModel.database} / ${set.semanticModel.namespace.join('.')} / ${set.semanticModel.name}`),
       el('dt', {}, 'Created'), el('dd', {}, `${when(set.createdAt)} by ${set.createdBy}`)),
     el('label', { class: 'field' }, el('span', {}, 'Description'), description),
     el('label', { class: 'field' }, el('span', {}, 'Judge rubric (with an LLM judge configured)'), rubric),
@@ -611,7 +611,7 @@ async function livePage(team, environment) {
             targets.length ? intoField : null,
             targets.length ? el('button', { type: 'button', class: 'button', onclick: async () => {
               try {
-                const done = await api('POST', `/reviews/${r.id}/promote`, { questionSet: into.value });
+                const done = await api('POST', `/reviews/${r.id}/add-to-question-set`, { questionSet: into.value });
                 await livePage(team, environment);
                 say(`Added as case ${done.case}.`);
               } catch (e) { say(e.message, true); }

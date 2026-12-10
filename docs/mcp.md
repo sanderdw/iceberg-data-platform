@@ -28,7 +28,7 @@ on its own HTTPS host; see [addresses and sign-in](install-kubernetes.md#address
   across environments. Namespaces are lists of parts, such as `["analytics", "nested"]`.
 - **Governed questions first, separate SQL tools.** When a semantic model exists for a business
   question, prefer `query_semantic_model` so metrics stay governed. For ad-hoc analysis or table/view
-  creation, read-only SQL (`run_sql_read`) and write SQL (`run_sql_write`) are separate tools running
+  creation, read-only SQL (`query_sql`) and write SQL (`execute_sql`) are separate tools running
   in the isolated `sql-worker` container with your own Polaris grants.
 - **Errors are answers.** A refused call returns a tool error with a reason the agent can act on, such
   as the metrics that do exist or the `entityVersion` it must read first.
@@ -109,18 +109,18 @@ It returns:
 | `describe_semantic_model` | The model: datasets, fields, relationships, metrics (a dataset's own metrics named `DATASET.metric`) and AI instructions, and `queryable`: the dataset each metric counts, what it can be split by, and `problems`. It returns a summary by default. `search` and `dataset` narrow it, `detail="full"` returns every description and expression, and `include_definition` adds the stored document. |
 | `query_semantic_model` | Answers a question with up to 5 metrics (a dataset's own as `DATASET.metric`), 5 dimensions (`DATASET.field`, optionally with a `day`, `week`, `month`, `quarter` or `year` grain and the relationships to follow with `via`), 10 filters and 200 rows. It returns the rows, the metric definitions with their unit, the compiled SQL and parameters, and `dataAsOf`. Uses a query slot. |
 | `list_dimension_values` | Distinct values of one dimension with their row counts. `search` keeps only values that contain it, ignoring case. Use it to find the exact value to filter on. Uses a query slot. |
-| `publish_semantic_model` | Creates a model or replaces one (Writer role). `model` is its name and `definition` the [Apache Ossie 0.3.0.dev0](https://github.com/apache/ossie/blob/main/core-spec/spec.md) document, with the model at its root. Replacing it needs the `entityVersion` you read, as `entity_version`, and overwrites the stored model. It returns the warnings from validation. |
+| `publish_semantic_model` | Creates a model or replaces one (Writer role). `model` is its name and `definition` the [Apache Ossie 0.3.0.dev0](https://github.com/apache/ossie/blob/main/core-spec/spec.md) document, with the model at its root. Replacing it needs the `entityVersion` you read, as `expected_version`, and overwrites the stored model. It returns the warnings from validation. |
 | `delete_semantic_model` | Deletes the model named `model` (Writer role). `confirm_name` must equal that name. |
 
 ### SQL workbench
 
 | Tool | What it does |
 | --- | --- |
-| `run_sql_read` | Run a read-only DuckDB SQL query (`SELECT`, `WITH`, `SHOW`, `DESCRIBE`, `SUMMARIZE`, `PIVOT`, or `EXPLAIN` of a read) against a team and environment's attached databases and received shares, with your own permissions. Databases are named as `list_databases` shows them; a received share whose name clashes with one of the team's databases is `<name>_shared`. |
-| `run_sql_write` | Run a DDL/DML DuckDB SQL statement (`CREATE SCHEMA`, `CREATE TABLE`, `INSERT`, `UPDATE`, `DELETE`, `CREATE VIEW`, `DROP`) in a team and environment where you hold write access. |
+| `query_sql` | Run a read-only DuckDB SQL query (`SELECT`, `WITH`, `SHOW`, `DESCRIBE`, `SUMMARIZE`, `PIVOT`, or `EXPLAIN` of a read) against a team and environment's attached databases and received shares, with your own permissions. Databases are named as `list_databases` shows them; a received share whose name clashes with one of the team's databases is `<name>_shared`. |
+| `execute_sql` | Run a DDL/DML DuckDB SQL statement (`CREATE SCHEMA`, `CREATE TABLE`, `INSERT`, `UPDATE`, `DELETE`, `CREATE VIEW`, `DROP`) in a team and environment where you hold write access. |
 | `list_saved_queries` | List saved `.sql` queries in a team and environment (stored in RustFS). |
 | `get_saved_query` | Read the SQL text of a saved query. |
-| `save_query` | Save a new named `.sql` query for a team and environment (Writer role). |
+| `create_saved_query` | Save a new named `.sql` query for a team and environment (Writer role). |
 | `delete_saved_query` | Delete a saved `.sql` query (Writer role). |
 
 ### Databases

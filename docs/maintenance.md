@@ -41,7 +41,7 @@ A table's page shows its file sizes as a histogram, its snapshots per day, its b
 
 ## Policies
 
-A database's policy is four Apache Polaris policies, one per type, attached to the database's catalog. A team administrator sets them on the database's **Policy** page, or with `update_policy`. Saving creates the missing ones from the defaults, which follow Apache Iceberg and Amazon S3 Tables:
+A database's policy is four Apache Polaris policies, one per type, attached to the database's catalog. The policy is the parent of the database's exclusions and its schedule: a schedule needs a policy, and removing the policy removes its exclusions and its schedule too. A team administrator sets the policy on the database's **Policy** page, or with `update_policy`. Saving creates the missing ones from the defaults, which follow Apache Iceberg and Amazon S3 Tables:
 
 | Polaris type | Operation | Default | What it does |
 | --- | --- | --- | --- |
@@ -112,7 +112,7 @@ The `maintenance` [agent skill](agent-skills.md) in `extensions/maintenance/skil
 | --- | --- |
 | `whoami` | Your teams with your role in each, their databases per environment, where Maintenance is enabled, and the policy defaults. |
 | `list_environments` / `enable_environment` / `disable_environment` | Where Maintenance is enabled for a team; enables or disables it for an environment (team administrators). |
-| `list_databases` | Your teams' databases with their policy, schedule, last run and tables that need attention. |
+| `list_policies` | One policy per database of your teams: whether it exists (`null` where Maintenance is not enabled), its schedule, the last run and how many tables need attention. |
 | `list_table_health` / `get_table_health` | Table health from the last runs, with the policies that applied, optionally only tables that need attention, at most `limit` (500) with the `total` that match; one table with its last actions and recent runs. |
 | `get_policy` / `update_policy` / `delete_policy` | A database's Polaris policies with their versions, exclusions and schedule, or the defaults; changes them and the exclusions, or creates them from the defaults (team administrators), giving only what changes; removes them with the exclusions and the schedule. |
 | `set_schedule` / `delete_schedule` | Maintains a database on a cron schedule in UTC, at most once an hour (team administrators, needs a policy); removes the schedule. |

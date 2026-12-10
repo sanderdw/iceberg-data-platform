@@ -309,7 +309,8 @@ class Services:
         except MaintenanceError:
             return None
 
-    async def list_databases(self, caller, team=None, environment=None):
+    async def list_policies(self, caller, team=None, environment=None):
+        """One entry per database the caller can see: its policy, the parent of its exclusions and schedule."""
         me = await self.me(caller)
         databases, roles = self.visible(me, team, environment)
         ids = [d["id"] for d in databases]
@@ -323,12 +324,13 @@ class Services:
         for d, policy in zip(databases, found, strict=True):
             rows = [self.public_table(r, d) for r in tables.get(d["id"], [])]
             result.append({
-                "id": d["id"], "name": d["name"], "team": d["team"], "teamName": self.team_name(me, d["team"]),
-                "environment": d["environment"], "role": roles[d["team"]], "policy": policy,
+                "database": d["id"], "databaseName": d["name"], "team": d["team"],
+                "teamName": self.team_name(me, d["team"]), "environment": d["environment"], "role": roles[d["team"]],
+                "exists": policy,
                 "schedule": self.public_schedule(schedules.get(d["id"]), scheduled.get(d["id"])), "tables": len(rows),
                 "attention": sum(r["state"] in ("attention", "failed") for r in rows),
                 "inspected": bool(rows), "lastRun": self.public_run(last[d["id"]]) if d["id"] in last else None})
-        return {"databases": result}
+        return {"policies": result}
 
     async def list_table_health(self, caller, database=None, team=None, environment=None, attention_only=False,
                                 limit=500):

@@ -29,7 +29,7 @@ Every Docker-specific part has a switch whose default is Docker, so Compose beha
 - **Monitor**: `MONITOR_BACKEND=kubernetes` lists the pods of `MONITOR_NAMESPACES` and their
   `metrics.k8s.io` usage. It runs next to RustFS, which lets it mount the RustFS volume read-only.
 - **Notebooks extension**: `LAUNCHER_BACKEND=kubernetes` in `extensions/notebooks/launcher/kubernetes.py`
-  starts one pod per notebook in `<namespace>-notebooks`. Each team and environment's storage is a
+  starts one pod per session in `<namespace>-notebooks`. Each team and environment's storage is a
   ReadWriteOnce PVC `iceberg-notebooks-work-<key>`, so notebooks of one team and environment share a node
   (pod affinity). `nb-gateway`
   proxies to the pod IP.

@@ -58,8 +58,8 @@ query_semantic_model: name metrics (a dataset's own metric as DATASET.metric), d
 compiles the model's agreed SQL and reads with the user's own grants. Find the exact value to filter
 on, such as a region's spelling, with list_dimension_values instead of guessing. State the metric
 definition, filters and period with every answer, and use preview_rows only to look at raw rows.
-For ad-hoc exploration beyond a semantic model, use run_sql_read (DuckDB SQL, read-only, scoped to one team and environment with the user's own grants, including received team shares). Prefer query_semantic_model for governed business metrics.
-Writers and team administrators can run DDL/DML and CREATE/DROP VIEW with run_sql_write; always ask the user before destructive SQL or writes in production. Saved SQL queries shared within a team and environment can be managed with list_saved_queries, get_saved_query, save_query and delete_saved_query. All tools act with the user's own Polaris grants.
+For ad-hoc exploration beyond a semantic model, use query_sql (DuckDB SQL, read-only, scoped to one team and environment with the user's own grants, including received team shares). Prefer query_semantic_model for governed business metrics.
+Writers and team administrators can run DDL/DML and CREATE/DROP VIEW with execute_sql; always ask the user before destructive SQL or writes in production. Saved SQL queries shared within a team and environment can be managed with list_saved_queries, get_saved_query, create_saved_query and delete_saved_query. All tools act with the user's own Polaris grants.
 No tool uploads files or fetches URLs: SQL runs in an isolated worker that reaches only the catalog and
 its storage. Databases are named in SQL by the name list_databases shows; a received share whose name
 clashes with one of the team's own databases is named <name>_shared. To load data from elsewhere (a file, an API, another
@@ -71,7 +71,7 @@ outside data as-is in a raw namespace and transform it from there.
 Writers create a semantic model with publish_semantic_model: model is its name and definition the
 Apache Ossie 0.3.0.dev0 document, with the model's name, datasets, relationships and metrics at its
 root. Fields read table columns; keys, relationships and metrics name fields. To replace one, read it with describe_semantic_model first and pass its
-entityVersion as entity_version; a newer version is refused. Ask the user before replacing a model
+entityVersion as expected_version; a newer version is refused. Ask the user before replacing a model
 or calling delete_semantic_model, which needs confirm_name equal to model.
 Only a current Administrator or Database + bucket administrator of a team may create,
 rename or delete its databases. create_database takes the owning team id and environment;
@@ -503,7 +503,7 @@ def create_mcp(directory, oidc, *, lock, previews, query_wait=15.0, sql_service=
         definition: Annotated[dict[str, Any], Field(
             description="One Apache Ossie 0.3.0.dev0 document: the model's name, datasets, relationships "
                         "and metrics at its root.")],
-        entity_version: Annotated[int | None, Field(description="entityVersion from describe_semantic_model; "
+        expected_version: Annotated[int | None, Field(description="entityVersion from describe_semantic_model; "
                                                                   "required to replace an existing model.")] = None,
     ) -> dict[str, Any]:
         """Create the semantic model named model in a namespace, or replace the version you read (Writer role).
@@ -515,7 +515,7 @@ def create_mcp(directory, oidc, *, lock, previews, query_wait=15.0, sql_service=
             raise ToolError("Select a namespace.")
         session, _ = await resolve(database)
         return await query(directory.publish_semantic_model, session, database, parts, model, definition,
-                           entity_version)
+                           expected_version)
 
     @mcp.tool(annotations=DESTRUCTIVE)
     async def delete_semantic_model(
@@ -637,7 +637,7 @@ def create_mcp(directory, oidc, *, lock, previews, query_wait=15.0, sql_service=
             return session
 
         @mcp.tool(annotations=READ_ONLY)
-        async def run_sql_read(
+        async def query_sql(
             team: TeamId,
             environment: Environment,
             sql: Annotated[str, Field(min_length=1, max_length=200_000, description="Read-only DuckDB SQL query.")],
@@ -646,7 +646,7 @@ def create_mcp(directory, oidc, *, lock, previews, query_wait=15.0, sql_service=
         ) -> dict[str, Any]:
             """Execute read-only DuckDB SQL against databases (and received shares) in one team and environment.
 
-            Prefer query_semantic_model for governed business metrics; use run_sql_read for ad-hoc exploration.
+            Prefer query_semantic_model for governed business metrics; use query_sql for ad-hoc exploration.
             """
             session = await resolve_sql_session(team, environment)
             try:
@@ -663,7 +663,7 @@ def create_mcp(directory, oidc, *, lock, previews, query_wait=15.0, sql_service=
                 raise ToolError(str(exc)) from None
 
         @mcp.tool(annotations=DESTRUCTIVE)
-        async def run_sql_write(
+        async def execute_sql(
             team: TeamId,
             environment: Environment,
             sql: Annotated[str, Field(min_length=1, max_length=200_000, description="DuckDB DDL/DML SQL script.")],
@@ -720,7 +720,7 @@ def create_mcp(directory, oidc, *, lock, previews, query_wait=15.0, sql_service=
                 raise ToolError(str(exc)) from None
 
         @mcp.tool(annotations=CREATE)
-        async def save_query(
+        async def create_saved_query(
             team: TeamId,
             environment: Environment,
             name: Annotated[str, Field(min_length=1, max_length=80)],

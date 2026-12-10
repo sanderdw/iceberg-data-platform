@@ -20,7 +20,7 @@ import urllib.request
 BLOCKED = (404, 503)
 CHECKS = {
     "portal": [("/api/health", (200,))],
-    "users": [("/api/health", (200,)), ("/internal/notebooks/x/token", BLOCKED)],
+    "users": [("/api/health", (200,)), ("/internal/sessions/x/token", BLOCKED)],
     "keycloak": [("/realms/iceberg/.well-known/openid-configuration", (200,)), ("/admin/", BLOCKED),
                  ("/realms/master/", BLOCKED)],
     "polaris": [("/api/catalog/v1/config", (401,)), ("/api/management/v1/catalogs", BLOCKED)],
@@ -32,7 +32,7 @@ CHECKS = {
     "cbi-gateway": [("/api/health", (200,))],
     "evaluations": [("/api/health", (200,))],
     "ml-gateway": [("/api/health", (200,))],
-    "nb-gateway": [("/api/health", (200,)), ("/internal/notebooks/x/token", BLOCKED)],
+    "nb-gateway": [("/api/health", (200,)), ("/internal/sessions/x/token", BLOCKED)],
 }
 NAMES = {"portal": "administration portal", "users": "user portal", "keycloak": "sign-in", "polaris": "catalog",
          "rustfs": "S3", "dbt-portal": "dbt", "ing-gateway": "Ingestion", "rep-gateway": "Replication",

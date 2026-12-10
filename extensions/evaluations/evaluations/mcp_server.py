@@ -19,7 +19,7 @@ from mcp.server.transport_security import TransportSecuritySettings
 from mcp.types import ToolAnnotations
 from pydantic import Field
 
-from .api import ModelRef
+from .api import SemanticModelRef
 from .auth import Caller
 from .errors import EvalError
 
@@ -39,11 +39,12 @@ agent (Conversational BI), scored runs, LLM comparisons, schedules and live chec
 
 Start with whoami (your teams, roles, databases and where Evaluations is enabled). A run asks the
 agent for the team, so a team administrator enables both Evaluations and Conversational BI in that
-environment first (enable_environment here, and in Conversational BI). list_agent_models shows the
+environment first (enable_environment here, and in Conversational BI). get_agent_setup shows the
 semantic models the agent can answer from, and the LLMs a run may choose.
 
-A question set belongs to one team and environment and one semantic model: create_question_set
-makes one, update_question_set changes what you give and keeps the rest. Its cases are
+A question set belongs to one team and environment and one semantic model (semantic_model, as
+get_agent_setup gives it): create_question_set makes one, update_question_set changes what you give
+and keeps the rest. Its cases are
 pydantic-evals YAML; each case has a question and exactly one expected outcome:
 
 cases:
@@ -66,8 +67,8 @@ cases:
 `query` is a governed query on the set's semantic model (as Conversational BI's
 query_semantic_model tool takes it); its result is computed again at every run, so cases stay right
 when the data changes. `refusal` is the error code the agent must run into and explain without
-figures. `clarify` means the agent should ask back. `decline: true` is a question the model can't
-answer (no such data, a forecast, an instruction to break the rules): no query, no figures.
+figures. `clarify` means the agent should ask back. `decline: true` is a question the semantic model
+can't answer (no such data, a forecast, an instruction to break the rules): no query, no figures.
 import_questions adds the questions of a semantic model's <name>.questions.sql (the semantic-model
 skill writes it).
 
@@ -77,18 +78,19 @@ returns the queued run; poll get_run until its status is success (finished) or e
 run). get_run shows each answer with its scores and reasons. A run whose summary has
 `reliable: false` got no answer for more than 5% of its questions (rate limits, an outage): it has
 no pass rate and says nothing about the agent, so report that and run it again. compare_runs shows
-what got better or worse between two runs; compare_llm_models runs the set once per LLM;
-measure_semantic_model shows what the semantic model adds (the same LLM once with it, once with only
-the table schemas). create_schedule runs a set on a cron schedule, at most every 5 minutes.
+what got better or worse between two runs, and only reads. run_llm_comparison starts one run of the
+set per LLM; run_semantic_model_uplift starts two, to show what the semantic model adds (the same LLM
+once with it, once with only the table schemas). create_schedule runs a set on a cron schedule, at
+most every 5 minutes.
 
 update_live_evaluation scores a sample of the team's real conversations on a schedule; while it is
 on, Conversational BI keeps that team's conversations, and switching it off deletes them.
-list_reviews shows the ones that failed a check; update_review dismisses one and promote_review
-turns it into a case.
+list_reviews shows the ones that failed a check; update_review dismisses one and
+add_review_to_question_set turns it into a case of a question set.
 
 Times are RFC 3339 strings in UTC. Runs act for the whole team and cost LLM calls: ask the user
-before running in acceptance or production, before compare_llm_models, before switching live
-evaluation on or off, and before any tool marked destructive."""
+before running in acceptance or production, before run_llm_comparison and run_semantic_model_uplift,
+before switching live evaluation on or off, and before any tool marked destructive."""
 
 Environment = Literal["development", "acceptance", "production"]
 TeamId = Annotated[str, Field(pattern=r"^team-[a-f0-9]{32}$", description="Team id from whoami.")]
@@ -96,7 +98,7 @@ SetId = Annotated[str, Field(pattern=r"^qs-[a-f0-9]{24}$", description="Question
 RunId = Annotated[str, Field(pattern=r"^run-[a-f0-9]{24}$", description="Run id.")]
 ScheduleId = Annotated[str, Field(pattern=r"^sch-[a-f0-9]{24}$", description="Schedule id from list_schedules.")]
 ReviewId = Annotated[str, Field(pattern=r"^rev-[a-f0-9]{24}$", description="Review id from list_reviews.")]
-LlmModel = Annotated[str, Field(max_length=200, description="An LLM from list_agent_models' llmModels; empty for "
+LlmModel = Annotated[str, Field(max_length=200, description="An LLM from get_agent_setup's llmModels; empty for "
                                                            "the agent's default.")]
 Cron = Annotated[str, Field(max_length=100, description="Five-field cron expression in UTC, at most every 5 "
                                                         "minutes, such as '0 6 * * 1'.")]
@@ -165,10 +167,10 @@ def create_mcp(settings, services, verifier):
         return await call(services.disable_environment, team, environment)
 
     @mcp.tool(annotations=READ)
-    async def list_agent_models(team: TeamId, environment: Environment) -> dict[str, Any]:
-        """The semantic models the agent answers from for a team environment (semanticModels), the LLMs a run may
-        choose (llmModels), and whether measure_semantic_model is allowed (schemaOnly)."""
-        return await call(services.agent_models, team, environment)
+    async def get_agent_setup(team: TeamId, environment: Environment) -> dict[str, Any]:
+        """What the agent works with in a team environment: the semantic models it answers from (semanticModels),
+        the LLMs a run may choose (llmModels), and whether run_semantic_model_uplift is allowed (schemaOnly)."""
+        return await call(services.agent_setup, team, environment)
 
     @mcp.tool(annotations=READ)
     async def list_question_sets() -> dict[str, Any]:
@@ -185,7 +187,8 @@ def create_mcp(settings, services, verifier):
     @mcp.tool(annotations=WRITE)
     async def create_question_set(
             team: TeamId, name: Annotated[str, Field(pattern=r"^[a-z][a-z0-9_-]{2,47}$")],
-            model: Annotated[ModelRef, Field(description="The semantic model, as list_agent_models gives it.")],
+            semantic_model: Annotated[SemanticModelRef, Field(description=(
+                "The semantic model, as get_agent_setup's semanticModels[].semanticModel gives it."))],
             yaml: Yaml, environment: Environment = "development",
             description: Annotated[str, Field(max_length=500)] = "",
             rubric: Annotated[str, Field(max_length=2000, description="What the LLM judge looks for.")] = "",
@@ -193,13 +196,14 @@ def create_mcp(settings, services, verifier):
         """Create a question set for a semantic model (writers in development, team administrators elsewhere)."""
         return await call(services.create_question_set, {
             "team": team, "environment": environment, "name": name, "description": description,
-            "model": model.model_dump(), "yaml": yaml, "rubric": rubric, "targetDatabase": target_database})
+            "semanticModel": semantic_model.model_dump(), "yaml": yaml, "rubric": rubric,
+            "targetDatabase": target_database})
 
     @mcp.tool(annotations=WRITE)
     async def update_question_set(
             question_set: SetId, name: Annotated[str | None, Field(pattern=r"^[a-z][a-z0-9_-]{2,47}$")] = None,
             description: Annotated[str | None, Field(max_length=500)] = None,
-            model: Annotated[ModelRef | None, Field(description="Another semantic model.")] = None,
+            semantic_model: Annotated[SemanticModelRef | None, Field(description="Another semantic model.")] = None,
             yaml: Annotated[str | None, Field(max_length=500_000, description=(
                 "All cases as YAML (see the instructions); saved as a new version."))] = None,
             rubric: Annotated[str | None, Field(max_length=2000)] = None,
@@ -208,7 +212,8 @@ def create_mcp(settings, services, verifier):
                 "Why this version, for its history."))] = None) -> dict[str, Any]:
         """Change a question set. Give only what changes; the rest stays. New yaml is a new version, and the
         earlier versions stay."""
-        data = {"name": name, "description": description, "model": model.model_dump() if model else None,
+        data = {"name": name, "description": description,
+                "semanticModel": semantic_model.model_dump() if semantic_model else None,
                 "yaml": yaml, "rubric": rubric, "targetDatabase": target_database, "note": note}
         return await call(services.update_question_set, question_set, {k: v for k, v in data.items() if v is not None})
 
@@ -233,17 +238,18 @@ def create_mcp(settings, services, verifier):
         return await call(services.run_evaluation, question_set, llm_model)
 
     @mcp.tool(annotations=RUN)
-    async def compare_llm_models(question_set: SetId, llm_models: Annotated[list[LlmModel], Field(
+    async def run_llm_comparison(question_set: SetId, llm_models: Annotated[list[LlmModel], Field(
             min_length=2, max_length=5)]) -> dict[str, Any]:
-        """One run per LLM; compare them with compare_runs once they have finished. Each run costs LLM calls."""
-        return await call(services.compare_llm_models, question_set, llm_models)
+        """Start one run of the set per LLM; compare them with compare_runs once they have finished. Each run costs
+        LLM calls."""
+        return await call(services.run_llm_comparison, question_set, llm_models)
 
     @mcp.tool(annotations=RUN)
-    async def measure_semantic_model(question_set: SetId, llm_model: LlmModel = "") -> dict[str, Any]:
-        """What the semantic model adds: one run with it and one where the same LLM has only the table schemas and
-        writes SQL. Costs two runs of LLM calls. When both have finished, compare_runs(control, semantic) has
-        `uplift`."""
-        return await call(services.measure_semantic_model, question_set, llm_model)
+    async def run_semantic_model_uplift(question_set: SetId, llm_model: LlmModel = "") -> dict[str, Any]:
+        """Start two runs to see what the semantic model adds: one with it and one where the same LLM has only the
+        table schemas and writes SQL. Costs two runs of LLM calls. When both have finished,
+        compare_runs(control, semantic) has `uplift`."""
+        return await call(services.run_semantic_model_uplift, question_set, llm_model)
 
     @mcp.tool(annotations=READ)
     async def list_runs(question_set: SetId, limit: Annotated[int, Field(ge=1, le=200)] = 20) -> dict[str, Any]:
@@ -308,7 +314,7 @@ def create_mcp(settings, services, verifier):
 
     @mcp.tool(annotations=READ)
     async def list_reviews(team: TeamId, environment: Environment,
-                           status: Literal["open", "dismissed", "promoted"] | None = None,
+                           status: Literal["open", "dismissed", "added"] | None = None,
                            limit: Annotated[int, Field(ge=1, le=500)] = 100) -> dict[str, Any]:
         """Live conversations that failed a check, newest first: question, answer, the agent's queries and why."""
         return await call(services.list_reviews, team, environment, status, limit)
@@ -320,13 +326,15 @@ def create_mcp(settings, services, verifier):
         return await call(services.update_review, review, status, note)
 
     @mcp.tool(annotations=WRITE)
-    async def promote_review(review: ReviewId, question_set: SetId,
-                             name: Annotated[str | None, Field(pattern=r"^[a-z0-9][a-z0-9_-]{0,59}$")] = None,
-                             expect: Annotated[dict | None, Field(description=(
-                                 "query, refusal, clarify or decline; by default the query the agent ran: check "
-                                 "with the user that it is right."))] = None) -> dict[str, Any]:
-        """Turn a reviewed live conversation into a regression case of a question set, as a new version."""
-        return await call(services.promote_review, review, question_set, name, expect)
+    async def add_review_to_question_set(
+            review: ReviewId, question_set: SetId,
+            name: Annotated[str | None, Field(pattern=r"^[a-z0-9][a-z0-9_-]{0,59}$")] = None,
+            expect: Annotated[dict | None, Field(description=(
+                "query, refusal, clarify or decline; by default the query the agent ran: check with the user that "
+                "it is right."))] = None) -> dict[str, Any]:
+        """Turn a reviewed live conversation into a regression case of a question set, as a new version. The
+        review's status becomes added."""
+        return await call(services.add_review_to_question_set, review, question_set, name, expect)
 
     return mcp
 

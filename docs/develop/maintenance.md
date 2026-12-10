@@ -44,6 +44,8 @@ flowchart LR
 
 Polaris 1.9 stores and resolves maintenance policies and runs none of them. Maintenance uses its Policy API (`maintenance/polaris.py`) and keeps no policy of its own.
 
+A database's policy is Maintenance's aggregate: it is the parent of the database's exclusions and its schedule. `set_schedule` refuses a database without a policy (`policy_required`), and `delete_policy` removes the exclusions and the schedule with it.
+
 | What | In Polaris |
 | --- | --- |
 | The database's policy | One policy per system type attached to the catalog (`{"type": "catalog"}`). Maintenance's own are `snapshot-expiry`, `data-compaction`, `metadata-compaction` and `orphan-file-removal` in the namespace `_maintenance`; one another tool attached is updated in place |
@@ -64,7 +66,7 @@ Since Polaris 1.8 a commit that loses to a concurrent writer is a retryable 409.
 The REST API (`maintenance/api.py`) and the MCP server (`maintenance/mcp_server.py`) call the same service methods (`maintenance/services.py`), and a tool returns exactly what its operation returns. The API follows the conventions of the platform's extensions:
 
 - Fields are camelCase in REST; tool names and tool parameters are snake_case.
-- A list is an object with one plural key: `{"databases": [...]}`, `{"runs": [...]}`, `{"environments": [...]}`, and `{"tables": [...], "total": n}` for table health, where `limit` is 500 by default and at most 5000.
+- A list is an object with one plural key: `{"policies": [...]}`, `{"runs": [...]}`, `{"environments": [...]}`, and `{"tables": [...], "total": n}` for table health, where `limit` is 500 by default and at most 5000.
 - Every response is built field by field by a `public_*` function; no stored row and no Bridge answer is passed on. Times go through `timestamp()`: RFC 3339, UTC, milliseconds.
 - A run has one shape. `POST /databases/{database}/runs` answers 202 with the run as `GET /runs/{run}` returns it, with `results`; both take `wait` (0 to 600 seconds), and waiting never fails. A list of runs leaves `results` out.
 - An error is `{"error", "code"}`, also for an unknown path (`not_found`), a wrong method (`method_not_allowed`) and an unexpected failure (`internal_error`).
@@ -73,7 +75,7 @@ The REST API (`maintenance/api.py`) and the MCP server (`maintenance/mcp_server.
 | --- | --- | --- |
 | `whoami` | `GET /me` | `whoami` |
 | `listEnvironments`, `enableEnvironment`, `disableEnvironment` | `GET /teams/{team}/environments`, `POST` and `DELETE /teams/{team}/environments/{environment}` | `list_environments`, `enable_environment`, `disable_environment` |
-| `listDatabases` | `GET /databases` | `list_databases` |
+| `listPolicies` | `GET /policies` | `list_policies` |
 | `listTableHealth` | `GET /tables` | `list_table_health` |
 | `getTableHealth` | `GET /databases/{database}/tables/{table}` | `get_table_health` |
 | `getPolicy`, `updatePolicy`, `deletePolicy` | `GET`, `PATCH` and `DELETE /databases/{database}/policy` | `get_policy`, `update_policy`, `delete_policy` |
