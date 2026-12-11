@@ -106,3 +106,78 @@ docker compose down
 ```
 
 `down` keeps all data. `docker compose down --volumes` deletes the PostgreSQL, pgAdmin, RustFS and Keycloak data, so never use it during an upgrade. Team notebook files (when Notebooks is installed) live in separate `iceberg-notebooks-work-*` volumes, and neither command removes them. Keep `.env` together with the volumes, and back both up before destructive maintenance.
+
+## Remove the platform
+
+These steps remove everything the platform put on your machine: its containers, networks, volumes and images, and the installation directory. They touch only this platform's own Docker objects, so other Docker projects keep theirs.
+
+!!! danger "This deletes all data"
+    All tables, notebooks, accounts and settings are deleted and can't be recovered. Back up anything you want to keep first, including `.env`.
+
+1. Stop every Compose project and delete its volumes. Run this from the installation directory, extensions first; skip the lines of extensions you didn't install:
+
+    ```bash
+    docker compose -f notebooks/compose.yaml down --volumes --remove-orphans          # with Notebooks (marimo)
+    docker compose -f ml/compose.yaml down --volumes --remove-orphans                 # with Machine Learning
+    docker compose -f evaluations/compose.yaml down --volumes --remove-orphans        # with Evaluations
+    docker compose -f maintenance/compose.yaml down --volumes --remove-orphans        # with Maintenance
+    docker compose -f conversationalbi/compose.yaml down --volumes --remove-orphans   # with Conversational BI
+    docker compose -f dbt/compose.yaml down --volumes --remove-orphans                # with dbt pipelines
+    docker compose -f replication/compose.yaml down --volumes --remove-orphans        # with Replication (OLake)
+    docker compose -f ingestion/compose.yaml down --volumes --remove-orphans          # with Ingestion (dlt)
+    docker compose -f compose.users.yaml down --volumes --remove-orphans
+    docker compose down --volumes --remove-orphans
+    ```
+
+2. Delete what the extensions created outside Compose: the containers and networks of their runs and notebook sessions, and the team notebook volumes (`iceberg-notebooks-work-*`), which `down --volumes` doesn't remove. Each command selects only objects with the platform's own labels:
+
+    ```bash
+    # Linux / macOS
+    for id in $(docker ps -aq --filter label=io.iceberg-platform.extension); do docker rm -f "$id"; done
+    for id in $(docker network ls -q --filter label=io.iceberg-platform.extension); do docker network rm "$id"; done
+    for name in $(docker volume ls -q --filter label=io.iceberg-notebooks.runtime); do docker volume rm "$name"; done
+    ```
+
+    ```powershell
+    # Windows PowerShell
+    docker ps -aq --filter label=io.iceberg-platform.extension | ForEach-Object { docker rm -f $_ }
+    docker network ls -q --filter label=io.iceberg-platform.extension | ForEach-Object { docker network rm $_ }
+    docker volume ls -q --filter label=io.iceberg-notebooks.runtime | ForEach-Object { docker volume rm $_ }
+    ```
+
+3. Delete the platform's images, which all come from `ghcr.io/sanderdw`:
+
+    ```bash
+    # Linux / macOS
+    for image in $(docker image ls --format '{{.Repository}}:{{.Tag}}' --filter 'reference=ghcr.io/sanderdw/*'); do docker image rm "$image"; done
+    ```
+
+    ```powershell
+    # Windows PowerShell
+    docker image ls --format '{{.Repository}}:{{.Tag}}' --filter 'reference=ghcr.io/sanderdw/*' | ForEach-Object { docker image rm $_ }
+    ```
+
+    The platform also uses public images such as `postgres`, `quay.io/keycloak/keycloak`, `apache/polaris`, `rustfs/rustfs` and `dpage/pgadmin4`. Other projects may share them, so these steps leave them. Remove one with `docker image rm` if nothing else needs it.
+
+4. Delete the installation directory (`~/iceberg-data-platform` unless you [chose another](#choose-a-directory)):
+
+    ```bash
+    # Linux / macOS
+    cd ~ && rm -rf ~/iceberg-data-platform
+    ```
+
+    ```powershell
+    # Windows PowerShell
+    Set-Location $HOME; Remove-Item -Recurse -Force "$HOME\iceberg-data-platform"
+    ```
+
+5. Check that nothing is left. Each command should print only its header line:
+
+    ```bash
+    docker ps -a --filter label=io.iceberg-platform.extension
+    docker volume ls --filter label=io.iceberg-notebooks.runtime
+    docker image ls --filter 'reference=ghcr.io/sanderdw/*'
+    docker compose ls --all --filter name=iceberg
+    ```
+
+On Kubernetes, see [uninstall](install-kubernetes.md#uninstall) instead.
