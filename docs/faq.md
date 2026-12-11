@@ -30,6 +30,29 @@ Run the installer again. It keeps `.env` and the data volumes. Save your noteboo
 
 Stop every Compose project with `docker compose down --volumes`, then remove any team notebook volumes (`iceberg-notebooks-work-*`, if the Notebooks extension is installed), which `down` never removes. This deletes all data and can't be undone. See [stop and preserve data](install.md#stop-and-preserve-data). On Kubernetes, `helm uninstall` keeps the data; delete the namespaces to remove it (see [uninstall](install-kubernetes.md#uninstall)).
 
+### The installation stops with "port is already allocated".
+
+Another program already uses one of the platform's ports. The message names the port. To see which program has it:
+
+- Linux: `sudo ss -ltnp 'sport = :3000'`
+- macOS: `lsof -nP -iTCP:3000 -sTCP:LISTEN`
+- Windows PowerShell: `Get-Process -Id (Get-NetTCPConnection -LocalPort 3000 -State Listen).OwningProcess`
+- Another container: `docker ps --filter publish=3000`
+
+Stop that program, or give the platform another port in `.env` in the installation directory:
+
+| Port | Used by | Variable in `.env` |
+|---|---|---|
+| 3000 | Administration portal | `PORT` |
+| 3002 | User portal | `USER_PORT` |
+| 8080 | Keycloak | `KEYCLOAK_PORT` |
+| 5050 | pgAdmin (optional) | `PGADMIN_PORT` |
+| 3005 | Extension Bridge | `BRIDGE_PORT` (add the line; it is commented out) |
+
+The ports 8181 (Polaris), 9000 and 9001 (RustFS) are fixed. For `PORT`, `USER_PORT` and `KEYCLOAK_PORT`, also change the port in every address in `.env` that uses it, because sign-in only works when they match: for example, with `PORT=3100`, set `PORTAL_ORIGIN=http://localhost:3100`. For `KEYCLOAK_PORT`, that is `KEYCLOAK_ORIGIN`, `OIDC_ISSUER` and `OIDC_INTERNAL_ISSUER`.
+
+Then run the installer again; it keeps `.env`. Keycloak stores the portal addresses only the first time it starts. So on a new installation, run `docker compose down --volumes` in the installation directory before you run the installer again. This deletes all data, so on an installation that already holds data, update the addresses in Keycloak instead (see [Keycloak configuration](develop/keycloak.md#configuration)).
+
 ### Can people in my class use one installation from their own laptops?
 
 Yes, on a [Kubernetes installation](install-kubernetes.md): it has stable public HTTPS addresses and no Docker socket. See [run a class](run-a-class.md). The [`quick-share` skill](agent-skills.md) can open a Compose installation through [Cloudflare quick tunnels](https://developers.cloudflare.com/tunnel/get-started/quick-tunnels/), but that puts your own machine on the internet at a public address without access control, and quick tunnels have [serious limitations](https://developers.cloudflare.com/tunnel/get-started/quick-tunnels/#limitations). Keep it for a short demo. [Why Kubernetes and not a laptop](run-a-class.md#why-kubernetes-and-not-a-laptop) explains the risks.
