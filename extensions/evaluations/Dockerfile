@@ -1,5 +1,5 @@
 # The Evaluations extension's image: the API, MCP server, page, scheduler and runs. Context: extensions/evaluations.
-FROM ghcr.io/astral-sh/uv:0.13.13 AS uv
+FROM ghcr.io/astral-sh/uv:0.13.14 AS uv
 FROM python:3.14.10-slim
 COPY --from=uv /uv /usr/local/bin/uv
 WORKDIR /app
