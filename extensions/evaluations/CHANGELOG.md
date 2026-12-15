@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.1.3 - 2026-12-15
+## 0.1.3 - 2026-12-16
 
 Tools, REST and the page use the platform's glossary, without aliases: update scripts and agent instructions.
 Stored question sets, runs and reviews stay as they are.

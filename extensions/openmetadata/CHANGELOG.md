@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.1.6 - 2026-12-15
+## 0.1.6 - 2026-12-16
 
 - **Images without pip or uv.** The image installs its packages at build time only. Base images are pinned by
   digest.

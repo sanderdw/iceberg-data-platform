@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.0.1 - 2026-12-15
+## 1.0.1 - 2026-12-16
 
 You can now collect feedback from MCP agents, preview ingestions and trace a table back to its source. Tools, pages and documentation use the same [glossary](https://github.com/sanderdw/iceberg-data-platform/blob/main/GLOSSARY.md).
 

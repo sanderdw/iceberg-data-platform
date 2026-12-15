@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.0.3 - 2026-12-15
+## 0.0.3 - 2026-12-16
 
 - **`set_secrets`** replaces `set_replication_secrets`, in the form of `set_schedule(replication, …)`. The REST
   operation is `setSecrets` (was `setReplicationSecrets`); its route, `PATCH /replications/{replication}/secrets`,

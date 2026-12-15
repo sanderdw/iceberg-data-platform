@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.2.1 - 2026-12-15
+## 0.2.1 - 2026-12-16
 
 - Updated dlt to 1.33.0. The runner uses dlt’s `simplejson` fallback while the published versions of
   `orjson` are affected by PYSEC-2026-4403 through PYSEC-2026-4406.

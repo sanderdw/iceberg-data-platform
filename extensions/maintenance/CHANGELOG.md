@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.2.1 - 2026-12-15
+## 0.2.1 - 2026-12-16
 
 - Maintenance waits for active table health writes before closing SQLite during shutdown.
 - **`list_policies` replaces `list_databases`** (REST `GET /policies`, `listPolicies`), since Maintenance's
