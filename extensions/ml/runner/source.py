@@ -98,6 +98,19 @@ def sample_batches(batches, keep, total, seed=SEED):
     return table
 
 
+def read_snapshot(table, snapshot, selected, keep):
+    scan = table.scan(snapshot_id=snapshot.snapshot_id, selected_fields=selected)
+    rows = total_rows(snapshot)
+    if rows is None:
+        rows = scan.count()
+    if rows <= keep:
+        data = scan.to_arrow()
+        return data, data.num_rows
+    reader = scan.to_arrow_batch_reader()
+    data = sample_batches(reader, keep, rows)
+    return data if data is not None else reader.schema.empty_table(), rows
+
+
 def read_table(catalog, identifier, keep, columns=None):
     table = catalog.load_table(identifier)
     snapshot = table.current_snapshot()
@@ -107,17 +120,13 @@ def read_table(catalog, identifier, keep, columns=None):
         data = schema.as_arrow().empty_table()
         rows = 0
     else:
-        scan = table.scan(snapshot_id=snapshot.snapshot_id, selected_fields=selected)
-        rows = total_rows(snapshot)
-        if rows is None or rows > keep:
-            reader = scan.to_arrow_batch_reader()
-            data = sample_batches(reader, keep, rows if rows is not None else keep * 10)
-            if data is None:
-                data = reader.schema.empty_table()
-            rows = rows if rows is not None else data.num_rows
-        else:
-            data = scan.to_arrow()
-            rows = data.num_rows
+        try:
+            data, rows = read_snapshot(table, snapshot, selected, keep)
+        except (ValueError, NotImplementedError) as exc:
+            if "does not yet support equality deletes" not in str(exc):
+                raise
+            raise SourceError("The table reader cannot apply equality deletes. Rewrite the affected data files "
+                              "before reading this table.", "equality_deletes_unsupported") from None
     return Source(
         data=data, kind="table", rows=rows, snapshot=str(snapshot.snapshot_id) if snapshot else None,
         description=table.properties.get("comment", ""),

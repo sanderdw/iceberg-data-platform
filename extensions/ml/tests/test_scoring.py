@@ -1,12 +1,15 @@
 """Scoring, the verdict gate, deleting a model and promoting a plan."""
 
 import json
+from datetime import UTC, datetime
 
 import pyarrow as pa
 import pytest
 
 from evals.traps import by_name
 from runner import lakehouse
+from runner.features import Preprocessing
+from runner.score import predict_piece, schema_for
 from tests.conftest import TEAM, ToolRefused
 from tests.lakehouse import put
 from tests.test_plans import plan_from, ready
@@ -21,6 +24,25 @@ def trained(stack, trap="churn_leak", table="customers", **changes):
     run = stack.call("POST", f"/plans/{plan['id']}/train", json={"wait": 120}).json()
     assert run["status"] == "success", run
     return plan, stack.call("GET", f"/models/{run['model']}").json()
+
+
+def test_scoring_preserves_source_fields_named_like_predictions(stack):
+    moment = datetime(2026, 1, 1, tzinfo=UTC)
+    now = datetime(2026, 2, 1, tzinfo=UTC)
+    table = pa.table({"scored_at": [moment], "source_scored_at": [7], "prediction": ["old"],
+                      "MODEL_ID": ["previous"], "reason_1_effect": [42], "x": [1.0]})
+    keys = table.column_names[:-1]
+    bundle = {"problem": "regression", "candidate": "baseline", "classes": [], "fitted": {"mean": 2.5},
+              "model": "current"}
+    schema = schema_for(bundle, table.schema, keys)
+    assert len({name.casefold() for name in schema.names}) == len(schema)
+    result, _ = predict_piece(bundle, Preprocessing.fit(table, ["x"]), table, keys, schema, 0.5, now, None)
+    row = put(stack.catalog, "scores", "collisions", result).scan().to_arrow().to_pylist()[0]
+    assert row["source_source_scored_at"] == moment and row["scored_at"] == now
+    assert row["source_scored_at"] == 7
+    assert row["source_prediction"] == "old" and row["prediction"] == 2.5
+    assert row["source_MODEL_ID"] == "previous" and row["model_id"] == "current"
+    assert row["source_reason_1_effect"] == 42 and row["reason_1_effect"] == 0
 
 
 def test_scoring_writes_predictions_with_reasons(stack):

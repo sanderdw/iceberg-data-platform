@@ -1,13 +1,15 @@
 """Profiles: every trap table gives the findings its construction promises, through the API and alone."""
 
 from types import SimpleNamespace
+from unittest.mock import Mock
 
+import pyarrow as pa
 import pytest
 
 from evals.traps import all_traps, by_name
 from runner.findings import Findings
 from runner.profile import profile
-from runner.source import Source, total_rows
+from runner.source import Source, SourceError, read_table, total_rows
 from tests.conftest import DATABASES, TEAM, ToolRefused
 from tests.lakehouse import put
 
@@ -36,6 +38,42 @@ def test_a_tables_rows_leave_out_the_deleted_ones():
     assert total_rows(snapshot(total_records=10, total_equality_deletes=2)) is None
     assert total_rows(snapshot()) is None
     assert total_rows(None) == 0
+
+
+@pytest.mark.parametrize("rows", [0, 25, 40, 500])
+@pytest.mark.parametrize("summary", [{}, {"total_records": 600, "total_equality_deletes": 2}])
+def test_unknown_snapshot_count_uses_live_rows_before_sampling(rows, summary):
+    catalog = Mock()
+    table = catalog.load_table.return_value
+    snap = snapshot(**summary)
+    snap.snapshot_id = 42
+    table.current_snapshot.return_value = snap
+    table.schema.return_value.fields = []
+    data = pa.table({"id": range(rows)})
+    scan = table.scan.return_value
+    scan.count.return_value = rows
+    scan.to_arrow.return_value = data
+    scan.to_arrow_batch_reader.return_value = data.to_reader(max_chunksize=15)
+    source = read_table(catalog, ("marts", "customers"), 40, ["id"])
+    table.scan.assert_called_once_with(snapshot_id=42, selected_fields=("id",))
+    assert source.rows == rows and source.sampled == (rows > 40)
+    if rows <= 40:
+        assert source.data.equals(data)
+    else:
+        assert 0 < source.data.num_rows <= 40
+
+
+@pytest.mark.parametrize("error", [NotImplementedError, ValueError])
+def test_unsupported_equality_deletes_explain_the_failure_without_a_file_path(error):
+    catalog = Mock()
+    table = catalog.load_table.return_value
+    snap = snapshot(total_records=600, total_equality_deletes=2)
+    snap.snapshot_id = 42
+    table.current_snapshot.return_value = snap
+    table.scan.return_value.count.side_effect = error("PyIceberg does not yet support equality deletes: s3://private")
+    with pytest.raises(SourceError) as exc:
+        read_table(catalog, ("marts", "customers"), 40)
+    assert exc.value.code == "equality_deletes_unsupported" and "private" not in str(exc.value)
 
 
 @pytest.mark.parametrize("trap", TRAPS, ids=[t.name for t in TRAPS])
