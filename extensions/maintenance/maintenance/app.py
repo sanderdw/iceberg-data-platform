@@ -83,6 +83,7 @@ def create_app(settings=None, *, bridge=None, verifier=None, runs=None, store=No
             finally:
                 for task in tasks:
                     task.cancel()
+                await asyncio.gather(*tasks, return_exceptions=True)
                 await runs.close()
                 await polaris.close()
                 await bridge.close()

@@ -76,7 +76,9 @@ class Store:
             self.db.executescript(SCHEMA)
 
     def close(self):
-        self.db.close()
+        # Cancelling an asyncio.to_thread caller does not stop a running SQLite transaction.
+        with self.lock:
+            self.db.close()
 
     def query(self, sql, *args):
         with self.lock:
