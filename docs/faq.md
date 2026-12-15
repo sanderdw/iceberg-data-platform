@@ -28,7 +28,45 @@ Run the installer again. It keeps `.env` and the data volumes. Save your noteboo
 
 ### How do I start completely fresh?
 
-Stop every Compose project with `docker compose down --volumes`, then remove any team notebook volumes (`iceberg-notebooks-work-*`, if the Notebooks extension is installed), which `down` never removes. This deletes all data and can't be undone. See [stop and preserve data](install.md#stop-and-preserve-data). On Kubernetes, `helm uninstall` keeps the data; delete the namespaces to remove it (see [uninstall](install-kubernetes.md#uninstall)).
+For Docker Compose, follow [Remove the platform](install.md#remove-the-platform). This deletes your data, including team notebooks. To keep your data, [stop the platform](install.md#stop-and-preserve-data) instead. On Kubernetes, [uninstall the charts](install-kubernetes.md#uninstall).
+
+### What if a port is already allocated?
+
+If Docker reports `port is already allocated`, look for the **host port** in the error. In `127.0.0.1:3000`, it's `3000`. Substitute that number in the command for your system.
+
+- **Linux** — `sudo ss -ltnp 'sport = :3000'`
+- **macOS** — `sudo lsof -nP -iTCP:3000 -sTCP:LISTEN`
+- **Windows PowerShell** — `Get-NetTCPConnection -LocalPort 3000 -State Listen | ForEach-Object { Get-Process -Id $_.OwningProcess }`
+- **Docker** — `docker ps --format "table {{.Names}}\t{{.Ports}}"`. Look for `:3000->` on the left of the arrow. The container port on the right can differ.
+
+If you can safely stop the program that owns the port, do so and rerun the installer. Otherwise, check that the replacement port is free. Edit the existing lines in the installation directory's `.env` and keep the credentials. For example, to move the administration portal to 3100, set both lines below.
+
+```dotenv
+PORT=3100
+PORTAL_ORIGIN=http://localhost:3100
+```
+
+| Default host port | Service | Port setting | Other changes in the same `.env` |
+| --- | --- | --- | --- |
+| 3000 | Administration portal | `PORT` | `PORTAL_ORIGIN` |
+| 3002 | User portal | `USER_PORT` | `USER_ORIGIN` |
+| 8080 | Keycloak | `KEYCLOAK_PORT` | `KEYCLOAK_ORIGIN`, `OIDC_ISSUER` and `OIDC_INTERNAL_ISSUER`. Keep `/realms/iceberg` on both issuers. |
+| 5050 | Optional pgAdmin | `PGADMIN_PORT` | None |
+| 3005 | Extension Bridge | `BRIDGE_PORT` | Uncomment the line or add it. |
+
+Polaris (8181) and RustFS (9000 and 9001) have fixed host ports in the bundle. Free the occupied port before retrying. Leave internal Docker addresses such as `http://keycloak:8080` unchanged. If you change Keycloak's public port and already have extensions, also update the public `OIDC_ISSUER` in each extension's `.env.bridge`.
+
+Run the same installer again with the same directory and extensions. It keeps `.env`. Open the new address using `localhost` and check sign-in. **You don't need to delete volumes to free a port.**
+
+If you moved a portal after Keycloak first started, the existing realm still has its original addresses. Open the [Keycloak console](admin-guide.md#use-the-keycloak-console) at the current Keycloak address followed by `/admin/`. Sign in as `admin` with `KEYCLOAK_ADMIN_PASSWORD` from `.env`. Select the `iceberg` realm, then **Clients** and either `iceberg-admin` or `iceberg-users`. For the example above, set these values on `iceberg-admin` and save.
+
+| Client setting | Example |
+| --- | --- |
+| Valid redirect URIs | `http://localhost:3100/auth/callback` |
+| Valid post logout redirect URIs | `http://localhost:3100/` |
+| Web origins | `http://localhost:3100` |
+
+Try signing in again. See [Keycloak configuration](develop/keycloak.md#configuration) for how the addresses are set.
 
 ### Can people in my class use one installation from their own laptops?
 
