@@ -22,6 +22,7 @@ from scripts.release import (
     dbt_bundle,
     ingestion_bundle,
     installer_source,
+    local_secrets,
     maintenance_bundle,
     notebooks_bundle,
     release_channel,
@@ -32,6 +33,15 @@ from server import agent_workspace
 
 # Most tests here copy the source tree and build archives with Docker Compose.
 pytestmark = pytest.mark.slow
+
+
+def test_local_secrets_ignores_only_the_public_telemetry_example(tmp_path):
+    env = tmp_path / ".env"
+    secret = secrets.token_hex(24)
+    env.write_text((ROOT / ".env.example").read_text() + f"\n# OTEL_EXPORTER_OTLP_HEADERS=Authorization={secret}\n")
+    values = local_secrets([env], words=("HEADERS",))
+    assert "Authorization=<API key>" not in values
+    assert f"Authorization={secret}" in values
 
 
 @pytest.fixture

@@ -364,6 +364,9 @@ def local_secrets(paths, words=()):
     for env_file in paths:
         if env_file.is_file() and env_file.name != ".env.example":
             for line in env_file.read_text().splitlines():
+                # Setup copies this public example to .env. Still check commented credentials.
+                if line.strip() == "# OTEL_EXPORTER_OTLP_HEADERS=Authorization=<API key>":
+                    continue
                 key, _, value = line.partition("=")
                 credential = "SECRET" in key or "PASSWORD" in key or set(words) & set(key.strip().split("_"))
                 if credential and len(value.strip()) >= 12:
