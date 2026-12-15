@@ -3,7 +3,7 @@
 - This folder is an independent project: its own `pyproject.toml`, `uv.lock`, tests, images and
   version. Run everything from `extensions/maintenance`: `uv sync`, `uv run pytest`, `uv run ruff check .`.
 - The runner (`runner/`) is a Go module of its own. Without Go installed, use a container:
-  `docker run --rm -v "$PWD/runner":/src -w /src golang:1.27.4-bookworm go test ./...`. Keep `Version` in
+  `docker run --rm -v "$PWD/runner":/src -w /src golang:1.27.5-trixie go test ./...`. Keep `Version` in
   `runner/main.go` at the extension's version; `scripts.release` checks it.
 - iceberg-go is pinned to a `main` commit in `runner/go.mod` (see `DECISIONS.md`). Move it on purpose:
   `go get github.com/apache/iceberg-go@<commit>`, `go mod tidy`, run the Go tests and the spike against a
@@ -34,8 +34,9 @@
   `applicable-policies` per table) with the run's own token, and the job carries them per table. Every
   action names the policy behind it.
 - A database has one schedule, in SQLite (`schedules`), set with `PUT`/`DELETE
-  /databases/{database}/schedule`, not through the policy. It needs a policy and runs at most once an hour,
-  stricter than the other extensions' five minutes (see `DECISIONS.md`).
+  /databases/{database}/schedule`, not through the policy. The database's policy is the parent of its
+  schedule and exclusions: a schedule needs a policy, and `delete_policy` removes both. The schedule runs
+  at most once an hour, stricter than the other extensions' five minutes (see `DECISIONS.md`).
 - The runner retries a commit Polaris refuses as a conflict (`table.ErrCommitFailed`) only when iceberg-go
   gave up on it: reload, plan again, commit, with bounded backoff (`runner/retry.go`). Do not add a retry
   around what iceberg-go already replays.

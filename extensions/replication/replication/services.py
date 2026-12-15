@@ -316,7 +316,7 @@ class Services:
         result = self.public(replication, me, self.role(me, team))
         hints = []
         if checked["secrets"]:
-            hints.append(f"Set {', '.join(checked['secrets'])} with set_replication_secrets, then check the source "
+            hints.append(f"Set {', '.join(checked['secrets'])} with set_secrets, then check the source "
                          "with check_source. Secrets are write-only.")
         if not checked["tables"]:
             hints.append("Choose tables with update_replication after check_source has listed them.")
@@ -389,7 +389,7 @@ class Services:
                                  "keeps its change log, and its disk fills up.")
         return result
 
-    async def set_replication_secrets(self, caller, replication_id, values):
+    async def set_secrets(self, caller, replication_id, values):
         """Set, replace or (with null) remove secrets. Their values are never returned."""
         replication, me, role = await self.replication_for(caller, replication_id, "admin")
         needed = set(validate.refs(replication["source"]))

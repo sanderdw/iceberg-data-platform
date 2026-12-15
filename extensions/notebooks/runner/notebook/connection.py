@@ -1,4 +1,4 @@
-"""Notebook credentials always belong to the notebook's owner, never the gateway."""
+"""Session credentials always belong to the session's owner, never the gateway."""
 
 import logging
 import os
@@ -45,7 +45,7 @@ def vended_credentials(catalog, identifier, location):
 class InternalS3FileIO(PyArrowFileIO):
     """PyArrow FileIO on the internal storage endpoint, renewing the table's vended credentials.
 
-    Polaris vends host-facing endpoint properties; notebook containers use the same buckets through
+    Polaris vends host-facing endpoint properties; session containers use the same buckets through
     the internal RustFS endpoint instead. Once a REST catalog has bound it to its table
     (`renew_from`), it asks for new credentials shortly before they expire.
     """
@@ -166,7 +166,7 @@ SESSION_AUTH = {"type": "custom", "impl": "notebook.connection.SessionAuthManage
 
 
 class SessionRestCatalog(RestCatalog):
-    """The REST catalog, signing every request with the notebook owner's current session token.
+    """The REST catalog, signing every request with the session owner's current session token.
 
     It sets up that auth itself, so its properties stay plain strings: Polars' Iceberg sink copies
     a table's catalog properties and accepts nothing else.
@@ -181,7 +181,7 @@ class SessionRestCatalog(RestCatalog):
 
 
 def catalog_properties():
-    """The PyIceberg REST catalog properties of the notebook's database, signed in as its owner."""
+    """The PyIceberg REST catalog properties of the session's database, signed in as its owner."""
     return {
         "type": "rest",
         "uri": os.environ["ICEBERG_CATALOG_URI"],
@@ -218,7 +218,7 @@ def polars_storage_options(table):
 
 
 def dlt_destination(local_dir):
-    """A dlt filesystem destination that writes Iceberg tables into the notebook's database.
+    """A dlt filesystem destination that writes Iceberg tables into the session's database.
 
     dlt keeps its own bookkeeping (`_dlt_loads`, `_dlt_pipeline_state`, `_dlt_version`) as plain files
     under `bucket_url`. That is `local_dir` here, so the bookkeeping never needs storage keys and

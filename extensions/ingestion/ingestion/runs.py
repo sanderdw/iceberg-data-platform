@@ -1,6 +1,6 @@
-"""Run orchestration: stage a pipeline, launch it in isolation, and keep its results and dlt state.
+"""Run orchestration: stage an ingestion, launch it in isolation, and keep its results and dlt state.
 
-A run always executes as the team's automation principal for the pipeline's environment, with one
+A run always executes as the team's automation principal for the ingestion's environment, with one
 `write` catalog token from the Bridge. The platform sets the token's lifetime (POLARIS_TOKEN_LIFETIME,
 one hour by default), and a run must end well within it. Source secrets are decrypted only to hand
 them to the launcher, which puts them in the run container's environment.
@@ -31,6 +31,9 @@ RUNNER_UID = 10001
 TOKEN_MARGIN = 900
 MIN_RUN = 300
 MAX_STATE = 8 * 1024 * 1024
+# A preview fetches for at most PREVIEW_FETCH seconds; its container stops after PREVIEW_TIMEOUT.
+PREVIEW_FETCH = 60
+PREVIEW_TIMEOUT = 180
 
 
 def add(tar, name, data=None, *, directory=False):
@@ -94,17 +97,39 @@ def pack_state(directory):
     return data if len(data) <= MAX_STATE else None
 
 
-def summarize(directory):
-    """The runner's result.json, reduced to what the API shows."""
+def result_file(directory):
     path = Path(directory) / "out" / "result.json"
     if not path.exists():
         return {}
     try:
-        result = json.loads(path.read_text())
+        return json.loads(path.read_text())
     except ValueError:
         return {}
-    tables = [{"name": str(t.get("name", ""))[:200], "rows": int(t.get("rows") or 0)}
-              for t in result.get("tables", [])[:500] if isinstance(t, dict)]
+
+
+def text(value, limit=200):
+    return str(value if value is not None else "")[:limit]
+
+
+def written(table):
+    """One table of the runner's result as the API shows it: its catalog address, rows, columns and warnings."""
+    return {
+        "database": text(table.get("database")), "namespace": text(table.get("namespace")),
+        "table": text(table.get("table")), "rows": int(table.get("rows") or 0),
+        "columns": [{"name": text(c.get("name")), "type": text(c.get("type"), 40)}
+                    for c in (table.get("columns") or [])[:300] if isinstance(c, dict)],
+        "warnings": [{"code": text(w.get("code"), 40), "message": text(w.get("message"), 1000),
+                      "columns": [text(c) for c in (w.get("columns") or [])[:100]]}
+                     for w in (table.get("warnings") or [])[:10] if isinstance(w, dict)],
+    }
+
+
+def summarize(directory):
+    """The runner's result.json, reduced to what the API shows."""
+    result = result_file(directory)
+    if not result:
+        return {}
+    tables = [written(t) for t in result.get("tables", [])[:500] if isinstance(t, dict)]
     published = result.get("published") or {}
     return {
         "loadId": result.get("loadId"), "dltVersion": result.get("dltVersion"), "tables": tables,
@@ -141,16 +166,17 @@ class RunManager:
             self.store.update_run(run["id"], status="error", finished_at=time.time(),
                                   error="The Ingestion extension restarted while this run was in progress.")
 
-    def start(self, *, pipeline, principal, triggered_by, agent="", schedule="", full_refresh=False):
-        """Queue a run. One pipeline never runs twice at once: the store refuses a second (409)."""
+    def start(self, *, ingestion, principal, triggered_by, agent="", schedule="", full_refresh=False, preview=0):
+        """Queue a run, or with `preview` (rows per table) a preview. One ingestion never runs twice at once: the
+        store refuses a second (409)."""
         run = self.store.create_run(
-            pipeline=pipeline["id"], team=pipeline["team"], environment=pipeline["environment"],
-            revision=pipeline["revision"], full_refresh=int(full_refresh), triggered_by=triggered_by, agent=agent,
-            schedule=schedule)
+            ingestion=ingestion["id"], team=ingestion["team"], environment=ingestion["environment"],
+            revision=ingestion["revision"], full_refresh=int(full_refresh), triggered_by=triggered_by, agent=agent,
+            schedule=schedule, summary={"preview": preview} if preview else {})
         if run is None:
-            raise IngestionError(409, "This pipeline is already running.", "run_in_progress")
+            raise IngestionError(409, "This ingestion is already running.", "run_in_progress")
         self.phase[run["id"]] = "waiting"
-        self.tasks[run["id"]] = asyncio.create_task(self.execute(run, pipeline, principal))
+        self.tasks[run["id"]] = asyncio.create_task(self.execute(run, ingestion, principal))
         self.tasks[run["id"]].add_done_callback(lambda _: self.forget(run["id"]))
         return run
 
@@ -181,16 +207,16 @@ class RunManager:
                 pass
         return self.store.run(id)
 
-    async def execute(self, run, pipeline, principal):
+    async def execute(self, run, ingestion, principal):
         id = run["id"]
         team = self.team_slots.setdefault(
-            pipeline["team"], asyncio.Semaphore(min(self.settings.max_runs_per_team, self.settings.max_runs)))
+            ingestion["team"], asyncio.Semaphore(min(self.settings.max_runs_per_team, self.settings.max_runs)))
         try:
             # Wait in this order, so a waiting run never holds a slot another team could use.
             async with AsyncExitStack() as held:
                 await held.enter_async_context(team)
                 await held.enter_async_context(self.slots)
-                await self.launch(run, pipeline, principal)
+                await self.launch(run, ingestion, principal)
         except IngestionError as exc:
             self.store.update_run(id, status="error", finished_at=time.time(), error=str(exc)[:1000])
         except asyncio.CancelledError:
@@ -200,37 +226,45 @@ class RunManager:
             LOG.exception("Run %s failed", id)
             self.store.update_run(id, status="error", finished_at=time.time(),
                                   error=f"The run failed unexpectedly ({type(exc).__name__}).")
-        self.finished(pipeline["id"])
+        self.finished(ingestion["id"])
 
-    def job(self, run, pipeline, discovery):
+    def job(self, run, ingestion, discovery):
+        preview = run["summary"].get("preview")
         return {
-            "runId": run["id"], "pipelineId": pipeline["id"], "pipelineName": pipeline["name"],
-            "url": f"{self.settings.origin}/#/pipelines/{pipeline['id']}", "extensionVersion": VERSION,
-            "environment": pipeline["environment"], "warehouse": pipeline["database"],
-            "namespace": pipeline["namespace"], "catalogUri": discovery["catalog"]["internalUri"],
-            "storageEndpoint": discovery["storage"]["internalEndpoint"], "sourceType": pipeline["source_type"],
-            "source": pipeline["source"], "resources": pipeline["resources"],
+            "runId": run["id"], "ingestionId": ingestion["id"], "ingestionName": ingestion["name"],
+            "url": f"{self.settings.origin}/#/ingestions/{ingestion['id']}", "extensionVersion": VERSION,
+            "environment": ingestion["environment"], "warehouse": ingestion["database"],
+            "namespace": ingestion["namespace"], "catalogUri": discovery["catalog"]["internalUri"],
+            "storageEndpoint": discovery["storage"]["internalEndpoint"], "sourceType": ingestion["source_type"],
+            "source": ingestion["source"], "resources": ingestion["resources"],
             "allowPrivate": self.settings.allow_private, "fullRefresh": bool(run["full_refresh"]),
             "maxDownload": self.settings.max_download,
+            "preview": {"limit": preview, "seconds": PREVIEW_FETCH} if preview else None,
         }
 
-    async def launch(self, run, pipeline, principal):
+    async def launch(self, run, ingestion, principal):
         id = run["id"]
         discovery = await self.bridge.discovery()
         scope = await self.bridge.scope(principal["id"])
-        if pipeline["database"] not in {d.get("id") for d in scope.get("databases", [])}:
-            raise IngestionError(409, "The pipeline's database is not in this team and environment any more.",
+        if ingestion["database"] not in {d.get("id") for d in scope.get("databases", [])}:
+            raise IngestionError(409, "The ingestion's database is not in this team and environment any more.",
                                  "database_gone")
-        issued = await self.bridge.catalog_token(principal["id"], "write", f"ingestion {pipeline['name']} {id}"[:120])
+        preview = run["summary"].get("preview")
+        # A preview writes nothing, so it gets a read token: the catalog itself refuses a write.
+        access, what = ("read", "preview") if preview else ("write", "ingestion")
+        issued = await self.bridge.catalog_token(principal["id"], access, f"{what} {ingestion['name']} {id}"[:120])
         limit = time_limit(self.settings, issued)
-        state = None if run["full_refresh"] else self.store.state(pipeline["id"])
-        staged = await asyncio.to_thread(stage, self.job(run, pipeline, discovery), state)
-        self.store.update_run(id, status="running", started_at=time.time(), summary={"principal": principal["id"]})
+        if preview:
+            limit = min(limit, PREVIEW_TIMEOUT)
+        state = None if run["full_refresh"] else self.store.state(ingestion["id"])
+        staged = await asyncio.to_thread(stage, self.job(run, ingestion, discovery), state)
+        kept = {"principal": principal["id"], **({"preview": preview} if preview else {})}
+        self.store.update_run(id, status="running", started_at=time.time(), summary=kept)
         # From here the launcher may start the container, so a stop waits until it runs (see cancel).
         self.phase[id] = "launching"
         response = await self.http.post("/runs", json={
             "id": id, "archive": base64.b64encode(staged).decode(), "token": issued["accessToken"],
-            "secrets": self.secrets.reveal(pipeline["secrets"]), "timeout": limit,
+            "secrets": self.secrets.reveal(ingestion["secrets"]), "timeout": limit,
         })
         if response.status_code != 202:
             raise IngestionError(503, "The run could not start. " + response.json().get("error", ""), "launch_failed")
@@ -253,11 +287,12 @@ class RunManager:
             with suppress(httpx.HTTPError):
                 await self.http.delete(f"/runs/{id}")
         summary = await asyncio.to_thread(summarize, self.artifacts / id)
-        summary = {**summary, "principal": principal["id"], "timedOut": launched.get("timedOut")}
+        summary = {**summary, **kept, "timedOut": launched.get("timedOut")}
         if id in self.stopping:
             status, error = "cancelled", "Stopped before it finished. Tables it already loaded keep their new rows."
         elif launched.get("state") != "finished" or launched.get("timedOut"):
-            status, error = "error", f"The run exceeded its time limit of {limit // 60} minutes."
+            status, error = "error", f"The {'preview' if preview else 'run'} exceeded its time limit of " \
+                                     f"{limit // 60} minutes."
         elif launched.get("exitCode") == 0:
             status, error = "success", ""
         elif launched.get("exitCode") == 137:  # SIGKILL; not stopped and not timed out, so out of memory
@@ -265,22 +300,22 @@ class RunManager:
                                       "raise RUN_MEMORY (runs.memory on Kubernetes).")
         else:
             status, error = "failed", summary.get("error") or "dlt reported an error. Read the run log."
-        if status == "success":
+        if status == "success" and not preview:
             packed = await asyncio.to_thread(pack_state, self.artifacts / id / "out" / "state")
             if packed:
-                self.store.save_state(pipeline["id"], packed, id)
+                self.store.save_state(ingestion["id"], packed, id)
         self.store.update_run(id, status=status, finished_at=time.time(), exit_code=launched.get("exitCode"),
                               summary=summary, error=error[:2000])
 
-    def finished(self, pipeline_id):
-        """Schedules the cleanup of older runs' logs after a run of this pipeline."""
-        task = asyncio.create_task(self.prune(pipeline_id))
+    def finished(self, ingestion_id):
+        """Schedules the cleanup of older runs' logs after a run of this ingestion."""
+        task = asyncio.create_task(self.prune(ingestion_id))
         task.add_done_callback(lambda t: t.cancelled() or not t.exception() or
-                               LOG.warning("Pruning %s failed: %s", pipeline_id, t.exception()))
+                               LOG.warning("Pruning %s failed: %s", ingestion_id, t.exception()))
 
-    async def prune(self, pipeline_id):
+    async def prune(self, ingestion_id):
         """Keeps the newest runs with their logs; older runs are removed with their artifacts."""
-        for row in self.store.prune_runs(pipeline_id, self.settings.run_retention):
+        for row in self.store.prune_runs(ingestion_id, self.settings.run_retention):
             await self.discard(row["id"])
             self.store.delete_run(row["id"])
 
@@ -299,9 +334,9 @@ class RunManager:
             lines = response.text.splitlines() if response.status_code == 200 else []
         # The runner already masks its secrets; this second pass uses the values stored now.
         run = self.store.run(id)
-        pipeline = self.store.pipeline(run["pipeline"]) if run else None
+        ingestion = self.store.ingestion(run["ingestion"]) if run else None
         try:
-            values = tuple(self.secrets.reveal(pipeline["secrets"]).values()) if pipeline else ()
+            values = tuple(self.secrets.reveal(ingestion["secrets"]).values()) if ingestion else ()
         except IngestionError:
             values = ()
         return self.secrets.scrub_lines(lines, values)

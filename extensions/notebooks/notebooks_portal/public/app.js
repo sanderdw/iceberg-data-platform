@@ -13,10 +13,10 @@
     whoami: null,
     team: null,
     environment: 'development',
-    notebooks: [],
+    sessions: [],
     activeId: null,
     activeUrl: null,
-    files: null,
+    notebooks: null,
     busy: false,
   };
 
@@ -90,44 +90,44 @@
     $('read-only').hidden = !allReaders;
   }
 
-  async function refreshNotebooks() {
-    const data = await api('GET', '/notebooks');
-    state.notebooks = data.notebooks || [];
-    if (state.activeId && !state.notebooks.some(n => n.id === state.activeId)) {
+  async function refreshSessions() {
+    const data = await api('GET', '/sessions');
+    state.sessions = data.sessions || [];
+    if (state.activeId && !state.sessions.some(n => n.id === state.activeId)) {
       state.activeId = null;
       state.activeUrl = null;
-      state.files = null;
+      state.notebooks = null;
     }
-    if (!state.activeId && state.notebooks.length) {
-      const match = state.notebooks.find(n => n.team === state.team && n.environment === state.environment) || state.notebooks[0];
+    if (!state.activeId && state.sessions.length) {
+      const match = state.sessions.find(n => n.team === state.team && n.environment === state.environment) || state.sessions[0];
       state.activeId = match.id;
       state.activeUrl = match.url;
     }
     if (state.activeId) {
-      await loadFiles(state.activeId).catch(() => { state.files = null; });
+      await loadNotebooks(state.activeId).catch(() => { state.notebooks = null; });
     }
   }
 
-  async function loadFiles(id) {
-    state.files = await api('GET', `/notebooks/${encodeURIComponent(id)}/files`);
+  async function loadNotebooks(id) {
+    state.notebooks = await api('GET', `/sessions/${encodeURIComponent(id)}/notebooks`);
   }
 
   async function openDatabase(databaseId) {
     if (state.busy) return;
     state.busy = true;
     setAlert('');
-    setNotice('Starting isolated marimo notebook…');
+    setNotice('Starting an isolated marimo session…');
     render();
     try {
-      const nb = await api('POST', '/notebooks', {
+      const started = await api('POST', '/sessions', {
         team: state.team,
         environment: state.environment,
         database: databaseId,
       });
-      await refreshNotebooks();
-      state.activeId = nb.id;
-      state.activeUrl = nb.url;
-      await loadFiles(nb.id).catch(() => { state.files = null; });
+      await refreshSessions();
+      state.activeId = started.id;
+      state.activeUrl = started.url;
+      await loadNotebooks(started.id).catch(() => { state.notebooks = null; });
       setNotice('');
     } catch (error) {
       setNotice('');
@@ -138,23 +138,23 @@
     }
   }
 
-  async function stopNotebook(id) {
+  async function stopSession(id) {
     setAlert('');
     try {
-      await api('DELETE', `/notebooks/${encodeURIComponent(id)}`);
+      await api('DELETE', `/sessions/${encodeURIComponent(id)}`);
       if (state.activeId === id) {
         state.activeId = null;
         state.activeUrl = null;
-        state.files = null;
+        state.notebooks = null;
       }
-      await refreshNotebooks();
+      await refreshSessions();
     } catch (error) {
       setAlert(error.message);
     }
     render();
   }
 
-  function openNewFileDialog(workspace) {
+  function openNewNotebookDialog(session) {
     const dialog = $('dialog');
     dialog.replaceChildren();
     const form = make('form', 'dialog-form');
@@ -183,10 +183,10 @@
       event.preventDefault();
       setAlert('');
       try {
-        const created = await api('POST', `/notebooks/${encodeURIComponent(workspace.id)}/files`, {name: input.value});
+        const created = await api('POST', `/sessions/${encodeURIComponent(session.id)}/notebooks`, {name: input.value});
         dialog.close();
         state.activeUrl = created.url;
-        await loadFiles(workspace.id).catch(() => {});
+        await loadNotebooks(session.id).catch(() => {});
         render();
       } catch (error) {
         setAlert(error.message);
@@ -197,16 +197,16 @@
     input.focus();
   }
 
-  async function openExample(workspace, exampleId) {
+  async function openExample(session, exampleId) {
     if (!exampleId) return;
     setAlert('');
     try {
       const copied = await api(
         'POST',
-        `/notebooks/${encodeURIComponent(workspace.id)}/examples/${encodeURIComponent(exampleId)}`,
+        `/sessions/${encodeURIComponent(session.id)}/examples/${encodeURIComponent(exampleId)}`,
       );
       state.activeUrl = copied.url;
-      await loadFiles(workspace.id).catch(() => {});
+      await loadNotebooks(session.id).catch(() => {});
       render();
     } catch (error) {
       setAlert(error.message);
@@ -266,32 +266,32 @@
     const layout = make('div', 'nb-layout');
     const sidebar = make('aside', 'nb-sidebar');
 
-    // Active notebooks
+    // Running sessions
     const activeSec = make('section', 'nb-section');
-    activeSec.append(make('h2', '', 'Active sessions'));
+    activeSec.append(make('h2', '', 'Running sessions'));
     const activeList = make('div', 'nb-list');
-    if (!state.notebooks.length) {
-      activeList.append(make('p', 'small muted', 'No running notebooks yet.'));
+    if (!state.sessions.length) {
+      activeList.append(make('p', 'small muted', 'No running sessions yet.'));
     } else {
-      for (const nb of state.notebooks) {
-        const row = make('div', 'nb-item' + (nb.id === state.activeId ? ' active' : ''));
+      for (const session of state.sessions) {
+        const row = make('div', 'nb-item' + (session.id === state.activeId ? ' active' : ''));
         const meta = make('div', 'nb-item-meta');
         meta.append(
-          make('span', 'nb-item-title', nb.databaseName),
-          make('span', 'nb-item-sub', `${nb.teamName} · ${LABELS[nb.environment]} · ${nb.access}`),
+          make('span', 'nb-item-title', session.databaseName),
+          make('span', 'nb-item-sub', `${session.teamName} · ${LABELS[session.environment]} · ${session.access}`),
         );
         const actions = make('div', 'nb-item-actions');
-        const view = make('button', 'button ghost', nb.id === state.activeId ? 'Open' : 'View');
+        const view = make('button', 'button ghost', session.id === state.activeId ? 'Open' : 'View');
         view.type = 'button';
         view.addEventListener('click', async () => {
-          state.activeId = nb.id;
-          state.activeUrl = nb.url;
-          await loadFiles(nb.id).catch(() => { state.files = null; });
+          state.activeId = session.id;
+          state.activeUrl = session.url;
+          await loadNotebooks(session.id).catch(() => { state.notebooks = null; });
           render();
         });
         const stop = make('button', 'button danger', 'Stop');
         stop.type = 'button';
-        stop.addEventListener('click', () => stopNotebook(nb.id));
+        stop.addEventListener('click', () => stopSession(session.id));
         actions.append(view, stop);
         row.append(meta, actions);
         activeList.append(row);
@@ -301,7 +301,7 @@
 
     // Databases in selected team + environment
     const dbSec = make('section', 'nb-section');
-    dbSec.append(make('h2', '', 'Open a database'));
+    dbSec.append(make('h2', '', 'Start a session'));
     const dbList = make('div', 'nb-list');
     const owned = (state.whoami.databases || []).filter(
       d => d.team === state.team && d.environment === state.environment && d.status === 'ready',
@@ -316,7 +316,7 @@
       const row = make('div', 'nb-item');
       const meta = make('div', 'nb-item-meta');
       meta.append(make('span', 'nb-item-title', db.name), make('span', 'nb-item-sub', 'Team database'));
-      const open = make('button', 'button', 'Launch');
+      const open = make('button', 'button', 'Start');
       open.type = 'button';
       open.disabled = !enabled || state.busy;
       open.addEventListener('click', () => openDatabase(db.id));
@@ -330,7 +330,7 @@
         make('span', 'nb-item-title', db.name),
         make('span', 'nb-item-sub', `Shared by ${db.ownerTeamName || 'another team'} · read-only`),
       );
-      const open = make('button', 'button', 'Launch');
+      const open = make('button', 'button', 'Start');
       open.type = 'button';
       open.disabled = !enabled || state.busy;
       open.addEventListener('click', () => openDatabase(db.id));
@@ -343,13 +343,14 @@
 
     // Main stage
     const stage = make('section', 'nb-stage');
-    const active = state.notebooks.find(n => n.id === state.activeId);
+    const active = state.sessions.find(n => n.id === state.activeId);
     if (!active) {
       const empty = make('div', 'nb-empty');
       empty.append(
-        make('h2', '', 'Launch an isolated marimo notebook'),
-        make('p', '', 'Pick any owned or shared database on the left to start a dedicated marimo container. ' +
-          'The notebook signs in as you with a short-lived catalog token scoped to that team and environment.'),
+        make('h2', '', 'Start an isolated marimo session'),
+        make('p', '', 'Pick any owned or shared database on the left to start a session: a dedicated marimo container ' +
+          'in which you open your team\'s notebooks. It signs in as you with a short-lived catalog token scoped to that ' +
+          'team and environment.'),
       );
       stage.append(empty);
     } else {
@@ -359,10 +360,10 @@
         make('strong', '', active.databaseName),
         make('span', `chip ${active.access}`, active.access === 'write' ? 'Read & write' : 'Read-only'),
       );
-      if (state.files && state.files.notebooks) {
+      if (state.notebooks && state.notebooks.notebooks) {
         const fileSelect = make('select', 'pill');
-        fileSelect.setAttribute('aria-label', 'Notebook file');
-        for (const f of state.files.notebooks) {
+        fileSelect.setAttribute('aria-label', 'Notebook');
+        for (const f of state.notebooks.notebooks) {
           const opt = make('option', '', f.path);
           opt.value = f.url;
           if (state.activeUrl === f.url) opt.selected = true;
@@ -378,10 +379,10 @@
       const right = make('div', 'nb-toolbar-right');
       const newBtn = make('button', 'button', 'New');
       newBtn.type = 'button';
-      newBtn.addEventListener('click', () => openNewFileDialog(active));
+      newBtn.addEventListener('click', () => openNewNotebookDialog(active));
       right.append(newBtn);
 
-      const exList = (state.files && state.files.examples) || state.whoami.examples || [];
+      const exList = (state.notebooks && state.notebooks.examples) || state.whoami.examples || [];
       if (exList.length) {
         const exSelect = make('select', 'pill');
         exSelect.setAttribute('aria-label', 'Open example notebook');
@@ -413,13 +414,13 @@
 
       const stopBtn = make('button', 'button danger', 'Stop');
       stopBtn.type = 'button';
-      stopBtn.addEventListener('click', () => stopNotebook(active.id));
+      stopBtn.addEventListener('click', () => stopSession(active.id));
 
       right.append(allFiles, tabLink, stopBtn);
       toolbar.append(left, right);
 
       const frame = make('iframe', 'nb-frame');
-      frame.title = `marimo notebook for ${active.databaseName}`;
+      frame.title = `marimo session for ${active.databaseName}`;
       frame.src = state.activeUrl || active.url;
       stage.append(toolbar, frame);
     }
@@ -444,8 +445,8 @@
 
   async function boot() {
     try {
-      const session = await fetch('/api/session', {credentials: 'same-origin'}).then(r => r.json());
-      if (!session.authenticated) {
+      const signIn = await fetch('/api/session', {credentials: 'same-origin'}).then(r => r.json());
+      if (!signIn.authenticated) {
         showSignedOut();
         return;
       }
@@ -453,11 +454,11 @@
       IcebergSettings.configure({
         title: 'Notebooks',
         request: (method, path) => api(method, path),
-        enables: 'Team members can launch isolated marimo notebooks that sign in as themselves with a short-lived catalog token scoped to this team and environment.',
-        disables: 'Running marimo notebooks in this environment are stopped and no new sessions can start.',
+        enables: 'Team members can start isolated marimo sessions that sign in as themselves with a short-lived catalog token scoped to this team and environment.',
+        disables: 'Running sessions in this environment are stopped and no new ones can start.',
         onChange: async () => {
           await refreshWhoami();
-          await refreshNotebooks();
+          await refreshSessions();
           render();
         },
       });
@@ -481,7 +482,7 @@
           },
         });
       }
-      await refreshNotebooks();
+      await refreshSessions();
       $('loading').hidden = true;
       $('signin').hidden = true;
       $('page').hidden = false;

@@ -1,7 +1,7 @@
 """The launcher: the only part of the Notebooks extension with the Docker socket, or on Kubernetes
 the right to create Pods, PVCs and Secrets in the notebooks namespace (`LAUNCHER_BACKEND=kubernetes`).
 
-It starts one pinned marimo runner image per notebook session, with fixed isolation flags, on a
+It starts one pinned marimo runner image per session, with fixed isolation flags, on a
 per-session network that connects only the gateway (`workspace-gateway`), the platform's catalog
 (`polaris`) and storage (`rustfs`), found by their Bridge role labels. The gateway can ask for
 nothing else: no image, flag, mount or network choice.
@@ -29,7 +29,7 @@ EXTENSION_LABEL = "io.iceberg-platform.extension"
 ROLE_LABEL = "io.iceberg-platform.role"
 RUNTIME_LABEL = "io.iceberg-notebooks.runtime"
 SESSION_LABEL = "io.iceberg-notebooks.session"
-NOTEBOOK_ID = r"^[a-f0-9]{32}$"
+SESSION_ID = r"^[a-f0-9]{32}$"
 FILESPACE_ID = r"^[a-f0-9]{32}$"
 LOG = logging.getLogger(__name__)
 PLATFORM_ALIASES = {"catalog": "polaris", "storage": "rustfs"}
@@ -37,9 +37,9 @@ PLATFORM_ALIASES = {"catalog": "polaris", "storage": "rustfs"}
 RECONCILE_GRACE_SECONDS = 600
 
 
-class StartNotebookInput(BaseModel):
+class StartSessionInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    id: str = Field(pattern=NOTEBOOK_ID)
+    id: str = Field(pattern=SESSION_ID)
     token: str = Field(min_length=16, max_length=256, repr=False)
     filespace: str = Field(pattern=FILESPACE_ID)
     database: str = Field(min_length=1, max_length=128)
@@ -55,8 +55,8 @@ class ReconcileInput(BaseModel):
     keep: list[str] = Field(default_factory=list, max_length=1024)
 
 
-def notebook_environment(data: StartNotebookInput, gateway_port: int = 3016) -> dict[str, str]:
-    """The notebook container's environment: in-network addresses and the gateway's token endpoint, no credential
+def session_environment(data: StartSessionInput, gateway_port: int = 3016) -> dict[str, str]:
+    """The session container's environment: in-network addresses and the gateway's token endpoint, no credential
     but the gateway token, which start.py moves to a private file before marimo starts."""
     return {
         "HOME": "/tmp/home",
@@ -72,7 +72,7 @@ def notebook_environment(data: StartNotebookInput, gateway_port: int = 3016) -> 
         "ICEBERG_NAMESPACE": json.dumps(data.namespace),
         "ICEBERG_TABLE": data.table or "",
         **({"ICEBERG_SHARED_OBJECTS": json.dumps(data.sharedObjects)} if data.sharedObjects is not None else {}),
-        "ICEBERG_SESSION_TOKEN_URL": f"http://workspace-gateway:{gateway_port}/internal/notebooks/{data.id}/token",
+        "ICEBERG_SESSION_TOKEN_URL": f"http://workspace-gateway:{gateway_port}/internal/sessions/{data.id}/token",
         "ICEBERG_CATALOG_URI": "http://polaris:8181/api/catalog",
         "ICEBERG_S3_ENDPOINT": "http://rustfs:9000",
     }
@@ -112,7 +112,7 @@ class DockerLauncher:
             pass
 
     def recover(self):
-        """Remove orphan notebook containers and networks from a previous run; team volumes persist."""
+        """Remove orphan session containers and networks from a previous run; team volumes persist."""
         filters = {"label": f"{RUNTIME_LABEL}={self.scope}"}
         for container in self.docker.containers.list(all=True, filters=filters):
             try:
@@ -138,12 +138,12 @@ class DockerLauncher:
             raise LauncherError(503, "No running Notebooks gateway container was found.")
         return found[0]
 
-    def start(self, data: StartNotebookInput) -> dict[str, Any]:
+    def start(self, data: StartSessionInput) -> dict[str, Any]:
         with self.lock:
             if data.id in self.sessions:
-                raise LauncherError(409, "This notebook session already exists.")
+                raise LauncherError(409, "This session already exists.")
             if len(self.sessions) >= self.limit:
-                raise LauncherError(409, "All notebook slots are in use. Close a notebook first.")
+                raise LauncherError(409, "All session slots are in use. Stop a session first.")
             self.sessions[data.id] = {"state": "starting", "started": time.monotonic()}
         labels = {RUNTIME_LABEL: self.scope, EXTENSION_LABEL: self.extension, SESSION_LABEL: data.id}
         volume_name = f"{self.scope}-work-{data.filespace}"
@@ -185,16 +185,16 @@ class DockerLauncher:
                 volumes={volume_name: {"bind": "/work", "mode": "rw"}},
                 tmpfs={"/tmp": "rw,nosuid,nodev,size=256m,mode=1777"},
                 log_config=LogConfig(type="none"),
-                environment=notebook_environment(data, self.gateway_port),
+                environment=session_environment(data, self.gateway_port),
             )
             container.reload()
             ip = container.attrs["NetworkSettings"]["Networks"][network.name]["IPAddress"]
             if not ip:
-                raise LauncherError(503, "Notebook container did not receive an address.")
+                raise LauncherError(503, "The session container did not receive an address.")
             upstream = f"http://{ip}:2718"
             with self.lock:
                 if data.id not in self.sessions:
-                    raise LauncherError(409, "This notebook session was stopped while it started.")
+                    raise LauncherError(409, "This session was stopped while it started.")
                 self.sessions[data.id].update(
                     {"state": "running", "container": container, "network": network, "upstream": upstream}
                 )
@@ -251,12 +251,12 @@ class DockerLauncher:
             if (id in keep and not self.alive(id)) or (
                 id not in keep and entry["started"] <= now - RECONCILE_GRACE_SECONDS
             ):
-                LOG.info("Stopping notebook %s: %s", id[:8], "gone" if id in keep else "not tracked")
+                LOG.info("Stopping session %s: %s", id[:8], "gone" if id in keep else "not tracked")
                 self.stop(id)
         filters = {"label": f"{RUNTIME_LABEL}={self.scope}"}
         for container in self.docker.containers.list(all=True, filters=filters):
             if not self.known(container.labels.get(SESSION_LABEL)):
-                LOG.info("Removing untracked notebook container %s", container.name)
+                LOG.info("Removing untracked session container %s", container.name)
                 try:
                     container.remove(force=True)
                 except NotFound:
@@ -317,14 +317,14 @@ def create_app(launcher=None, env=None):
         launcher.recover()
         return {"recovered": True}
 
-    @app.post("/notebooks", status_code=201)
-    def start(data: StartNotebookInput):
+    @app.post("/sessions", status_code=201)
+    def start(data: StartSessionInput):
         try:
             return launcher.start(data)
         except LauncherError as exc:
             return JSONResponse({"error": str(exc)}, status_code=exc.status)
         except DockerException as exc:
-            LOG.error("Notebook %s could not start: %s", data.id, exc)
+            LOG.error("Session %s could not start: %s", data.id, exc)
             return JSONResponse(
                 {"error": "Marimo could not start. Check the notebook runner image and try again."},
                 status_code=503,
@@ -338,21 +338,21 @@ def create_app(launcher=None, env=None):
             return JSONResponse({"error": str(exc)}, status_code=exc.status)
         except DockerException as exc:
             LOG.error("Reconciliation failed: %s", exc)
-            return JSONResponse({"error": "The notebook runtimes could not be listed."}, status_code=502)
+            return JSONResponse({"error": "The session runtimes could not be listed."}, status_code=502)
 
-    @app.get("/notebooks/{id}")
+    @app.get("/sessions/{id}")
     def status(id: str):
         return {"id": id, "alive": launcher.alive(id)}
 
-    @app.delete("/notebooks/{id}")
+    @app.delete("/sessions/{id}")
     def stop(id: str):
         try:
             stopped = launcher.stop(id)
         except LauncherError as exc:
             return JSONResponse({"error": str(exc)}, status_code=exc.status)
         except DockerException as exc:
-            LOG.error("Notebook %s could not stop: %s", id, exc)
-            return JSONResponse({"error": "The notebook container could not be stopped."}, status_code=502)
+            LOG.error("Session %s could not stop: %s", id, exc)
+            return JSONResponse({"error": "The session container could not be stopped."}, status_code=502)
         return {"stopped": stopped}
 
     return app

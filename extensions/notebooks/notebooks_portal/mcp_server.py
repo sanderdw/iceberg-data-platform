@@ -1,7 +1,7 @@
 """MCP server: the Notebooks extension for AI agents, with the same capabilities and rules as the REST API.
 
 Agents sign in through Keycloak with `iceberg-notebooks-mcp` (PKCE, loopback redirect). Every
-notebook starts with a short-lived scoped personal Polaris token minted via Bridge `user-tokens`.
+session starts with a short-lived scoped personal Polaris token minted via Bridge `user-tokens`.
 """
 
 from contextlib import asynccontextmanager
@@ -27,31 +27,34 @@ DESTRUCTIVE = ToolAnnotations(
     read_only_hint=False, destructive_hint=True, idempotent_hint=False, open_world_hint=False
 )
 
-INSTRUCTIONS = """Notebooks (marimo) on the Iceberg Data Platform: isolated per-user Python notebooks
-for PyIceberg, DuckDB, Polars, Iceberg v3, branches, dlt and visualizations.
+INSTRUCTIONS = """Notebooks (marimo) on the Iceberg Data Platform: Python notebooks for PyIceberg,
+DuckDB, Polars, Iceberg v3, branches, dlt and visualizations.
+
+A notebook is a marimo file in the team's shared folder. A session is a running, isolated marimo
+instance in which you open notebooks for one database.
 
 Start with whoami to see your teams, roles, owned and shared databases, and which environments have
-Notebooks enabled. Notebooks only start in environments a team administrator enabled
-(enable_environment). Every notebook runs as the signed-in person using a short-lived personal
+Notebooks enabled. Sessions only start in environments a team administrator enabled
+(enable_environment). Every session runs as the signed-in person using a short-lived personal
 catalog token scoped to one team and environment (read-only for readers and shared databases,
 read/write for writers and admins on owned databases).
 
-Use start_notebook to launch an isolated marimo session for a database, list_notebooks to see your
-running sessions, list_notebook_files / create_notebook_file / copy_example_notebook to manage the
-team's shared notebook files, and stop_notebook to close a session. For quick ad-hoc SQL queries,
-prefer the core user portal's SQL tools instead of launching a notebook container."""
+Use start_session to start a session for a database, list_sessions to see your running sessions,
+list_notebooks / create_notebook / copy_example to manage the team's notebooks through a session,
+and stop_session to end it. For quick ad-hoc SQL queries, prefer the core user portal's SQL tools
+instead of starting a session."""
 
 Environment = Literal["development", "acceptance", "production"]
 TeamId = Annotated[str, Field(pattern=r"^team-[a-f0-9]{32}$", description="Team id from whoami.")]
 DatabaseId = Annotated[str, Field(pattern=r"^db-[a-f0-9]{32}$", description="Database id from whoami.")]
-NotebookId = Annotated[str, Field(pattern=r"^[a-f0-9]{32}$", description="Notebook id from list_notebooks.")]
+SessionId = Annotated[str, Field(pattern=r"^[a-f0-9]{32}$", description="Session id from list_sessions.")]
 ExampleId = Annotated[
     str, Field(pattern=r"^[a-z0-9][a-z0-9_.-]{0,80}\.py$", description="Example id from list_examples.")
 ]
 
 
 class Verifier:
-    """Verifies MCP bearer tokens and remembers each owner's newest one for notebook renewal."""
+    """Verifies MCP bearer tokens and remembers each owner's newest one for session token renewal."""
 
     def __init__(self, verifier, credentials):
         self.verifier = verifier
@@ -133,24 +136,24 @@ def create_mcp(settings, services, verifier, credentials):
         return await call(services.list_examples)
 
     @mcp.tool(annotations=READ)
-    async def list_notebooks(team: TeamId | None = None, environment: Environment | None = None) -> dict[str, Any]:
-        """Your active marimo notebook sessions, optionally filtered by team or environment."""
-        return await call(services.list_notebooks, team, environment)
+    async def list_sessions(team: TeamId | None = None, environment: Environment | None = None) -> dict[str, Any]:
+        """Your running sessions, optionally filtered by team or environment."""
+        return await call(services.list_sessions, team, environment)
 
     @mcp.tool(annotations=WRITE)
-    async def start_notebook(
+    async def start_session(
         team: TeamId,
         database: DatabaseId,
         environment: Environment = "development",
         namespace: list[str] | None = None,
         table: str = "",
     ) -> dict[str, Any]:
-        """Start an isolated marimo notebook for a database using your scoped personal catalog token.
+        """Start an isolated marimo session for a database using your scoped personal catalog token.
 
-        It keeps running while you have a Notebooks browser session or a valid token from this client;
-        at most a few run per person."""
+        It keeps running while you have a Notebooks browser sign-in or a valid token from this client;
+        at most a few run per person. Starting the same database again returns the running session."""
         return await call(
-            services.start_notebook,
+            services.start_session,
             team=team,
             environment=environment,
             database=database,
@@ -159,26 +162,26 @@ def create_mcp(settings, services, verifier, credentials):
         )
 
     @mcp.tool(annotations=DESTRUCTIVE)
-    async def stop_notebook(notebook: NotebookId) -> dict[str, Any]:
-        """Stop one of your running marimo notebook sessions."""
-        return await call(services.stop_notebook, notebook)
+    async def stop_session(session: SessionId) -> dict[str, Any]:
+        """Stop one of your running sessions. The team's notebooks stay in the shared folder."""
+        return await call(services.stop_session, session)
 
     @mcp.tool(annotations=READ)
-    async def list_notebook_files(notebook: NotebookId) -> dict[str, Any]:
-        """List marimo files in the team's shared folder for an active notebook session."""
-        return await call(services.list_files, notebook)
+    async def list_notebooks(session: SessionId) -> dict[str, Any]:
+        """List the notebooks (marimo files) in the team's shared folder, through one of your sessions."""
+        return await call(services.list_notebooks, session)
 
     @mcp.tool(annotations=WRITE)
-    async def create_notebook_file(
-        notebook: NotebookId, name: Annotated[str, Field(min_length=1, max_length=64)]
+    async def create_notebook(
+        session: SessionId, name: Annotated[str, Field(min_length=1, max_length=64)]
     ) -> dict[str, Any]:
-        """Create a new marimo notebook from the starter template in the team's shared folder."""
-        return await call(services.create_file, notebook, name)
+        """Create a new notebook from the starter template in the team's shared folder, through a session."""
+        return await call(services.create_notebook, session, name)
 
     @mcp.tool(annotations=WRITE)
-    async def copy_example_notebook(notebook: NotebookId, example: ExampleId) -> dict[str, Any]:
+    async def copy_example(session: SessionId, example: ExampleId) -> dict[str, Any]:
         """Copy one of the platform example notebooks and its data files into the team's examples folder."""
-        return await call(services.copy_example, notebook, example)
+        return await call(services.copy_example, session, example)
 
     return mcp
 

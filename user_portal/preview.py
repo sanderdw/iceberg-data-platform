@@ -86,7 +86,7 @@ def connect(request, metadata):
     # host-facing one. The credentials above are vended for this user and table.
     connection.execute(f"""
         ATTACH {sql_literal(request["database"])} AS lakehouse (
-            TYPE iceberg, ENDPOINT {sql_literal(request["uri"])}, SECRET catalog,
+            TYPE iceberg, URI {sql_literal(request["uri"])}, SECRET catalog,
             ACCESS_DELEGATION_MODE 'none', SUPPORT_NESTED_NAMESPACES true, READ_ONLY
         )
     """)

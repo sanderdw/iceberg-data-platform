@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.2.1 - 2026-12-16
+
+- Maintenance waits for active table health writes before closing SQLite during shutdown.
+- **`list_policies` replaces `list_databases`** (REST `GET /policies`, `listPolicies`), since Maintenance's
+  aggregate is a database's policy. It returns `{"policies": [...]}`, one entry per database you can see, named
+  as `get_policy` names it: `database`, `databaseName` and `exists` (`null` where Maintenance is not enabled)
+  replace `id`, `name` and `policy`. `GET /databases` is gone.
+- **The docs say the policy is the parent** of a database's exclusions and schedule, as the tools already
+  behave: a schedule needs a policy, and `delete_policy` removes both.
+- **Images without pip or uv.** The service image installs its packages at build time only. Base images are
+  pinned by digest. The runner is built and runs on Debian 13.
+
 ## 0.2.0 - 2026-12-08
 
 The REST API and the MCP tools follow the platform's one set of conventions, and policies moved into

@@ -1,6 +1,6 @@
 {{- $ns := include "ing.runsNamespace" . -}}
 {{- $platform := printf "%s.svc.%s" .Release.Namespace .Values.clusterDomain -}}
-# Runs execute pipeline code: their own namespace, held to the restricted Pod Security standard.
+# Runs execute dlt against outside sources: their own namespace, held to the restricted Pod Security standard.
 apiVersion: v1
 kind: Namespace
 metadata:
@@ -84,7 +84,7 @@ data:
 {{- if .Values.networkPolicy.enabled }}
 ---
 # The two Docker networks of a run, as a policy: no way in; out to the catalog, storage, the
-# launcher's job endpoints and the pipeline's source on the internet (private ranges only when
+# launcher's job endpoints and the ingestion's source on the internet (private ranges only when
 # runs.allowPrivateSources is on). The runner's guard refuses private source addresses as well.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy

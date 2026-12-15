@@ -1,7 +1,7 @@
-"""A loopback proxy that signs DuckDB's Iceberg catalog requests with the notebook owner's current token.
+"""A loopback proxy that signs DuckDB's Iceberg catalog requests with the session owner's current token.
 
 DuckDB keeps the bearer token it attached with: replacing its iceberg secret, `ATTACH OR REPLACE`
-and a `401` all leave it sending the original one, and a notebook's token lasts 15 minutes.
+and a `401` all leave it sending the original one, and a session's token lasts 15 minutes.
 So DuckDB attaches to this proxy instead. Each request it forwards to the real catalog with the
 owner's current token, renewed shortly before it expires and once more after a `401`, and streams
 the answer back unchanged.
@@ -213,7 +213,7 @@ class _Handler(BaseHTTPRequestHandler):
     def relay(self):
         proxy, self._headers_sent = self.server.proxy, False
         if not proxy.authorized(self.headers.get_all("Authorization") or []):
-            self._error(403, "ForbiddenException", "This proxy serves only the notebook's own DuckDB connections.")
+            self._error(403, "ForbiddenException", "This proxy serves only the session's own DuckDB connections.")
             return
         if not proxy.allowed(self.path):
             self._error(403, "ForbiddenException", "This proxy forwards only Iceberg catalog requests.")
@@ -234,7 +234,7 @@ class _Handler(BaseHTTPRequestHandler):
             self._stream(response)
         except SignInError:
             self._error(401, "NotAuthorizedException",
-                        "Could not renew notebook access. Check your portal session and try again.")
+                        "Could not renew this session's catalog access. Check that you are still signed in and try again.")
         except (OSError, http.client.HTTPException, ValueError) as exc:
             logger.warning("Iceberg catalog request failed (%s).", type(exc).__name__)
             if self._headers_sent:

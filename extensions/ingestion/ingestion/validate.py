@@ -1,6 +1,6 @@
-"""Declarative pipeline definitions: what a pipeline may say, checked on save and again before each run.
+"""Declarative ingestion definitions: what an ingestion may say, checked on save and again before each run.
 
-Pipelines are configuration, never code. Each source type accepts a fixed set of keys; anything
+Ingestions are configuration, never code. Each source type accepts a fixed set of keys; anything
 that would choose the destination, the catalog or local paths is refused. Secret values never
 appear in a definition: a definition refers to them as "$secret:<name>", and they are set apart,
 write-only. Sources on loopback, private or link-local addresses are refused unless the platform
@@ -20,7 +20,7 @@ SOURCE_TYPES = ("rest_api", "sql_database", "filesystem")
 DISPOSITIONS = ("append", "replace", "merge")
 SECRET_REF = re.compile(r"^\$secret:([a-z][a-z0-9_]{0,63})$")
 SECRET_NAME = re.compile(r"^[a-z][a-z0-9_]{0,63}$")
-PIPELINE_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 _.-]{0,63}$")
+INGESTION_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 _.-]{0,63}$")
 NAMESPACE = re.compile(r"^[a-z_][a-z0-9_]{0,63}$")
 RESOURCE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,63}$")
 COLUMN = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,127}$")
@@ -48,13 +48,20 @@ AUTH = {
 }
 TLS = ("disable", "require", "verify-full")
 FORMATS = ("csv", "jsonl", "parquet")
+# Objects allowed as a REST parameter's value, by their type. A date is the run's day (UTC) plus days, as YYYY-MM-DD.
+MARKERS = {
+    "resolve": {"type", "resource", "field"},
+    "incremental": {"type", "cursor_path", "initial_value", "end_value"},
+    "date": {"type", "days"},
+}
+MAX_DAYS = 36_600
 # Host names that always mean this machine or its private network.
 LOCAL_NAMES = ("localhost", "host.docker.internal", "gateway.docker.internal")
 LOCAL_SUFFIXES = (".localhost", ".local", ".internal", ".lan", ".home.arpa")
 
 
 def fail(message, field=None):
-    raise IngestionError(422, message, "invalid_pipeline", {"field": field} if field else None)
+    raise IngestionError(422, message, "invalid_ingestion", {"field": field} if field else None)
 
 
 def allowed_keys(value, keys, field):
@@ -87,7 +94,7 @@ def scalar(value, field):
 def secret_ref(value, field):
     """A secret position: it must refer to a secret, so the definition itself never holds one."""
     if not isinstance(value, str) or not SECRET_REF.match(value):
-        fail(f"{field} must refer to a secret as \"$secret:<name>\"; set the value with set_pipeline_secrets.", field)
+        fail(f"{field} must refer to a secret as \"$secret:<name>\"; set the value with set_secrets.", field)
     return SECRET_REF.match(value)[1]
 
 
@@ -175,13 +182,19 @@ def rest_params(value, field):
     for key, item in value.items():
         text(key, f"{field} key", limit=200)
         if isinstance(item, dict):
-            # Nested endpoints: {"type": "resolve", "resource": "parent", "field": "id"}, or an incremental marker.
-            allowed_keys(item, {"type", "resource", "field", "cursor_path", "initial_value", "end_value"},
-                         f"{field}.{key}")
-            if item.get("type") not in ("resolve", "incremental"):
-                fail(f"{field}.{key} may only resolve a parent field or mark the incremental value.", f"{field}.{key}")
+            # A marker: resolve a parent's field, the incremental value, or a date relative to the run's day.
+            kind = item.get("type")
+            if kind not in MARKERS:
+                fail(f"{field}.{key} may only resolve a parent field, mark the incremental value or give a date "
+                     "relative to the run's day.", f"{field}.{key}")
+            allowed_keys(item, MARKERS[kind], f"{field}.{key}")
             for k, v in item.items():
                 scalar(v, f"{field}.{key}.{k}")
+            if kind == "date":
+                days = item.get("days")
+                if not isinstance(days, int) or isinstance(days, bool) or not -MAX_DAYS <= days <= MAX_DAYS:
+                    fail(f"{field}.{key}.days must be a whole number of days from the run's day (UTC), such as -1 "
+                         "for yesterday.", f"{field}.{key}.days")
         else:
             scalar(item, f"{field}.{key}")
     return value
@@ -262,7 +275,8 @@ def rest_api(source, allow_private, resolve):
 def endpoint(value, field, partial=False):
     if isinstance(value, str) and not partial:
         value = {"path": value}
-    allowed_keys(value, {"path", "method", "params", "json", "data_selector", "paginator", "incremental"}, field)
+    allowed_keys(value, {"path", "method", "params", "json", "data_selector", "lists_to_rows", "paginator",
+                         "incremental"}, field)
     path = value.get("path")
     if path is not None or not partial:
         text(path, f"{field}.path", limit=1000)
@@ -275,6 +289,8 @@ def endpoint(value, field, partial=False):
     rest_params(value.get("json"), f"{field}.json")
     if value.get("data_selector") is not None:
         text(value["data_selector"], f"{field}.data_selector", limit=200)
+    if not isinstance(value.get("lists_to_rows", False), bool):
+        fail(f"{field}.lists_to_rows must be true or false.", f"{field}.lists_to_rows")
     paginator(value.get("paginator"), f"{field}.paginator")
     incremental = value.get("incremental")
     if incremental is not None:
@@ -379,7 +395,7 @@ CHECKS = {"rest_api": rest_api, "sql_database": sql_database, "filesystem": file
 
 
 def endpoint_identity(source_type, source):
-    """Where a pipeline connects. Its secrets belong to this place: change it and they must be set again."""
+    """Where an ingestion connects. Its secrets belong to this place: change it and they must be set again."""
     if source_type == "rest_api":
         return urlsplit(source["client"]["base_url"]).netloc.lower()
     if source_type == "sql_database":
@@ -420,7 +436,7 @@ def resources_hints(value, names):
 
 
 def definition(source_type, source, resources, *, allow_private=False, resolve=True):
-    """A checked copy of a pipeline's source and resource hints, and the secrets it needs."""
+    """A checked copy of an ingestion's source and resource hints, and the secrets it needs."""
     if source_type not in SOURCE_TYPES:
         fail(f"sourceType must be one of {', '.join(SOURCE_TYPES)}.", "sourceType")
     try:
@@ -444,7 +460,7 @@ def secret_values(values, needed=None):
         if value is not None and (not isinstance(value, str) or not MIN_SECRET <= len(value) <= MAX_SECRET):
             fail(f"Secret {name} must be text of 4 characters to 16 KiB, or null to remove it.", f"secrets.{name}")
         if needed is not None and value is not None and name not in needed:
-            fail(f"The pipeline does not refer to $secret:{name}.", f"secrets.{name}")
+            fail(f"The ingestion does not refer to $secret:{name}.", f"secrets.{name}")
     return values
 
 
@@ -457,8 +473,8 @@ def secret_url(source_type, source, values, allow_private, resolve=True):
         check_url(values[match[1]], f"secrets.{match[1]}", allow_private, resolve=resolve, limit=MAX_SECRET)
 
 
-def pipeline_name(name):
-    return text(name, "name", limit=64, pattern=PIPELINE_NAME)
+def ingestion_name(name):
+    return text(name, "name", limit=64, pattern=INGESTION_NAME)
 
 
 def namespace(name):

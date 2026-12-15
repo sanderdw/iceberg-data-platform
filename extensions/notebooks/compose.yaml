@@ -17,7 +17,7 @@ x-otel-env: &otel-env
 services:
   nb-gateway:
     build: .
-    image: iceberg-notebooks:0.1.0
+    image: iceberg-notebooks:0.1.1
     <<: *hardened
     labels:
       io.iceberg-platform.extension: notebooks
@@ -47,7 +47,7 @@ services:
 
   # The only container with the Docker socket. It starts hardened marimo containers on per-session networks.
   nb-launcher:
-    image: iceberg-notebooks:0.1.0
+    image: iceberg-notebooks:0.1.1
     <<: *hardened
     command: ["/app/.venv/bin/uvicorn", "launcher.app:create_app", "--factory", "--host", "0.0.0.0", "--port", "3026", "--no-access-log"]
     user: "0:0"
@@ -55,7 +55,7 @@ services:
       io.iceberg-platform.extension: notebooks
     environment:
       LAUNCHER_TOKEN: ${LAUNCHER_TOKEN:?Run uv run python -m scripts.setup first}
-      RUNNER_IMAGE: ${RUNNER_IMAGE:-iceberg-notebooks-runner:0.1.0}
+      RUNNER_IMAGE: ${RUNNER_IMAGE:-iceberg-notebooks-runner:0.1.1}
       BRIDGE_EXTENSION_ID: notebooks
       NOTEBOOK_STACK_NAME: ${NOTEBOOK_STACK_NAME:-iceberg-notebooks}
       NOTEBOOK_MEMORY: ${NOTEBOOK_MEMORY:-2g}
@@ -72,7 +72,7 @@ services:
 
   # The isolated marimo image every notebook session uses: built or pulled with --profile images.
   runner-image:
-    image: iceberg-notebooks-runner:0.1.0
+    image: iceberg-notebooks-runner:0.1.1
     build:
       context: .
       dockerfile: runner/Dockerfile

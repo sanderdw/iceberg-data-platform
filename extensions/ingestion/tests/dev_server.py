@@ -62,14 +62,14 @@ async def seed(app, bridge):
     services = app.state.services
     await bridge.enable("alice", TEAM, "development")
     alice = Caller("alice", "sub-alice", "alice", "ext-ingestion", 4102444800.0)
-    crm = await services.create_pipeline(alice, {
+    crm = await services.create_ingestion(alice, {
         "team": TEAM, "environment": "development", "name": "crm customers",
         "description": "Customers from the CRM API", "database": "sales", "namespace": "raw_crm",
         "sourceType": "rest_api", "source": REST,
         "resources": {"customers": {"writeDisposition": "merge", "primaryKey": ["id"]}}})
-    await services.set_pipeline_secrets(alice, crm["id"], {"token": "dev-secret-token"})
+    await services.set_secrets(alice, crm["id"], {"token": "dev-secret-token"})
     await services.set_schedule(alice, crm["id"], "0 5 * * *")
-    await services.create_pipeline(alice, {
+    await services.create_ingestion(alice, {
         "team": TEAM, "environment": "development", "name": "airports", "database": "raw-data",
         "namespace": "raw_airports", "sourceType": "filesystem",
         "source": {"url": "https://data.example.com/airport-codes.csv", "format": "csv", "table": "airports"},
@@ -100,7 +100,7 @@ async def main():
     async def seeded():
         while not server.started:
             await asyncio.sleep(0.1)
-        if not app.state.services.store.pipelines([TEAM]):
+        if not app.state.services.store.ingestions([TEAM]):
             await seed(app, bridge)
 
     await asyncio.gather(server.serve(), seeded())

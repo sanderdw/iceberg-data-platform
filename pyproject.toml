@@ -1,13 +1,13 @@
 [project]
 name = "iceberg-platform-portal"
-version = "1.0.0"
+version = "1.0.1"
 description = "Team-based Apache Iceberg administration, catalog, SQL workbench and data sharing"
 readme = "README.md"
 license = "Apache-2.0"
 license-files = ["LICENSE", "NOTICE"]
 requires-python = ">=3.14"
 dependencies = [
-  "fastapi==0.165.0",
+  "fastapi==0.168.1",
   "uvicorn[standard]>=0.55.0",
   "httpx>=0.29.0",
   "boto3>=1.44.18",
@@ -23,11 +23,11 @@ mcp = [
 ]
 # OpenTelemetry export, used only when OTEL_EXPORTER_OTLP_ENDPOINT is set (docs/observability.md).
 otel = [
-    "opentelemetry-sdk>=1.45.3",
-    "opentelemetry-exporter-otlp-proto-http>=1.45.3",
-    "opentelemetry-instrumentation-fastapi>=0.66b3",
-    "opentelemetry-instrumentation-httpx>=0.66b3",
-    "opentelemetry-instrumentation-logging>=0.66b3",
+    "opentelemetry-sdk>=1.46.1",
+    "opentelemetry-exporter-otlp-proto-http>=1.46.1",
+    "opentelemetry-instrumentation-fastapi>=0.67b1",
+    "opentelemetry-instrumentation-httpx>=0.67b1",
+    "opentelemetry-instrumentation-logging>=0.67b1",
 ]
 dev = [
     {include-group = "users"},
@@ -41,7 +41,7 @@ dev = [
 ]
 data = ["pyiceberg[pyarrow,duckdb]>=0.12.0", "numpy>=2.5.5"]
 # The documentation site; see docs/develop/contributing.md.
-docs = ["zensical==0.1.4"]
+docs = ["zensical==0.1.6"]
 users = [
     "duckdb==2.0.1",
     "pytz>=2026.6",

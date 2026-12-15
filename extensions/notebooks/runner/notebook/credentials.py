@@ -1,4 +1,4 @@
-"""The notebook owner's catalog token, from the gateway, without ever holding an OIDC refresh token.
+"""The session owner's catalog token, from the gateway, without ever holding an OIDC refresh token.
 
 The gateway mints each token through the Bridge, so this process keeps one until shortly before it
 expires instead of asking for a new one on every catalog request.
@@ -34,7 +34,7 @@ def token_expiry(token):
 
 
 def _fetch():
-    """A new token and when it expires, from the gateway's renewal endpoint for this notebook."""
+    """A new token and when it expires, from the gateway's renewal endpoint for this session."""
     try:
         # start.py moves this credential into marimo's private password file before exec.
         token_file = Path("/tmp/marimo-token")
@@ -48,7 +48,7 @@ def _fetch():
         body = response.json()
         token, expires_in = body["access_token"], body.get("expires_in")
     except (httpx.HTTPError, KeyError, ValueError, OSError):
-        raise RuntimeError("Could not renew notebook access. Check your portal session and try again.") from None
+        raise RuntimeError("Could not renew this session's catalog access. Check that you are still signed in and try again.") from None
     now = _clock()
     if isinstance(expires_in, int) and expires_in > 0:
         return token, now + expires_in

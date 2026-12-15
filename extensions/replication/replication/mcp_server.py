@@ -44,7 +44,7 @@ enable_environment turns one on (ask the user first: runs act for the whole team
 To add one: list_templates, adapt one, check it with validate_replication, then
 create_replication (team administrators; tables may stay empty at first). Secret values (the
 database password) never go in the definition: refer to them as "$secret:<name>" and set them with
-set_replication_secrets. They are write-only. Prefer that the user enters secrets in the
+set_secrets. They are write-only. Prefer that the user enters secrets in the
 Replication page; set one through this tool only when the user gives it to you for that purpose.
 Then check_source: OLake's prerequisite checks (logical WAL, replication privilege, slot,
 publication) and the tables it can replicate, with their primary keys and cursor columns. If a
@@ -212,13 +212,13 @@ def create_mcp(settings, services, verifier):
         return await call(services.delete_replication, replication, confirm_name)
 
     @mcp.tool(annotations=DESTRUCTIVE)
-    async def set_replication_secrets(replication: ReplicationId,
-                                   secrets: Annotated[dict[str, str | None], Field(
-                                       description="Secret name → value, or null to remove it.")]) -> dict[str, Any]:
+    async def set_secrets(replication: ReplicationId,
+                          secrets: Annotated[dict[str, str | None], Field(
+                              description="Secret name → value, or null to remove it.")]) -> dict[str, Any]:
         """Set, replace or remove a replication's secrets (team administrators). Write-only: no tool returns them.
         Prefer that the user enters secrets in the Replication page; use this only with a value the user gave you
         for it."""
-        return await call(services.set_replication_secrets, replication, secrets)
+        return await call(services.set_secrets, replication, secrets)
 
     @mcp.tool(annotations=RUN)
     async def check_source(replication: ReplicationId) -> dict[str, Any]:

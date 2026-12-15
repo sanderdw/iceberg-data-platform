@@ -11,10 +11,12 @@ How the [Notebooks (marimo)](../notebooks.md) extension is built. Its source is 
 
 ## Architecture
 
-- **`nb-gateway`** (port 3016) serves the page, the REST API, the MCP server and the proxy to each running notebook (`/workspaces/{notebook}/`). It signs people in with `offline_access` (see [Keycloak](keycloak.md#deployment-boundaries)) and holds no Docker socket.
-- **`nb-launcher`** is the only container with the Docker socket, on an internal network that only the gateway reaches, behind `LAUNCHER_TOKEN`. For each notebook it creates a network that connects only the gateway (as `workspace-gateway`), Polaris and RustFS, mounts the team's volume `iceberg-notebooks-work-*` at `/work`, and starts the runner image. On Kubernetes, `LAUNCHER_BACKEND=kubernetes` starts a Pod instead; see [Kubernetes backends](kubernetes.md#backends).
-- **Tokens.** The notebook container gets no catalog token in its environment, only a gateway token and the address of `/internal/notebooks/{notebook}/token`. The gateway accepts that request only from the container's own address and mints the token from the Bridge (`POST /bridge/v1/teams/{team}/tokens`) with the owner's credentials. The runner's helpers in `runner/notebook/` (`connection.py`, `duckdb_connection.py`, `catalog_proxy.py`) renew it before it expires.
-- **State.** Running notebooks are kept in the gateway's memory, and the gateway reconciles them with the launcher every minute. Files live on the team volumes, never in the gateway.
+A **notebook** is a marimo file in the team's shared folder; a **session** is the running, isolated marimo instance in which a person opens notebooks for one database. Storage and runtime names predate this split and keep it: the volumes `iceberg-notebooks-work-*`, the containers `iceberg-notebooks-marimo-<id>`, the `notebook.*` runtime package, and the settings `MAX_NOTEBOOKS`, `NOTEBOOKS_MAX_PER_USER` and `NOTEBOOK_*`.
+
+- **`nb-gateway`** (port 3016) serves the page, the REST API, the MCP server and the proxy to each running session (`/workspaces/{session}/`). It signs people in with `offline_access` (see [Keycloak](keycloak.md#deployment-boundaries)) and holds no Docker socket.
+- **`nb-launcher`** is the only container with the Docker socket, on an internal network that only the gateway reaches, behind `LAUNCHER_TOKEN`. For each session it creates a network that connects only the gateway (as `workspace-gateway`), Polaris and RustFS, mounts the team's volume `iceberg-notebooks-work-*` at `/work`, and starts the runner image. On Kubernetes, `LAUNCHER_BACKEND=kubernetes` starts a Pod instead; see [Kubernetes backends](kubernetes.md#backends).
+- **Tokens.** The session container gets no catalog token in its environment, only a gateway token and the address of `/internal/sessions/{session}/token`. The gateway accepts that request only from the container's own address and mints the token from the Bridge (`POST /bridge/v1/teams/{team}/tokens`) with the owner's credentials. The runner's helpers in `runner/notebook/` (`connection.py`, `duckdb_connection.py`, `catalog_proxy.py`) renew it before it expires.
+- **State.** Running sessions are kept in the gateway's memory, and the gateway reconciles them with the launcher every minute (`/sessions` on the launcher). Notebooks live on the team volumes, never in the gateway.
 
 ## Install from source
 

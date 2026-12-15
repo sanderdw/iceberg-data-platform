@@ -66,11 +66,18 @@ def catalogs(job, token):
 
 
 def total_rows(snapshot):
+    """The snapshot's live rows from its summary, or None when the summary can't tell.
+
+    `total-records` counts every row in the data files, also the ones a position delete or deletion
+    vector removed (a dbt replace, for one, writes those); an equality delete's rows are only known
+    by reading the table."""
     if snapshot is None:
         return 0
-    summary = snapshot.summary
-    value = (summary.additional_properties if summary else {}).get("total-records")
-    return int(value) if value is not None else None
+    summary = (snapshot.summary.additional_properties if snapshot.summary else {})
+    value = summary.get("total-records")
+    if value is None or int(summary.get("total-equality-deletes", 0)):
+        return None
+    return int(value) - int(summary.get("total-position-deletes", 0))
 
 
 def sample_batches(batches, keep, total, seed=SEED):
@@ -91,6 +98,19 @@ def sample_batches(batches, keep, total, seed=SEED):
     return table
 
 
+def read_snapshot(table, snapshot, selected, keep):
+    scan = table.scan(snapshot_id=snapshot.snapshot_id, selected_fields=selected)
+    rows = total_rows(snapshot)
+    if rows is None:
+        rows = scan.count()
+    if rows <= keep:
+        data = scan.to_arrow()
+        return data, data.num_rows
+    reader = scan.to_arrow_batch_reader()
+    data = sample_batches(reader, keep, rows)
+    return data if data is not None else reader.schema.empty_table(), rows
+
+
 def read_table(catalog, identifier, keep, columns=None):
     table = catalog.load_table(identifier)
     snapshot = table.current_snapshot()
@@ -100,16 +120,13 @@ def read_table(catalog, identifier, keep, columns=None):
         data = schema.as_arrow().empty_table()
         rows = 0
     else:
-        scan = table.scan(snapshot_id=snapshot.snapshot_id, selected_fields=selected)
-        rows = total_rows(snapshot)
-        if rows is None or rows > keep:
-            reader = scan.to_arrow_batch_reader()
-            data = sample_batches(reader, keep, rows if rows is not None else keep * 10)
-            if data is None:
-                data = reader.schema.empty_table()
-            rows = rows if rows is not None else data.num_rows
-        else:
-            data = scan.to_arrow()
+        try:
+            data, rows = read_snapshot(table, snapshot, selected, keep)
+        except (ValueError, NotImplementedError) as exc:
+            if "does not yet support equality deletes" not in str(exc):
+                raise
+            raise SourceError("The table reader cannot apply equality deletes. Rewrite the affected data files "
+                              "before reading this table.", "equality_deletes_unsupported") from None
     return Source(
         data=data, kind="table", rows=rows, snapshot=str(snapshot.snapshot_id) if snapshot else None,
         description=table.properties.get("comment", ""),
@@ -186,7 +203,7 @@ def read_view(catalog, job, token, identifier, keep):
         connection.execute("LOAD httpfs; LOAD iceberg; SET TimeZone = 'UTC'")
         connection.execute(f"CREATE SECRET polaris (TYPE iceberg, TOKEN {quoted(token)})")
         connection.execute(f"ATTACH {quoted(job['source']['database'])} AS lakehouse (TYPE iceberg, "
-                           f"ENDPOINT {quoted(job['catalogUri'])}, SECRET polaris, ACCESS_DELEGATION_MODE 'none', "
+                           f"URI {quoted(job['catalogUri'])}, SECRET polaris, ACCESS_DELEGATION_MODE 'none', "
                            "SUPPORT_NESTED_NAMESPACES true, READ_ONLY)")
         sql, default, version, description = view_definition(catalog, identifier)
         inputs, seen, pending = [], set(), [(sql, default, 0)]

@@ -21,7 +21,7 @@ OPERATIONS = {
     "previewModel": "preview_model", "runProject": "run_project", "listRuns": "list_runs", "getRun": "get_run",
     "getRunLogs": "get_run_logs", "cancelRun": "cancel_run", "listSchedules": "list_schedules",
     "createSchedule": "create_schedule", "updateSchedule": "update_schedule", "deleteSchedule": "delete_schedule",
-    "getPipelineGraph": "get_pipeline_graph", "getNode": "get_node", "getLineage": "get_lineage",
+    "getPipelineGraph": "get_pipeline_graph", "getNode": "get_node", "getNodeLineage": "get_node_lineage",
 }
 
 EnvironmentName = Literal["development", "acceptance", "production"]
@@ -66,8 +66,9 @@ class BranchInput(Input):
 class MergeInput(Input):
     branch: str = Field(max_length=100)
     message: str = Field(default="", max_length=2000)
-    revision: str | None = Field(default=None, pattern=r"^[0-9a-f]{7,40}$",
-                                 description="The branch head you reviewed; the merge is refused if the branch moved.")
+    expectedRevision: str | None = Field(default=None, pattern=r"^[0-9a-f]{7,40}$",
+                                         description="The branch head you reviewed; the merge is refused if the "
+                                                     "branch moved.")
 
 
 class CompileInput(Input):
@@ -459,18 +460,18 @@ class PipelineGraph(BaseModel):
     refsWithPipeline: list[str] | None = None
 
 
-class LineageNode(BaseModel):
+class NodeLineageStep(BaseModel):
     id: str
     distance: int
     type: str
 
 
-class Lineage(BaseModel):
+class NodeLineage(BaseModel):
     environment: EnvironmentName
     structureRun: str
     node: str
-    upstream: list[LineageNode]
-    downstream: list[LineageNode]
+    upstream: list[NodeLineageStep]
+    downstream: list[NodeLineageStep]
 
 
 ERRORS = {status: {"model": Error, "description": description} for status, description in {
@@ -579,7 +580,7 @@ def router(services, caller_dependency):
     @api.post("/projects/{project}/merge", operation_id="mergeToMain", response_model=MergeResult, **shape,
               summary="Merge a branch into main (team administrators)")
     async def merge(project: ProjectId, data: Annotated[MergeInput, Body()], caller: Caller):
-        return await services.merge_to_main(caller, project, data.branch, data.message, data.revision)
+        return await services.merge_to_main(caller, project, data.branch, data.message, data.expectedRevision)
 
     @api.post("/projects/{project}/compile", operation_id="compileProject", response_model=CompileResult, **shape,
               summary="Compile selected models or inline SQL with a read-only token")
@@ -654,12 +655,13 @@ def router(services, caller_dependency):
                    ref: RunRef = None):
         return await services.get_node(caller, project, node, environment, ref)
 
-    @api.get("/projects/{project}/lineage/{node}", operation_id="getLineage", response_model=Lineage, **shape,
+    @api.get("/projects/{project}/nodes/{node}/lineage", operation_id="getNodeLineage", response_model=NodeLineage,
+             **shape,
              summary="Upstream and downstream nodes of a node")
     async def node_lineage(project: ProjectId, node: str, caller: Caller,
                            environment: EnvironmentName = "development",
                            depth: Annotated[int, Query(ge=1, le=20)] = 3, ref: RunRef = None):
-        return await services.lineage(caller, project, node, environment, depth, ref)
+        return await services.get_node_lineage(caller, project, node, environment, depth, ref)
 
     return api
 

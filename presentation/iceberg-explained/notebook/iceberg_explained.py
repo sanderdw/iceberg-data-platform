@@ -306,7 +306,7 @@ def _(NAMESPACE, TABLE, lakehouse, refresh_table_credentials):
 
     lakehouse.execute("DETACH DATABASE IF EXISTS lakehouse")
     lakehouse.execute(f"CREATE OR REPLACE SECRET polaris (TYPE iceberg, TOKEN {_lit(_token())})")
-    lakehouse.execute(f"ATTACH {_lit(_env['ICEBERG_DATABASE'])} AS lakehouse (TYPE iceberg, ENDPOINT {_lit(_env['ICEBERG_CATALOG_URI'].rstrip('/'))}, SECRET polaris, ACCESS_DELEGATION_MODE 'none', SUPPORT_NESTED_NAMESPACES true)")
+    lakehouse.execute(f"ATTACH {_lit(_env['ICEBERG_DATABASE'])} AS lakehouse (TYPE iceberg, URI {_lit(_env['ICEBERG_CATALOG_URI'].rstrip('/'))}, SECRET polaris, ACCESS_DELEGATION_MODE 'none', SUPPORT_NESTED_NAMESPACES true)")
     refresh_table_credentials(lakehouse, NAMESPACE, TABLE)
     return
 

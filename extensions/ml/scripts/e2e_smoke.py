@@ -62,7 +62,7 @@ async def main():
             run = await writer.call("profile_table", team=team, database=development["id"], namespace=["marts"],
                                     table="customers", target="churned", prediction_time="snapshot_date", wait=300)
             check(run["status"] == "success", f"the profile ran as the team ({run['status']}, {run.get('error')})")
-            profile = await reader.call("get_profile", run=run["id"])
+            profile = await reader.call("get_profile", profile=run["id"])
             codes = {(f["code"], f["column"]) for f in profile["findings"]}
             check(("LEAKAGE_SUSPECT", "cancel_date") in codes, "the profile finds the leaking column")
             check(("IDENTIFIER", "customer_id") in codes, "the profile finds the identifier")

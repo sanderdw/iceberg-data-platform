@@ -1,4 +1,4 @@
-"""The Ingestion extension's web service: REST API and MCP first, plus the pipelines page."""
+"""The Ingestion extension's web service: REST API and MCP first, plus the Ingestion page."""
 
 import asyncio
 import logging
@@ -89,10 +89,11 @@ def create_app(settings=None, *, bridge=None, verifier=None, runs=None, store=No
 
     app = FastAPI(title="Ingestion (dlt) · Iceberg Data Platform", version=VERSION, lifespan=lifespan,
                   docs_url=None, redoc_url=None, openapi_url="/api/v1/openapi.json",
-                  description="Declarative dlt pipelines that load REST APIs, databases and files into your teams' "
-                              "Iceberg databases, with runs and schedules. Authenticate with a Keycloak bearer token "
-                              "for the iceberg-bridge audience (client iceberg-ingestion-mcp), or sign in with the "
-                              "browser. Every operation is also an MCP tool at /mcp.")
+                  description="Declarative ingestions that load REST APIs, databases and files into your teams' "
+                              "Iceberg databases with dlt, with runs and schedules. "
+                              "Authenticate with a Keycloak bearer token for the iceberg-bridge audience (client "
+                              "iceberg-ingestion-mcp), or sign in with the browser. Every operation is also an MCP "
+                              "tool at /mcp.")
     app.state.services = services
     mcp_running = mount(app, mcp, settings)
 

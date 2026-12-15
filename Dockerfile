@@ -1,17 +1,22 @@
-FROM ghcr.io/astral-sh/uv:0.13.13 AS uv
-FROM python:3.14.10-slim
-COPY --from=uv /uv /usr/local/bin/uv
+# The platform image: portal, bridge, monitor and the Keycloak bootstrap. Context: the repository root.
+FROM ghcr.io/astral-sh/uv:0.13.15@sha256:9e1afff0fa28872489c48436636abdb8b81f1a7cb4ad2052e73cb28b834f0027 AS uv
+FROM python:3.14.11-slim@sha256:03d49e06b761277805c529646a538515c22d7b1e2240fc62b704b0e027a2ae2e
+ENV UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy PYTHONDONTWRITEBYTECODE=1
+# No pip at run time: uv installs the dependencies at build time (also drop the copy ensurepip would reinstall).
+RUN python -m pip uninstall --yes --disable-pip-version-check pip \
+    && rm /usr/local/lib/python3.*/ensurepip/_bundled/pip-*.whl \
+    && useradd --uid 10001 --create-home portal
 WORKDIR /app
-COPY LICENSE NOTICE THIRD_PARTY_NOTICES.md README.md ./
-ENV UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy
 COPY pyproject.toml uv.lock ./
-RUN --mount=type=cache,target=/root/.cache/uv uv sync --locked --no-dev --group oidc --group mcp --group otel
+# uv is mounted for this step only, so the image carries no package manager of its own.
+RUN --mount=from=uv,source=/uv,target=/usr/local/bin/uv --mount=type=cache,target=/root/.cache/uv \
+    uv sync --locked --no-dev --no-install-project --group oidc --group mcp --group otel
+COPY LICENSE NOTICE THIRD_PARTY_NOTICES.md README.md ./
 COPY server ./server
 COPY scripts/setup.py ./scripts/setup.py
 COPY public ./public
 COPY contracts/bridge ./contracts/bridge
-RUN useradd --uid 10001 --create-home portal
-USER portal
+USER 10001:10001
 ENV HOST=0.0.0.0 PORT=3000
 EXPOSE 3000
-CMD ["uv", "run", "--no-sync", "python", "-m", "server"]
+CMD ["/app/.venv/bin/python", "-m", "server"]

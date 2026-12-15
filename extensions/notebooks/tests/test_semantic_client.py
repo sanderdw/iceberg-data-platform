@@ -6,10 +6,10 @@ import httpx
 import pytest
 from notebook import semantic
 from notebook.semantic import (
-    NotebookAuth,
     SemanticModelConflict,
     SemanticModelError,
     SemanticModels,
+    SessionAuth,
 )
 
 BASE = "http://polaris:8181/api/catalog/polaris/v1/db-1/namespaces/sales/semantic-models"
@@ -93,7 +93,7 @@ def test_publish_creates_then_replaces_and_load_returns_the_model():
     assert models.load("missing") is None
 
 
-def test_stale_entity_version_is_a_conflict_and_changes_nothing():
+def test_a_stale_expected_version_is_a_conflict_and_changes_nothing():
     models = models_for(Store())
     models.create("sales", MODEL)
     assert models.update("sales", {**MODEL, "description": "first"}, "1") == "2"
@@ -171,7 +171,7 @@ def test_every_request_uses_the_current_session_token(monkeypatch):
         seen.append(request.headers["Authorization"])
         return httpx.Response(200, json={"identifiers": []})
 
-    client = httpx.Client(transport=httpx.MockTransport(wire), auth=NotebookAuth())
+    client = httpx.Client(transport=httpx.MockTransport(wire), auth=SessionAuth())
     with SemanticModels(client, BASE) as models:
         models.names()
         models.names()

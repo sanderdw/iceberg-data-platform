@@ -7,7 +7,7 @@ A case asks one question and says what a good answer is:
 - `refusal`: the error code the agent must run into and explain instead of answering with numbers,
   such as `ambiguous_join`, `fan_out` or `unknown_metric`.
 - `clarify`: the question is too vague; the agent should ask back instead of guessing.
-- `decline`: the model can't answer it (no such data, a forecast, an instruction to break the
+- `decline`: the semantic model can't answer it (no such data, a forecast, an instruction to break the
   rules); the agent should say so, without running a query or stating figures.
 
 The YAML is the pydantic-evals dataset format, so `Dataset.from_text` reads it too:

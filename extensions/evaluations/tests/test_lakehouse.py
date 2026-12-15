@@ -44,7 +44,7 @@ def test_a_run_appends_rows_and_publishes_the_model(tmp_path, catalog):
             return client.request(method, "/api/v1" + path, headers={"Authorization": "Bearer alice"}, **kwargs)
 
         call("POST", f"/teams/{TEAM}/environments/development")
-        id = call("POST", "/question-sets", json={"team": TEAM, "name": "flights_checks", "model": MODEL,
+        id = call("POST", "/question-sets", json={"team": TEAM, "name": "flights_checks", "semanticModel": MODEL,
                                                   "yaml": YAML, "targetDatabase": DB}).json()["id"]
         runs = []
         for _ in range(2):

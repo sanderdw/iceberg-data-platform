@@ -2,7 +2,7 @@
 
 Both come from the Iceberg REST catalog (contracts/bridge/v1/table-properties.md in the core): the
 snapshots this run committed give the counts, and one metadata-only commit per table records the
-producer, run and change log position with the run's write token. Standard library only.
+producer, run, change log position and source system with the run's write token. Standard library only.
 """
 
 import json
@@ -82,6 +82,9 @@ def properties(job, name, totals, position, version, now):
         PREFIX + "producer.run-id": job["runId"],
         PREFIX + "producer.run-at": now,
         PREFIX + "producer.node": f"{job['sourceType']}.{name}",
+        # The source system by its type and the replication's name: never its address, database, user or secret.
+        PREFIX + "lineage.source": json.dumps({"type": job["sourceType"], "name": job["replicationName"]},
+                                              separators=(",", ":")),
         PREFIX + "quality.status": "pass",
         PREFIX + "quality.summary": summary[:200],
         PREFIX + "quality.checked-at": now,

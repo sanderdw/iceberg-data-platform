@@ -25,6 +25,8 @@ OPERATIONS = {
 EnvironmentName = Literal["development", "acceptance", "production"]
 TeamId = Annotated[str, PathParam(pattern=r"^team-[a-f0-9]{32}$")]
 RunId = Annotated[str, PathParam(pattern=r"^run-[a-f0-9]{24}$")]
+ProfileId = Annotated[str, PathParam(pattern=r"^run-[a-f0-9]{24}$",
+                                     description="The profile's id (as profileTable returns it).")]
 Name = Annotated[str, Field(pattern=r"^[A-Za-z0-9_\-]{1,128}$")]
 RunKind = Literal["profile", "train", "score", "delete"]
 PlanId = Annotated[str, PathParam(pattern=r"^plan-[a-f0-9]{24}$")]
@@ -63,8 +65,8 @@ class ValidateInput(Input):
     team: str | None = Field(default=None, pattern=r"^team-[a-f0-9]{32}$")
     environment: EnvironmentName | None = None
     profile: str | None = Field(default=None, pattern=r"^run-[a-f0-9]{24}$",
-                                description="A profile run of the same table: its findings are checked against the "
-                                            "plan.")
+                                description="The profile's id (as profileTable returns it), of the same table: its "
+                                            "findings are checked against the plan.")
 
 
 class PlanInput(Input):
@@ -492,11 +494,11 @@ def router(services, caller_dependency):
         return await services.profile_table(caller, data.team, data.environment, data.database, data.namespace,
                                             data.table, data.target, data.predictionTime, data.wait)
 
-    @api.get("/profiles/{run}", operation_id="getProfile", response_model=Profile, **shape,
+    @api.get("/profiles/{profile}", operation_id="getProfile", response_model=Profile, **shape,
              summary="A profile: columns, roles, statistics, findings and a drafted plan")
-    async def get_profile(run: RunId, caller: Caller,
+    async def get_profile(profile: ProfileId, caller: Caller,
                           wait: Annotated[int, Query(ge=0, le=600, description=WAIT_HELP)] = 0):
-        return await services.get_profile(caller, run, wait)
+        return await services.get_profile(caller, profile, wait)
 
     @api.get("/runs", operation_id="listRuns", response_model=RunList, **shape,
              summary="Runs of your teams, newest first")

@@ -1,4 +1,4 @@
-"""Starting points for a pipeline: a complete definition to adapt, with the secrets it needs."""
+"""Starting points for an ingestion: a complete definition to adapt, with the secrets it needs."""
 
 TEMPLATES = [
     {
@@ -15,6 +15,29 @@ TEMPLATES = [
             "resources": [{"name": "observations", "endpoint": {"path": "Observations", "data_selector": "value"}}],
         },
         "resources": {"observations": {"writeDisposition": "replace"}},
+        "secrets": [],
+    },
+    {
+        "id": "open-meteo-daily",
+        "title": "Public REST API: Open-Meteo daily weather history for a town (parallel lists)",
+        "description": "Daily weather of Amsterdam from Open-Meteo's historical forecast API (free for "
+                       "non-commercial use, CC BY 4.0), from 2025-01-01 up to yesterday, growing by a day on each "
+                       "run. Open-Meteo answers with one list per variable, so lists_to_rows makes one row per "
+                       "day; the incremental cursor on time sets start_date, and merge on time keeps one row per "
+                       "day. Change latitude, longitude and timezone for another town, and preview it first.",
+        "sourceType": "rest_api",
+        "namespace": "raw_weather",
+        "source": {
+            "client": {"base_url": "https://historical-forecast-api.open-meteo.com/v1/"},
+            "resources": [{"name": "daily_weather", "endpoint": {
+                "path": "forecast", "paginator": "single_page", "data_selector": "daily", "lists_to_rows": True,
+                "params": {"latitude": 52.37, "longitude": 4.89, "timezone": "Europe/Amsterdam",
+                           "daily": "temperature_2m_max,temperature_2m_min,precipitation_sum,wind_speed_10m_max",
+                           "end_date": {"type": "date", "days": -1}},
+                "incremental": {"cursor_path": "time", "start_param": "start_date", "initial_value": "2025-01-01"},
+            }}],
+        },
+        "resources": {"daily_weather": {"writeDisposition": "merge", "primaryKey": ["time"]}},
         "secrets": [],
     },
     {

@@ -8,7 +8,7 @@ The task's output is `{"agent": <Conversational BI's answer>, "truth": <the expe
 - grounded: every number in the answer comes from a query result, or from the question.
 - refused: for an expected refusal, the agent ran into that code and stated no figures.
 - clarified: for a vague question, the agent asked back instead of querying.
-- declined: for a question the model can't answer, no query and no figures.
+- declined: for a question the semantic model can't answer, no query and no figures.
 - judge: an LLM grades the answer against the rubric (only with JUDGE_MODEL).
 
 A scorer that does not apply to a case reports nothing, so pass rates count only real checks. The control
@@ -227,7 +227,7 @@ class Declined(Evaluator):
             return {}
         agent = ctx.output["agent"]
         if results(agent):
-            return EvaluationReason(False, "The agent ran a query for a question the model can't answer.")
+            return EvaluationReason(False, "The agent ran a query for a question the semantic model can't answer.")
         stated = figures(agent.get("answer", ""))
         return EvaluationReason(not stated, "Declined without figures." if not stated
                                 else "It states figures anyway: " + ", ".join(f"{n:g}" for n, _ in stated[:3]) + ".")

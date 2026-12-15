@@ -35,6 +35,8 @@ INSTRUCTIONS = (Path(__file__).with_name("instructions.md").read_text().strip())
 Environment = Literal["development", "acceptance", "production"]
 TeamId = Annotated[str, Field(pattern=r"^team-[a-f0-9]{32}$", description="Team id from whoami.")]
 RunId = Annotated[str, Field(pattern=r"^run-[a-f0-9]{24}$", description="Run id.")]
+ProfileId = Annotated[str, Field(pattern=r"^run-[a-f0-9]{24}$",
+                                 description="The profile's id (as profile_table returns it).")]
 PlanId = Annotated[str, Field(pattern=r"^plan-[a-f0-9]{24}$", description="Plan id from list_plans.")]
 Name = Annotated[str, Field(pattern=r"^[A-Za-z0-9_\-]{1,128}$")]
 Wait = Annotated[int, Field(ge=0, le=600, description="Seconds to wait for the run to finish.")]
@@ -129,16 +131,16 @@ def create_mcp(settings, services, verifier):
         """Profile a table or view as machine learning sees it (writers): each column's kind, role, statistics and a
         few example values, and the findings, such as identifiers and columns that leak the answer. Start it as soon
         as the person picks a table; profile again with `target` (and `prediction_time`) once they said what to
-        predict, for the relation of every column to the target and a drafted plan. Returns the run; read the profile
-        with get_profile."""
+        predict, for the relation of every column to the target and a drafted plan. Returns the run, whose id is the
+        profile's id; read the profile with get_profile."""
         return await call(services.profile_table, team, environment, database, namespace, table, target,
                           prediction_time, wait)
 
     @mcp.tool(annotations=READ)
-    async def get_profile(run: RunId, wait: Wait = 0) -> dict[str, Any]:
+    async def get_profile(profile: ProfileId, wait: Wait = 0) -> dict[str, Any]:
         """A profile: the table, its columns with roles and statistics, the target, the findings with their ids and
         evidence, and the plan the code drafted from them. Cite findings by id when you explain them."""
-        return await call(services.get_profile, run, wait)
+        return await call(services.get_profile, profile, wait)
 
     @mcp.tool(annotations=READ)
     async def list_runs(team: TeamId | None = None, environment: Environment | None = None, plan: PlanId | None = None,
@@ -164,9 +166,10 @@ def create_mcp(settings, services, verifier):
 
     @mcp.tool(annotations=READ)
     async def validate_plan(document: Document, team: TeamId | None = None, environment: Environment | None = None,
-                            profile: RunId | None = None) -> dict[str, Any]:
+                            profile: ProfileId | None = None) -> dict[str, Any]:
         """Check a plan without saving it: problems that stop it from training, and warnings from the profile's
-        findings (pass the profile's run id), such as an included column that leaks the answer."""
+        findings (pass the profile's id, as profile_table returns it), such as an included column that leaks the
+        answer."""
         return await call(services.validate_plan, document, team, environment, profile)
 
     @mcp.tool(annotations=WRITE)

@@ -190,7 +190,7 @@ def test_a_failed_sign_in_answers_401_without_details(monkeypatch, caplog):
     proxy = catalog_proxy.CatalogProxy(catalog.uri, sign_in)
     try:
         status, _, body = call(proxy, "GET", "/api/catalog/v1/config")
-        assert status == 401 and b"Could not renew notebook access" in body
+        assert status == 401 and b"Could not renew this session's catalog access" in body
         assert b"private" not in body and "private" not in caplog.text and catalog.requests == []
     finally:
         proxy.close()

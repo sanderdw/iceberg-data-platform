@@ -76,7 +76,7 @@ What each role may do is in [roles and permissions](reference/roles.md#extension
 | `list_branches` / `create_branch` / `delete_branch` | Branches with their latest commit; create one from `main` or another branch, or delete one (writers). `main` cannot be deleted. |
 | `get_history` | Recent commits of a branch, newest first (`limit`, 30 by default, at most 200). |
 | `get_diff` | Changed files and the patch between two branches or revisions. |
-| `merge_to_main` | Merges a branch into `main` (team administrators). With `revision`, the merge is refused if the branch moved after you reviewed it. |
+| `merge_to_main` | Merges a branch into `main` (team administrators). With `expected_revision`, the merge is refused if the branch moved after you reviewed it. |
 | `compile_project` | Compiles selected models, or inline SQL, with a read-only token, and returns the compiled SQL. It writes no tables and is recorded as a run. |
 | `preview_model` | Runs one model's query without writing and returns up to 100 rows. It is recorded as a run. |
 | `run_project` | Runs `build`, `run`, `seed`, `test`, `compile`, `parse` or `docs` as the team's service account and returns the run. `build`, `run` and `seed` write tables (writers). `wait` blocks up to 600 seconds for it to finish. |
@@ -85,7 +85,7 @@ What each role may do is in [roles and permissions](reference/roles.md#extension
 | `list_schedules` / `create_schedule` / `update_schedule` / `delete_schedule` | A project's schedules; add one, change one (only what you give changes) or delete one. Cron is five fields in UTC, at most every 5 minutes. Development needs writers, other environments team administrators. |
 | `get_pipeline_graph` | The pipeline graph: nodes with type, table, latest status and test counts, and edges. |
 | `get_node` | One node: description, columns with docs, SQL and compiled SQL, tests and latest result. |
-| `get_lineage` | Upstream and downstream nodes of a node, up to `depth` steps. |
+| `get_node_lineage` | Upstream and downstream nodes of a node inside the project's pipeline, up to `depth` steps. The lineage of a table across producers is the user portal's to show. |
 
 ### What the tools and the API return
 
@@ -121,7 +121,7 @@ uv run iceberg_dbt.py push --branch add-orders -m "Add orders"
 uv run iceberg_dbt.py build --ref add-orders   # build the branch in development
 ```
 
-A team administrator merges the branch into `main` in the viewer or with `merge_to_main`. Pass `revision` (the branch head you reviewed with `get_diff`) so the merge is refused if the branch moved since.
+A team administrator merges the branch into `main` in the viewer or with `merge_to_main`. Pass `expected_revision` (the branch head you reviewed with `get_diff`) so the merge is refused if the branch moved since.
 
 The [dbt MCP server](https://docs.getdbt.com/docs/dbt-ai/about-mcp?version=2#local-mcp-server) can run these commands for an AI agent. Make the script executable (`chmod +x iceberg_dbt.py`; it starts itself with `uv run`) and point `DBT_PATH` at it:
 

@@ -34,7 +34,7 @@ services:
 
   # Optional, for looking inside the Polaris metadata: COMPOSE_PROFILES=pgadmin in .env starts it.
   pgadmin:
-    image: dpage/pgadmin4:9.19
+    image: dpage/pgadmin4:9.20
     profiles: [pgadmin]
     environment:
       PGADMIN_DEFAULT_EMAIL: ${PGADMIN_EMAIL:-admin@example.com}
@@ -274,7 +274,7 @@ services:
     restart: unless-stopped
 
   keycloak:
-    image: quay.io/keycloak/keycloak:26.8.2
+    image: quay.io/keycloak/keycloak:26.8.3
     command:
     - start-dev
     - --import-realm

@@ -9,7 +9,11 @@ const table = {
   kind: 'table', name: 'readings', uuid: '71f9a6ca-31c7-4f73-85d3-18aa0a0ad013', location: 's3://energy/analytics/readings', formatVersion: 2,
   schemaId: 0, columns, properties: {'write.parquet.compression-codec': 'zstd', owner: 'Energy analytics'},
   updatedAt: 1789506000000, currentSnapshotId: current,
-  snapshots: [{id: current, parentId: old, timestamp: 1789506000000, summary: {operation: 'append', 'total-records': '26880', 'total-data-files': '4', 'total-files-size': '185000'}}, {id: old, parentId: null, timestamp: 1789419600000, summary: {operation: 'append'}}],
+  // The live row count leaves out the 120 rows that position deletes removed.
+  rowCount: 26760,
+  producer: {name: 'ingestion', version: null, extension: null, url: null, runId: null, runAt: null, revision: null, node: null,
+    inputs: [], inputsTruncated: false, sourceSystem: {type: 'rest_api', name: 'energy-readings'}, quality: null},
+  snapshots: [{id: current, parentId: old, timestamp: 1789506000000, summary: {operation: 'append', 'total-records': '26880', 'total-position-deletes': '120', 'total-data-files': '4', 'total-files-size': '185000'}}, {id: old, parentId: null, timestamp: 1789419600000, summary: {operation: 'append'}}],
   history: [{snapshotId: current, timestamp: 1789506000000}, {snapshotId: old, timestamp: 1789419600000}],
   refs: [{name: 'main', type: 'branch', snapshotId: current}, {name: 'daily-baseline', type: 'tag', snapshotId: old}],
   partitionSpecs: [{'spec-id': 0, fields: [{'field-id': 1000, name: 'day', 'source-id': 3, transform: 'day'}]}], defaultSpecId: 0,
@@ -83,6 +87,10 @@ try {
   await expect(page.locator('#namespace-title')).toHaveText('readings');
   await expect(page.getByRole('tabpanel')).toContainText(current);
   expect(page.url()).toBe(tableUrl);
+  await expect(page.locator('.producer-source')).toHaveText('Source system: rest_api · energy-readings');
+  const fact = name => page.locator('.catalog-facts > div').filter({has: page.locator('dt', {hasText: new RegExp(`^${name}$`)})}).locator('dd');
+  await expect(fact('Rows')).toHaveText('26,760');
+  await expect(fact('Data file records')).toHaveText('26,880');
   // A size reads in binary units; the exact byte count is its tooltip.
   const size = page.locator('.catalog-facts > div').filter({has: page.locator('dt', {hasText: /^Data file size$/})}).locator('dd');
   await expect(size).toHaveText('180.7 KiB');

@@ -51,9 +51,9 @@ def test_merges_always_commit_and_only_merge_results_become_main_heads(repos):
     hidden = repos.commit("prj-a", "one", {"models/evil.sql": "select 1\n"}, "wip", AUTHOR)
     head = repos.commit("prj-a", "one", {"models/evil.sql": None, "models/one.sql": "select 1\n"}, "One", AUTHOR)
     with pytest.raises(DbtError) as moved:
-        repos.merge("prj-a", "one", "", AUTHOR, revision=hidden)
+        repos.merge("prj-a", "one", "", AUTHOR, expected=hidden)
     assert moved.value.code == "revision_conflict"
-    merged = repos.merge("prj-a", "one", "", AUTHOR, revision=head)
+    merged = repos.merge("prj-a", "one", "", AUTHOR, expected=head)
     # A merge commit even where a fast-forward was possible: the branch's commits never become heads of main.
     assert merged["merged"] is True and merged["revision"] not in (head, hidden)
     assert repos.was_main_head("prj-a", merged["revision"])

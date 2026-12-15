@@ -3,7 +3,7 @@ the right to create Jobs in the runs namespace (launcher/kubernetes.py, LAUNCHER
 
 It starts one pinned runner image per run, with fixed isolation flags, on two networks of its own:
 a private internal network that holds only the platform's catalog and storage (found by their role
-labels, see the Bridge network contract), and an egress network for the pipeline's source. The
+labels, see the Bridge network contract), and an egress network for the ingestion's source. The
 gateway can ask for nothing else: no image, flag, mount or network choice.
 """
 

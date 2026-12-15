@@ -16,6 +16,8 @@ curl -fsSL https://github.com/sanderdw/iceberg-data-platform/releases/latest/dow
 irm https://github.com/sanderdw/iceberg-data-platform/releases/latest/download/install.ps1 | iex
 ```
 
+If Docker reports a port conflict, see [What if a port is already allocated?](faq.md#what-if-a-port-is-already-allocated).
+
 The installer does the following:
 
 - downloads and verifies the release bundle
@@ -39,7 +41,7 @@ The installer can also add [Notebooks (marimo)](notebooks.md), [Conversational B
 Replace `latest/download` with `download/vX.Y.Z`. The bundle, Compose files and images are all pinned to that version:
 
 ```bash
-curl -fsSL https://github.com/sanderdw/iceberg-data-platform/releases/download/v1.0.0/install.sh | sh
+curl -fsSL https://github.com/sanderdw/iceberg-data-platform/releases/download/v1.0.1/install.sh | sh
 ```
 
 ## Test a branch
@@ -106,3 +108,96 @@ docker compose down
 ```
 
 `down` keeps all data. `docker compose down --volumes` deletes the PostgreSQL, pgAdmin, RustFS and Keycloak data, so never use it during an upgrade. Team notebook files (when Notebooks is installed) live in separate `iceberg-notebooks-work-*` volumes, and neither command removes them. Keep `.env` together with the volumes, and back both up before destructive maintenance.
+
+## Remove the platform
+
+Use these steps for a Docker Compose installation on Linux, macOS or Windows PowerShell. For Kubernetes, see [uninstall](install-kubernetes.md#uninstall).
+
+!!! danger "This permanently deletes local data"
+    Back up the data you need, including team notebooks, credentials and `.env`. These steps delete tables, accounts, settings, run history and local MCP feedback. To keep them, [stop the platform](#stop-and-preserve-data) instead.
+
+### Check the installation
+
+Open the [installation directory](#choose-a-directory) in a terminal. The default is `~/iceberg-data-platform` on Linux and macOS or `$HOME\iceberg-data-platform` in PowerShell. Keep the Compose files and `.env` until the end.
+
+```console
+docker context show
+docker compose ls --all
+```
+
+Check the Docker context and the **Config Files** paths. Only remove projects whose paths match this installation. A preview, a source checkout and an installed release can share project names and data on one Docker engine. Stop if the listed projects belong to an installation you want to keep. Let running jobs finish and close notebook sessions.
+
+### Remove containers and Compose volumes
+
+If you installed [OpenMetadata](openmetadata.md) separately, run `docker compose down --volumes` from `extensions/openmetadata` first. This also removes the local demo catalog's data if you used the demo. An external OpenMetadata server is unaffected. Return to the installation directory.
+
+Run only the lines for extensions you installed. The bundle contains Compose files even for extensions you skipped. Each installed extension has its own `.env`.
+
+```console
+docker compose --env-file notebooks/.env -f notebooks/compose.yaml down --volumes
+docker compose --env-file ml/.env -f ml/compose.yaml down --volumes
+docker compose --env-file evaluations/.env -f evaluations/compose.yaml down --volumes
+docker compose --env-file maintenance/.env -f maintenance/compose.yaml down --volumes
+docker compose --env-file conversationalbi/.env -f conversationalbi/compose.yaml down --volumes
+docker compose --env-file dbt/.env -f dbt/compose.yaml down --volumes
+docker compose --env-file replication/.env -f replication/compose.yaml down --volumes
+docker compose --env-file ingestion/.env -f ingestion/compose.yaml down --volumes
+```
+
+Then remove the user portal and the core services, including optional pgAdmin.
+
+```console
+docker compose -f compose.users.yaml down --volumes
+docker compose --profile pgadmin down --volumes
+```
+
+### Check for leftover runs and team notebooks
+
+Extensions can create containers, networks and notebook volumes outside Compose. The commands below **list** candidates across the current Docker engine. Check the names and labels before removing anything.
+
+```console
+docker ps -a --filter label=io.iceberg-platform.extension
+docker network ls --filter label=io.iceberg-platform.extension
+docker volume ls --filter label=io.iceberg-notebooks.runtime
+```
+
+For each leftover run or notebook session from this installation, substitute its actual ID or name below. Skip empty lists. Remove containers first so they release their networks and volumes. The `-v` flag removes anonymous work volumes. Team notebooks live in separate named volumes, normally `iceberg-notebooks-work-*`. Check each one with `docker volume inspect VOLUME_NAME` before deleting it.
+
+```console
+docker stop CONTAINER_ID
+docker rm -v CONTAINER_ID
+docker network rm NETWORK_ID
+docker volume rm VOLUME_NAME
+```
+
+If Docker reports a resource is still in use, inspect its attachments and retry the affected Compose command after removing the leftover run. Never force removal of a resource another project uses.
+
+### Remove downloaded images
+
+List the platform image tags and compare them with the `image` entries in the installation's Compose files. Include runner and runtime images. Older releases can also have tags on this machine.
+
+```console
+docker image ls --filter "reference=ghcr.io/sanderdw/iceberg-*" --format "{{.Repository}}:{{.Tag}}"
+```
+
+Remove only the exact tags you recognize and no longer need. For example, this removes the tag for the 1.0.1 administration portal.
+
+```console
+docker image rm ghcr.io/sanderdw/iceberg-data-platform-portal:1.0.1
+```
+
+Other projects may share public images such as PostgreSQL, Keycloak, Polaris, RustFS and pgAdmin. Leave shared images in place. Avoid system-wide prune commands.
+
+### Verify removal and delete the directory
+
+Repeat the container, network, notebook volume and image listings above. Also check for Compose projects, networks and volumes, including any left by a partial installation.
+
+```console
+docker compose ls --all
+docker network ls --filter name=iceberg
+docker volume ls --filter name=iceberg
+```
+
+Only entries belonging to this installation should be gone. If any remain, inspect them and check the matching Compose command before deleting the configuration. For a leftover Compose volume, verify the `com.docker.compose.project` label and the volume name against your Compose file before using `docker volume rm VOLUME_NAME`.
+
+Finally, leave the installation directory and delete that directory in your file manager, Finder or File Explorer. Check the path first, especially if you chose a custom directory. Keep any unrelated files and backups outside it.

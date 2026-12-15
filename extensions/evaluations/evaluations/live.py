@@ -5,7 +5,7 @@ that team's chat runs (its conversation record) from then until it is switched o
 them. On each check this extension reads the new ones, scores a sample (`sample_pct`, the same
 conversations whatever the order) with the checks that need no expected answer, and puts every one
 that fails in the review queue. A reviewer
-dismisses it, or promotes it to a case of a question set: a real question becomes a regression test.
+dismisses it, or adds it to a question set as a case: a real question becomes a regression test.
 
 Checks: grounded (every figure comes from a result), refusal_explained (a refused query is not
 answered around with figures), and with JUDGE_MODEL an LLM judge on whether the answer answers the

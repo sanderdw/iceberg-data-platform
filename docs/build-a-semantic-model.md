@@ -31,7 +31,7 @@ Put an Apache Ossie 0.3.0.dev0 document at `semantic_models/<database>/<namespac
 
 ## Publish it through MCP
 
-An agent connected to the [user portal's MCP server](ai-agents.md) publishes a model with `publish_semantic_model`: `model` is its name and `definition` the Apache Ossie 0.3.0.dev0 document. Replacing a model needs the `entityVersion` you read, so an update is refused if someone else changed it since. The tool refuses what Ossie forbids, such as a metric that reads a column that is not a field, and fields that read a column their table doesn't have. It returns warnings for metrics a governed query would refuse.
+An agent connected to the [user portal's MCP server](ai-agents.md) publishes a model with `publish_semantic_model`: `model` is its name and `definition` the Apache Ossie 0.3.0.dev0 document. Replacing a model needs the `entityVersion` you read, passed as `expected_version`, so an update is refused if someone else changed it since. The tool refuses what Ossie forbids, such as a metric that reads a column that is not a field, and fields that read a column their table doesn't have. It returns warnings for metrics a governed query would refuse.
 
 ## Check the result
 

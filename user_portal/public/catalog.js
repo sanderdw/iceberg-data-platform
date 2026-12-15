@@ -5,6 +5,8 @@ function displayValue(value) {
   if (value === null || value === undefined) return '—';
   return typeof value === 'object' ? JSON.stringify(value) : String(value);
 }
+// A count with thousands separators; what is not a count stays as it is.
+function recordCount(value) { return /^\d+$/.test(String(value ?? '')) ? BigInt(value).toLocaleString('en-US') : value; }
 function timestamp(value) { return value ? new Date(value).toLocaleString() : '—'; }
 // A byte count in binary units, such as 46.1 MiB; the exact count is the tooltip.
 function byteSize(value) {
@@ -175,10 +177,12 @@ async function inspectObject(db, ns, kind, name) {
   } catch (error) { if (version === browseVersion) { $('#objects').replaceChildren(element('p', error.message, 'catalog-empty')); notice(error.message, true); } }
 }
 
-/* Tables that a producer such as a dbt pipeline describes with the Bridge table-property conventions. */
+/* Tables that a producer such as dbt or Ingestion describes with the Bridge table-property conventions. */
 function producerCard(producer) {
   const card = element('section', undefined, 'producer-card');
   card.append(element('span', `Produced by ${producer.name}`, 'eyebrow'));
+  // Where an Ingestion or Replication loaded the table from: a system outside the platform.
+  if (producer.sourceSystem) card.append(element('p', `Source system: ${producer.sourceSystem.type} · ${producer.sourceSystem.name}`, 'producer-source'));
   const verdict = {pass: 'Passed', warn: 'Warnings', fail: 'Failed'}[producer.quality?.status] || producer.quality?.status;
   const quality = producer.quality ? `${verdict}${producer.quality.summary ? ' · ' + producer.quality.summary : ''}` : 'No tests recorded';
   const status = element('span', quality, `chip producer-quality ${producer.quality ? producer.quality.status : 'none'}`);
@@ -202,7 +206,7 @@ function producerCard(producer) {
     if (producer.inputsTruncated) card.append(element('p', 'Showing the first 50 upstream tables.', 'hint'));
   }
   if (producer.url) {
-    const link = element('a', `Open pipeline in ${producer.extension || producer.name}`, 'button quiet');
+    const link = element('a', `Open in ${producer.extension || producer.name}`, 'button quiet');
     link.href = producer.url; link.target = '_blank'; link.rel = 'noopener';
     card.append(link);
   }
@@ -248,8 +252,8 @@ function renderObjectDetails(detail, db, ns, name, version) {
       const current = detail.snapshots.find(s => s.id === detail.currentSnapshotId);
       p.append(facts(entries));
       p.append(element('h3', 'Current snapshot statistics'));
-      p.append(facts([['Data file records', current?.summary['total-records']], ['Data files', current?.summary['total-data-files']], ['Data file size', byteSize(current?.summary['total-files-size'])], ['Delete files', current?.summary['total-delete-files']]]));
-      p.append(element('p', 'Statistics come from snapshot metadata when available. Record totals may include rows affected by delete files.', 'hint'));
+      p.append(facts([['Rows', detail.rowCount === null ? 'Unknown from metadata' : recordCount(detail.rowCount)], ['Data file records', recordCount(current?.summary['total-records'])], ['Data files', current?.summary['total-data-files']], ['Data file size', byteSize(current?.summary['total-files-size'])], ['Delete files', current?.summary['total-delete-files']]]));
+      p.append(element('p', 'Statistics come from snapshot metadata. Rows are the data file records minus the rows that position deletes remove, such as those a dbt rebuild replaced. With equality deletes, only reading the table tells.', 'hint'));
     } else { entries.unshift(['Current version', detail.currentVersionId]); p.append(facts(entries)); }
   });
   tab('Schema', p => p.append(dataGrid(['ID', 'Column', 'Type', 'Required', 'Description'], detail.columns.map(c => [c.id, c.name, c.type, c.required ? 'Yes' : 'No', c.doc]), 'Schema columns')));

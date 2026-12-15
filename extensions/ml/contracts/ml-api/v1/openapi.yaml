@@ -3,7 +3,7 @@
   "info": {
     "title": "Machine Learning \u00b7 Iceberg Data Platform",
     "description": "Profile a table, plan, train and evaluate a model, read its report and write its predictions to an Iceberg table, in your teams' databases. Authenticate with a Keycloak bearer token for the iceberg-bridge audience (client iceberg-ml-mcp), or sign in with the browser. Every operation is also an MCP tool at /mcp.",
-    "version": "0.0.1"
+    "version": "0.0.2"
   },
   "paths": {
     "/api/v1/me": {
@@ -801,20 +801,22 @@
         }
       }
     },
-    "/api/v1/profiles/{run}": {
+    "/api/v1/profiles/{profile}": {
       "get": {
         "summary": "A profile: columns, roles, statistics, findings and a drafted plan",
         "operationId": "getProfile",
         "parameters": [
           {
-            "name": "run",
+            "name": "profile",
             "in": "path",
             "required": true,
             "schema": {
               "type": "string",
               "pattern": "^run-[a-f0-9]{24}$",
-              "title": "Run"
-            }
+              "description": "The profile's id (as profileTable returns it).",
+              "title": "Profile"
+            },
+            "description": "The profile's id (as profileTable returns it)."
           },
           {
             "name": "wait",
@@ -5481,7 +5483,7 @@
               }
             ],
             "title": "Profile",
-            "description": "A profile run of the same table: its findings are checked against the plan."
+            "description": "The profile's id (as profileTable returns it), of the same table: its findings are checked against the plan."
           }
         },
         "additionalProperties": false,

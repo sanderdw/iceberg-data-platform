@@ -143,17 +143,17 @@ def test_a_health_check_uses_a_read_token_and_stores_each_tables_health(stack):
     assert readings["lastRun"] == run["id"] and readings["lastError"] is None
     assert readings["lastMaintainedAt"] is None and time.time() - seconds(readings["inspectedAt"]) < 60
     assert stack.call("GET", "/tables?attention=true", "carol").json() == {"tables": [], "total": 0}
-    listed = stack.call("GET", "/databases").json()
-    assert list(listed) == ["databases"]
-    database = next(d for d in listed["databases"] if d["id"] == DEV)
-    assert set(database) == {"id", "name", "team", "teamName", "environment", "role", "policy", "schedule", "tables",
-                             "attention", "inspected", "lastRun"}
-    assert database["tables"] == 3 and database["policy"] is False and database["schedule"] is None
+    listed = stack.call("GET", "/policies").json()
+    assert list(listed) == ["policies"]
+    database = next(p for p in listed["policies"] if p["database"] == DEV)
+    assert set(database) == {"database", "databaseName", "team", "teamName", "environment", "role", "exists",
+                             "schedule", "tables", "attention", "inspected", "lastRun"}
+    assert database["tables"] == 3 and database["exists"] is False and database["schedule"] is None
     # Where Maintenance is not enabled it cannot read the catalog's policies.
-    assert next(d for d in listed["databases"] if d["id"] == PROD)["policy"] is None
+    assert next(p for p in listed["policies"] if p["database"] == PROD)["exists"] is None
     # A run in a list carries no per-table results.
     assert database["lastRun"]["id"] == run["id"] and set(database["lastRun"]) == RUN_KEYS
-    assert stack.tool("list_databases", "carol") == stack.call("GET", "/databases", "carol").json()
+    assert stack.tool("list_policies", "carol") == stack.call("GET", "/policies", "carol").json()
     assert stack.tool("list_table_health", "carol", database=DEV) == stack.call(
         "GET", f"/tables?database={DEV}", "carol").json()
 
@@ -175,7 +175,7 @@ def test_table_health_is_limited_and_counts_what_matches(stack):
     # A filter that names a team you are not in is refused; one that names an unknown database is not found.
     other = stack.call("GET", f"/tables?team={OTHER}")
     assert other.status_code == 403 and other.json()["code"] == "not_a_member"
-    assert stack.call("GET", f"/databases?team={OTHER}").json()["code"] == "not_a_member"
+    assert stack.call("GET", f"/policies?team={OTHER}").json()["code"] == "not_a_member"
     unknown = stack.call("GET", "/tables?database=db-" + "9" * 32)
     assert unknown.status_code == 404 and unknown.json()["code"] == "unknown_database"
     one = stack.call("GET", f"/databases/{DEV}/tables/{READINGS}", "carol").json()
@@ -479,7 +479,7 @@ def test_a_schedule_is_set_and_removed_on_its_own(stack):
     kept = save(stack, settings={"dataCompaction": {"minInputFiles": 3}}, expectedVersions={"dataCompaction": 0}).json()
     assert kept["policies"]["dataCompaction"]["version"] == 1 and kept["schedule"]["cron"] == "0 2 * * *"
     assert [e["target"] for e in kept["exclusions"]] == [TABLES[2]]
-    listed = next(d for d in stack.call("GET", "/databases").json()["databases"] if d["id"] == DEV)
+    listed = next(p for p in stack.call("GET", "/policies").json()["policies"] if p["database"] == DEV)
     assert listed["schedule"] == kept["schedule"]
     assert stack.call("DELETE", f"/databases/{DEV}/schedule", "bob").json()["code"] == "forbidden_role"
     removed = stack.call("DELETE", f"/databases/{DEV}/schedule")
@@ -659,7 +659,7 @@ def test_schedules_maintain_and_skip_busy_databases(stack):
     assert by_hand["scheduled"] is False
     read = stack.call("GET", f"/databases/{DEV}/policy").json()["schedule"]
     assert read["lastRun"] == started[0] and seconds(read["nextRunAt"]) > time.time() + 2 * 86400
-    listed = next(d for d in stack.call("GET", "/databases").json()["databases"] if d["id"] == DEV)
+    listed = next(p for p in stack.call("GET", "/policies").json()["policies"] if p["database"] == DEV)
     assert listed["schedule"]["lastRun"] == started[0] and listed["lastRun"]["id"] == by_hand["id"]
     paused = schedule(stack, cron="0 2 * * *", enabled=False).json()
     assert paused == {"cron": "0 2 * * *", "enabled": False, "nextRunAt": None, "lastRun": started[0]}
@@ -771,7 +771,7 @@ def test_the_contract_names_the_operations_and_their_shapes(stack):
     assert found["deleteSchedule"] == ("delete", "/api/v1/databases/{database}/schedule")
     assert not {"listTables", "getTable", "setPolicy"} & set(found)
     models = {"whoami": "Me", "listEnvironments": "EnvironmentList", "enableEnvironment": "Environment",
-              "disableEnvironment": "Environment", "listDatabases": "DatabaseList",
+              "disableEnvironment": "Environment", "listPolicies": "PolicyList",
               "listTableHealth": "TableHealthList", "getPolicy": "Policy", "updatePolicy": "Policy",
               "setSchedule": "Schedule", "deleteSchedule": "Deleted", "runMaintenance": "Run", "listRuns": "RunList",
               "getRun": "Run", "getRunLogs": "RunLogs", "cancelRun": "CancelResult"}
@@ -828,7 +828,7 @@ def test_the_tools_say_what_they_take_and_what_they_change(stack):
     assert {name for name, hint in hints.items() if hint == write} == {
         "inspect_database", "update_policy", "set_schedule", "enable_environment", "cancel_run"}
     assert {name for name, hint in hints.items() if hint == read} == {
-        "whoami", "list_environments", "list_databases", "list_table_health", "get_table_health", "get_policy",
+        "whoami", "list_environments", "list_policies", "list_table_health", "get_table_health", "get_policy",
         "list_runs", "get_run", "get_run_logs"}
 
 

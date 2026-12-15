@@ -134,14 +134,18 @@ class RunManager:
                                               headers={"X-Launcher-Token": settings.launcher_token})
         self.slots = asyncio.Semaphore(settings.max_runs)
         self.tasks = {}
+        self.pruning = set()
         # Where each unfinished run is ("waiting", "launching" or "running"), and which ones to stop.
         self.phase = {}
         self.stopping = set()
         self.artifacts = settings.state_dir / "artifacts"
 
     async def close(self):
-        for task in self.tasks.values():
+        # Cancellation handlers still write the final run status to the store.
+        tasks = [*self.tasks.values(), *self.pruning]
+        for task in tasks:
             task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
         await self.http.aclose()
 
     def recover(self):
@@ -280,6 +284,8 @@ class RunManager:
 
     def finished(self, database):
         task = asyncio.create_task(self.prune(database))
+        self.pruning.add(task)
+        task.add_done_callback(self.pruning.discard)
         task.add_done_callback(lambda t: t.cancelled() or not t.exception() or
                                LOG.warning("Pruning %s failed: %s", database, t.exception()))
 

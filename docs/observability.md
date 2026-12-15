@@ -4,6 +4,8 @@ The platform's own services and Polaris can send their logs and traces to any ba
 
 Export is off until you set an endpoint. The container logs (`docker compose logs`, `kubectl logs`) stay as they are, also with export on.
 
+To investigate user portal MCP calls locally, see [local MCP diagnostics](mcp-quality.md).
+
 ## Turn it on
 
 ### Compose

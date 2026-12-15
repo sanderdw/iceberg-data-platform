@@ -1,6 +1,6 @@
-"""One dlt pipeline run in an isolated run container.
+"""One run of an ingestion in an isolated run container, as one dlt pipeline.
 
-The launcher stages /work with `job.json` and the pipeline's previous dlt state. This loads the
+The launcher stages /work with `job.json` and the ingestion's previous dlt state. This loads the
 source into the team's database with dlt's filesystem destination in Iceberg format: dlt's own
 bookkeeping (`_dlt_*` tables, load packages) stays on the run's local disk, and Polaris places
 every table under the database's location. The new state goes back to the gateway in /work/out,
@@ -21,6 +21,8 @@ from runner.scrub import Scrubber
 
 WORK = Path(os.environ.get("RUNNER_WORK", "/work"))
 MAX_LOG = 5_000_000
+# A preview stops fetching after this long; the gateway sends its own in job.json.
+PREVIEW_SECONDS = 60
 
 
 class Tee:
@@ -78,7 +80,7 @@ def catalog_location():
 
 
 def platform_source(name, resources):
-    """The resources as one source named after the pipeline (so its schema keeps that name).
+    """The resources as one source named after the dlt pipeline (so its schema keeps that name).
 
     Child tables of nested lists always carry `_dlt_root_id`: merge needs it, and a table must keep
     its columns when a full refresh replaces what an earlier merge loaded.
@@ -93,7 +95,8 @@ def platform_source(name, resources):
 
 
 def pipeline_name(job):
-    return job["pipelineId"].replace("-", "_")
+    """dlt's pipeline name, from the ingestion's id: its state and schema keep this name between runs."""
+    return job["ingestionId"].replace("-", "_")
 
 
 def restore(job, folder):
@@ -116,11 +119,10 @@ def keep(folder, out):
         shutil.copytree(folder / "schemas", target / "schemas")
 
 
-def loaded_tables(pipeline, resources):
+def loaded_tables(pipeline, resources, counts):
     """Rows per table of this load, plus each resource's table when it loaded nothing new."""
     from dlt.common.schema.utils import get_root_table
 
-    counts = pipeline.last_trace.last_normalize_info.row_counts if pipeline.last_trace.last_normalize_info else {}
     schema = pipeline.default_schema
     tables = {name: rows for name, rows in counts.items() if not name.startswith("_dlt")}
     known = set(schema.data_table_names(seen_data_only=True))
@@ -131,47 +133,77 @@ def loaded_tables(pipeline, resources):
     return tables, roots
 
 
+def limit_preview(resources, preview):
+    """A preview fetches the first page (or chunk, or file listing) of each resource, for at most `seconds`."""
+    for resource in resources:
+        resource.add_limit(max_items=1, max_time=float(preview.get("seconds") or PREVIEW_SECONDS))
+    return resources
+
+
 def run(job, secrets, token, out):
+    """Extract and normalize, then describe what the load holds; a run loads and publishes it, a preview stops."""
     configure(job, token)
     import dlt
     from pyiceberg.catalog import load_catalog
 
     # Before dlt loads a table: binds tables to their FileIO, so vended credentials are renewed.
-    from runner import iceberg_io, iceberg_load, publish, sources
+    from runner import iceberg_io, iceberg_load, publish, sources, tables
     from runner.progress import Progress
 
     iceberg_io.renew_table_credentials()
 
     catalog_location()
     iceberg_load.install()
+    preview = job.get("preview")
     name = pipeline_name(job)
     pipelines = WORK / "pipelines"
     restored = restore(job, pipelines / name)
-    print(f"Pipeline {job.get('pipelineName', name)}: {job['sourceType']} into {job['namespace']}"
-          f"{' (continuing from the previous state)' if restored else ''}", flush=True)
+    print(f"{'Preview of i' if preview else 'I'}ngestion {job.get('ingestionName', name)}: {job['sourceType']} "
+          f"into {job['namespace']}{' (continuing from the previous state)' if restored else ''}", flush=True)
     source = sources.build(job["sourceType"], job["source"], secrets, WORK,
                            job.get("maxDownload", sources.MAX_DOWNLOAD))
     resources = sources.apply_hints(source,
                                     job.get("resources") or {}, job.get("fullRefresh", False))
+    if preview:
+        resources = limit_preview(resources, preview)
     progress = Progress()
     pipeline = dlt.pipeline(name, destination="filesystem", dataset_name=job["namespace"],
                             pipelines_dir=str(pipelines), progress=progress)
     try:
-        info = pipeline.run(platform_source(name, resources), table_format="iceberg")
+        pipeline.extract(platform_source(name, resources), table_format="iceberg")
+        normalized = pipeline.normalize()
+        load_id = normalized.loads_ids[-1] if normalized.loads_ids else None
+        counts, roots = loaded_tables(pipeline, resources, normalized.row_counts)
+        described = tables.describe(pipeline, load_id, counts, job, int(preview.get("limit") or 10) if preview else 0)
+        if preview:
+            print(f"Preview: {sum(counts.values()):,} rows in {len(counts)} tables from the first page of each "
+                  "resource. Nothing was written.", flush=True)
+            return {"loadId": None, "dltVersion": dlt.__version__, "preview": True,
+                    "tables": [described[n] for n in sorted(described)], "published": {"tables": [], "errors": []}}
+        info = pipeline.load()
     finally:
         progress.close()
     print(info, flush=True)
-    load_id = info.loads_ids[-1] if info.loads_ids else None
-    tables, roots = loaded_tables(pipeline, resources)
     published = {"tables": [], "errors": []}
-    if tables:
+    if counts:
         catalog = load_catalog(f"platform-{job['warehouse']}", **json.loads(
             os.environ["ICEBERG_CATALOG__ICEBERG_CATALOG_CONFIG"]))
-        published = publish.main(job, catalog, tables, load_id or job["runId"], dlt.__version__, pipeline.state,
+        published = publish.main(job, catalog, counts, load_id or job["runId"], dlt.__version__, pipeline.state,
                                  roots)
     keep(pipelines / name, out)
-    return {"loadId": load_id, "dltVersion": dlt.__version__,
-            "tables": [{"name": n, "rows": r} for n, r in sorted(tables.items())], "published": published}
+    results = [{key: value for key, value in described[n].items() if key != "sample"} for n in sorted(described)]
+    return {"loadId": load_id, "dltVersion": dlt.__version__, "tables": results, "published": published}
+
+
+def failure(exc, scrub):
+    """A failure in words: a source's own error when dlt wrapped one, else the exception."""
+    from runner.sources import SourceError
+
+    cause = exc
+    while cause is not None and not isinstance(cause, SourceError):
+        cause = cause.__cause__ or cause.__context__
+    shown = cause or exc
+    return scrub(f"{type(shown).__name__}: {shown}")[:4000]
 
 
 def main():
@@ -191,7 +223,7 @@ def main():
             result.update(run(job, secrets, token, out), status="success")
         except Exception as exc:  # noqa: BLE001 - Any failure ends the run with a scrubbed message.
             traceback.print_exc()
-            result["error"] = scrub(f"{type(exc).__name__}: {exc}")[:4000]
+            result["error"] = failure(exc, scrub)
         finally:
             result["finishedAt"] = now()
             (out / "result.json").write_text(json.dumps(result, indent=2, default=str))

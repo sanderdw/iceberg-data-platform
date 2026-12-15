@@ -29,7 +29,7 @@ without the person's narrowing. A team administrator enabling both is the consen
 Conversational BI records conversations only for a team and environment where live evaluation is
 switched on, keeps them 30 days (`BI_CONVERSATION_RETENTION_DAYS`) and gives them only to the
 Evaluations extension, for that team; switching it off deletes them. A conversation is recorded only
-when the agent selected a model, because that ties it to one team, and never with the person who
+when the agent selected a semantic model, because that ties it to one team, and never with the person who
 asked: a review is about the answer. The live check scores a fixed sample with the checks that need
 no expected answer; failures wait for a person, who dismisses them or turns them into cases.
 
@@ -39,8 +39,9 @@ Responses follow the conventions of dbt, Ingestion, Replication and Maintenance:
 an object with one key, RFC 3339 times, `confirmName` to delete, the same environment and error
 shapes. Every response is built by a projection in `services.py`; SQLite keeps its columns and
 values, so nothing is migrated. That is why a finished run is stored as `done` and shown as
-`success`, and why who started a run is stored as one text and shown as `triggeredBy`, `agent`,
-`scheduled` and `schedule`.
+`success`, why who started a run is stored as one text and shown as `triggeredBy`, `agent`,
+`scheduled` and `schedule`, and why a review made a case is stored as `promoted` and shown as
+`added`: promote means only "to the next environment".
 
 Three things differ from the run contract of the other extensions, on purpose:
 

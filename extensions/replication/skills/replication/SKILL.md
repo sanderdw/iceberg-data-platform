@@ -42,7 +42,7 @@ REST API, files, or a one-time or occasional load of a table, use the `ingestion
    `slot` and `publication` for change data capture. `create_replication` (team administrators);
    `tables` may stay empty for now.
 4. Ask the user to enter the password on the replication's page (`url`). Use
-   `set_replication_secrets` only with a value the user gave you for exactly that, and never repeat
+   `set_secrets` only with a value the user gave you for exactly that, and never repeat
    it back.
 5. `check_source` (writers). Every `required` check must pass. If one fails, give the user the
    replication's `setupSql` for the database owner (wal_level = logical needs a server restart),
@@ -53,12 +53,14 @@ REST API, files, or a one-time or occasional load of a table, use the `ingestion
    `partition` (such as `"/{created_at,month}"`) and `appendOnly`. Read `warnings`: a partitioned
    change-capture table needs `REPLICA IDENTITY FULL` at the source.
 7. `run_replication` with `wait` (up to 600 seconds). It returns the run: `status`, the totals in
-   `summary` and the rows written and replaced per table in `results`. While it is still `queued`
-   or `running`, call `get_run` with `wait`. `incomplete` means the first copy stopped at the time
+   `summary` and per table in `results` the rows written and replaced, with the table's catalog
+   address (`database`, `namespace`, `table`). While it is still `queued` or `running`, call
+   `get_run` with `wait`. `incomplete` means the first copy stopped at the time
    limit; run again and it continues. On `failed` (OLake reported an error) or `error` (the
    platform could not run it), read `error` and `get_run_logs`; an out-of-memory stop needs the
    platform administrator (`RUN_MEMORY`).
-8. Check the result with the user portal tools (`describe_table`, `preview_rows`); current rows are
+8. Check the result with the user portal tools (`describe_table`, `preview_rows`), passing the
+   `database`, `namespace` and `table` from `results`; current rows are
    `_op_type <> 'd'`. Offer a schedule (`set_schedule`, such as `*/15 * * * *` in UTC), then a dbt
    staging model on the raw tables (`dbt-platform` skill) that filters deleted rows.
 

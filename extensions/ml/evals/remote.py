@@ -55,8 +55,8 @@ class RemoteServices:
             body["predictionTime"] = prediction_time
         return await self.request("POST", "/profiles", json=body)
 
-    async def get_profile(self, caller, run, wait=0):
-        found = await self.request("GET", f"/profiles/{run}", params={"wait": wait})
+    async def get_profile(self, caller, profile, wait=0):
+        found = await self.request("GET", f"/profiles/{profile}", params={"wait": wait})
         if self.without_findings:
             found = {**found, "findings": [], "draft": None,
                      "columns": [{**c, "role": "feature" if c["role"] != "target" else "target"}

@@ -57,7 +57,7 @@ it and install its chart (`kubernetes-install` skill, or the documentation's "Ad
    and statuses of your branch, `get_node` for columns and tests. Without `ref` it shows the latest
    run of any branch; the pipeline viewer shows `main` unless the person picks a branch.
 7. Ask a team admin to `merge_to_main`, passing the branch head they reviewed with `get_diff` as
-   `revision`. Then build `main` in development: the pipeline viewer shows `main` and draws only what
+   `expected_revision`. Then build `main` in development: the pipeline viewer shows `main` and draws only what
    a run of `main` produced (the merge's `hint` says so). Acceptance and production build only
    revisions that were the head of `main`; ask the user before building or scheduling there.
 8. When a mart answers business questions, offer to build its semantic model with the

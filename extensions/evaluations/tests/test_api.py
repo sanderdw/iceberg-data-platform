@@ -9,7 +9,7 @@ from evaluations.errors import EvalError
 from evaluations.mcp_server import create_mcp
 from tests.conftest import DB, MODEL, OTHER, TEAM, TIMESTAMP, YAML, ToolRefused, seconds
 
-SET_FIELDS = {"id", "team", "environment", "name", "description", "agent", "model", "rubric", "targetDatabase",
+SET_FIELDS = {"id", "team", "environment", "name", "description", "agent", "semanticModel", "rubric", "targetDatabase",
               "version", "createdAt", "createdBy", "updatedAt", "updatedBy", "role"}
 DETAIL_FIELDS = SET_FIELDS | {"yaml", "shownVersion", "versions", "schedules", "runs"}
 RUN_FIELDS = {"id", "questionSet", "version", "team", "environment", "llmModel", "status", "triggeredBy", "agent",
@@ -86,7 +86,7 @@ def test_roles_decide_who_edits_where(stack):
 def test_a_question_set_is_shown_field_by_field(stack):
     created = stack.create("bob", description="Flights KPIs", rubric="Be brief.", targetDatabase=DB).json()
     assert set(created) == DETAIL_FIELDS
-    assert (created["model"], created["agent"], created["role"]) == (MODEL, "conversationalbi", "writer")
+    assert (created["semanticModel"], created["agent"], created["role"]) == (MODEL, "conversationalbi", "writer")
     assert (created["targetDatabase"], created["createdBy"]) == (DB, "bob (via agent)")
     assert TIMESTAMP.match(created["createdAt"]) and created["createdAt"] == created["updatedAt"]
     assert created["versions"] == [{"version": 1, "cases": 3, "note": "created", "createdAt": created["createdAt"],
@@ -105,15 +105,15 @@ def test_cases_are_validated_and_versioned(stack):
                             "refusal: fan_out}\n")
     assert bad.status_code == 422 and "exactly one" in bad.json()["error"]
     refused(stack.create(yaml="cases: []\n"), 422, "invalid_request")
-    # A new one needs a team, a name, a model and cases: each is required.
-    for missing in ("team", "name", "model", "yaml"):
-        body = {"team": TEAM, "name": "flights_checks", "model": MODEL, "yaml": YAML}
+    # A new one needs a team, a name, a semantic model and cases: each is required.
+    for missing in ("team", "name", "semanticModel", "yaml"):
+        body = {"team": TEAM, "name": "flights_checks", "semanticModel": MODEL, "yaml": YAML}
         del body[missing]
         refused(stack.call("POST", "/question-sets", json=body), 422, "invalid_request")
     id = stack.create().json()["id"]
     # Creating and changing are two operations: POST no longer changes one, and takes no snake_case.
     refused(stack.call("POST", "/question-sets", json={"id": id, "description": "x"}), 422, "invalid_request")
-    refused(stack.call("POST", "/question-sets", json={"team": TEAM, "name": "other_set", "model": MODEL,
+    refused(stack.call("POST", "/question-sets", json={"team": TEAM, "name": "other_set", "semanticModel": MODEL,
                                                        "yaml": YAML, "target_database": DB}), 422, "invalid_request")
     changed = stack.call("PATCH", f"/question-sets/{id}", json={"yaml": YAML.replace("fan_out", "no_path"),
                                                                  "note": "runway refusal"})
@@ -296,8 +296,8 @@ def test_runs_are_listed_newest_first_up_to_a_limit(stack):
         refused(stack.call("GET", f"/question-sets/{id}/runs?limit={limit}"), 422, "invalid_request")
 
 
-def measured(stack, id, user="alice"):
-    response = stack.call("POST", f"/question-sets/{id}/measure-semantic-model", user, json={})
+def uplift_runs(stack, id, user="alice"):
+    response = stack.call("POST", f"/question-sets/{id}/semantic-model-uplift", user, json={})
     assert response.status_code == 202, response.text
     pair = response.json()
     assert set(pair) == {"pair", "control", "semantic"}
@@ -306,10 +306,10 @@ def measured(stack, id, user="alice"):
     return stack.wait(pair["control"]["id"]), stack.wait(pair["semantic"]["id"])
 
 
-def test_the_control_arm_measures_what_the_model_adds(stack):
+def test_the_control_arm_shows_what_the_semantic_model_adds(stack):
     id = stack.create().json()["id"]
     enable(stack)
-    control, semantic = measured(stack, id)
+    control, semantic = uplift_runs(stack, id)
     assert (control["arm"], semantic["arm"]) == ("control", "semantic") and control["pair"] == semantic["pair"]
     # The same model reference and question reach the control arm, for the team.
     assert {(t, e, m["name"]) for t, e, m, _, _ in stack.agent.control_asked} == {(TEAM, "development", "flights")}
@@ -324,13 +324,13 @@ def test_the_control_arm_measures_what_the_model_adds(stack):
     assert uplift["byKind"]["refusal"]["points"] == 100.0
 
 
-def test_measuring_follows_the_roles_and_the_switch(stack):
+def test_the_uplift_follows_the_roles_and_the_switch(stack):
     id = stack.create().json()["id"]
     enable(stack)
-    refused(stack.call("POST", f"/question-sets/{id}/measure-semantic-model", "carol", json={}), 403,
+    refused(stack.call("POST", f"/question-sets/{id}/semantic-model-uplift", "carol", json={}), 403,
             "forbidden_role")
     stack.agent.schema_only = False
-    refused(stack.call("POST", f"/question-sets/{id}/measure-semantic-model", json={}), 409, "schema_only_disabled")
+    refused(stack.call("POST", f"/question-sets/{id}/semantic-model-uplift", json={}), 409, "schema_only_disabled")
     assert stack.call("GET", f"/question-sets/{id}/runs").json()["runs"] == []
 
 
@@ -338,21 +338,21 @@ def test_no_uplift_from_a_run_that_got_too_few_answers(stack):
     id = stack.create().json()["id"]
     enable(stack)
     stack.agent.failing = ("carrier", "runway")
-    control, semantic = measured(stack, id)
+    control, semantic = uplift_runs(stack, id)
     compared = stack.call("GET", f"/runs/{control['id']}/compare/{semantic['id']}").json()
     assert semantic["summary"]["reliable"] is False and not compared["reliable"] and "uplift" not in compared
 
 
-def test_compare_llm_models_starts_one_run_each(stack):
+def test_run_llm_comparison_starts_one_run_each(stack):
     id = stack.create().json()["id"]
     enable(stack)
-    refused(stack.call("POST", f"/question-sets/{id}/compare-models", json={"llmModels": ["a", "b"]}), 404,
-            "not_found")
-    refused(stack.call("POST", f"/question-sets/{id}/compare-llm-models", json={"llmModels": ["test:flights"]}),
+    for old in ("compare-models", "compare-llm-models", "measure-semantic-model"):
+        refused(stack.call("POST", f"/question-sets/{id}/{old}", json={"llmModels": ["a", "b"]}), 404, "not_found")
+    refused(stack.call("POST", f"/question-sets/{id}/llm-comparison", json={"llmModels": ["test:flights"]}),
             422, "invalid_request")
-    refused(stack.call("POST", f"/question-sets/{id}/compare-llm-models",
+    refused(stack.call("POST", f"/question-sets/{id}/llm-comparison",
                        json={"llm_models": ["test:flights", "openai:gpt-test"]}), 422, "invalid_request")
-    response = stack.call("POST", f"/question-sets/{id}/compare-llm-models",
+    response = stack.call("POST", f"/question-sets/{id}/llm-comparison",
                           json={"llmModels": ["test:flights", "openai:gpt-test"]})
     assert response.status_code == 202 and list(response.json()) == ["runs"]
     runs = response.json()["runs"]
@@ -416,15 +416,15 @@ def test_schedules_are_for_administrators(stack):
     assert stack.call("GET", f"/question-sets/{id}/schedules").json() == {"schedules": []}
 
 
-def test_agent_models_need_an_enabled_environment(stack):
-    refused(stack.call("GET", f"/teams/{TEAM}/environments/development/agent-models"), 409,
+def test_agent_setup_needs_an_enabled_environment(stack):
+    refused(stack.call("GET", f"/teams/{TEAM}/environments/development/agent-setup"), 409,
             "environment_not_enabled")
     enable(stack)
-    body = stack.call("GET", f"/teams/{TEAM}/environments/development/agent-models").json()
-    assert body == {"semanticModels": [{"model": MODEL, "name": "flights", "databaseName": "sales",
+    body = stack.call("GET", f"/teams/{TEAM}/environments/development/agent-setup").json()
+    assert body == {"semanticModels": [{"semanticModel": MODEL, "name": "flights", "databaseName": "sales",
                                         "environment": "development", "shared": False}],
                     "llmModels": ["test:flights", "openai:gpt-test"], "schemaOnly": True}
-    refused(stack.call("GET", f"/teams/{OTHER}/environments/development/agent-models"), 403, "not_a_member")
+    refused(stack.call("GET", f"/teams/{OTHER}/environments/development/agent-setup"), 403, "not_a_member")
 
 
 def test_browser_writes_need_the_csrf_header(stack):
@@ -457,8 +457,8 @@ def test_every_error_has_the_same_body(stack, monkeypatch):
 
 def test_tools_return_what_the_api_returns(stack):
     """An MCP tool gives the REST operation's body, unchanged and without a wrapper of its own."""
-    created = stack.tool("create_question_set", "bob", team=TEAM, name="flights_checks", model=MODEL, yaml=YAML,
-                         description="Flights KPIs", target_database=DB)
+    created = stack.tool("create_question_set", "bob", team=TEAM, name="flights_checks", semantic_model=MODEL,
+                         yaml=YAML, description="Flights KPIs", target_database=DB)
     id = created["id"]
     assert created == stack.call("GET", f"/question-sets/{id}", "bob").json()
     assert (created["targetDatabase"], created["environment"]) == (DB, "development")
@@ -475,10 +475,10 @@ def test_tools_return_what_the_api_returns(stack):
     run = stack.tool("run_evaluation", "bob", question_set=id, llm_model="openai:gpt-test")
     assert set(run) == RUN_FIELDS and (run["llmModel"], run["triggeredBy"]) == ("openai:gpt-test", "bob")
     done = stack.wait(run["id"])
-    compared = stack.tool("compare_llm_models", question_set=id, llm_models=["test:flights", "openai:gpt-test"])
+    compared = stack.tool("run_llm_comparison", question_set=id, llm_models=["test:flights", "openai:gpt-test"])
     assert list(compared) == ["runs"] and [r["llmModel"] for r in compared["runs"]] == ["test:flights",
                                                                                          "openai:gpt-test"]
-    pair = stack.tool("measure_semantic_model", question_set=id)
+    pair = stack.tool("run_semantic_model_uplift", question_set=id)
     for started_run in (*compared["runs"], pair["control"], pair["semantic"]):
         stack.wait(started_run["id"])
     schedule = stack.tool("create_schedule", question_set=id, cron="0 6 * * 1", llm_model="test:flights")
@@ -488,8 +488,8 @@ def test_tools_return_what_the_api_returns(stack):
     for tool, arguments, path in (
             ("whoami", {}, "/me"),
             ("list_environments", {"team": TEAM}, f"/teams/{TEAM}/environments"),
-            ("list_agent_models", {"team": TEAM, "environment": "development"},
-             f"/teams/{TEAM}/environments/development/agent-models"),
+            ("get_agent_setup", {"team": TEAM, "environment": "development"},
+             f"/teams/{TEAM}/environments/development/agent-setup"),
             ("list_question_sets", {}, "/question-sets"),
             ("get_question_set", {"question_set": id}, f"/question-sets/{id}"),
             ("get_question_set", {"question_set": id, "version": 1}, f"/question-sets/{id}?version=1"),
@@ -530,7 +530,8 @@ def test_tool_parameters_and_annotations(stack):
     assert len(tools) == 26
     # The names that changed, and the ones they replace.
     assert not {"save_question_set", "compare_models", "set_schedule", "get_live", "set_live",
-                "review_conversation", "promote_to_case"} & set(tools)
+                "review_conversation", "promote_to_case", "list_agent_models", "promote_review",
+                "compare_llm_models", "measure_semantic_model"} & set(tools)
 
     def parameters(tool):
         return tools[tool]["inputSchema"]["properties"]
@@ -542,14 +543,14 @@ def test_tool_parameters_and_annotations(stack):
     # A resource is named by its noun, never "id".
     assert not [name for name in tools if {"id", "schedule_id"} & set(parameters(name))]
     for tool in ("get_question_set", "update_question_set", "import_questions", "delete_question_set",
-                 "run_evaluation", "compare_llm_models", "measure_semantic_model", "list_runs", "list_schedules",
-                 "create_schedule", "promote_review"):
+                 "run_evaluation", "run_llm_comparison", "run_semantic_model_uplift", "list_runs", "list_schedules",
+                 "create_schedule", "add_review_to_question_set"):
         assert "question_set" in parameters(tool), tool
-    assert set(parameters("create_question_set")) == {"team", "name", "model", "yaml", "environment", "description",
-                                                      "rubric", "target_database"}
-    assert set(tools["create_question_set"]["inputSchema"]["required"]) == {"team", "name", "model", "yaml"}
-    assert set(parameters("update_question_set")) == {"question_set", "name", "description", "model", "yaml",
-                                                      "rubric", "target_database", "note"}
+    assert set(parameters("create_question_set")) == {"team", "name", "semantic_model", "yaml", "environment",
+                                                      "description", "rubric", "target_database"}
+    assert set(tools["create_question_set"]["inputSchema"]["required"]) == {"team", "name", "semantic_model", "yaml"}
+    assert set(parameters("update_question_set")) == {"question_set", "name", "description", "semantic_model",
+                                                      "yaml", "rubric", "target_database", "note"}
     assert tools["update_question_set"]["inputSchema"]["required"] == ["question_set"]
     assert set(parameters("delete_question_set")) == {"question_set", "confirm_name"}
     assert set(parameters("create_schedule")) == {"question_set", "cron", "llm_model", "enabled"}
@@ -560,26 +561,26 @@ def test_tool_parameters_and_annotations(stack):
     assert set(tools["update_live_evaluation"]["inputSchema"]["required"]) == {"team", "environment"}
     assert set(parameters("update_review")) == {"review", "status", "note"}
     assert parameters("update_review")["status"]["enum"] == ["dismissed", "open"]
-    assert set(parameters("promote_review")) == {"review", "question_set", "name", "expect"}
-    assert set(parameters("compare_llm_models")) == {"question_set", "llm_models"}
+    assert set(parameters("add_review_to_question_set")) == {"review", "question_set", "name", "expect"}
+    assert set(parameters("run_llm_comparison")) == {"question_set", "llm_models"}
     limit = parameters("list_runs")["limit"]
     assert (limit["default"], limit["minimum"], limit["maximum"]) == (20, 1, 200)
     limit = parameters("list_reviews")["limit"]
     assert (limit["default"], limit["minimum"], limit["maximum"]) == (100, 1, 500)
 
     read = (True, False, True, False)
-    for tool in ("whoami", "list_environments", "list_agent_models", "list_question_sets", "get_question_set",
+    for tool in ("whoami", "list_environments", "get_agent_setup", "list_question_sets", "get_question_set",
                  "list_runs", "get_run", "compare_runs", "list_schedules", "get_live_evaluation", "list_reviews"):
         assert hints(tool) == read, tool
     # A run makes the agent call an LLM provider, outside the platform.
-    for tool in ("run_evaluation", "compare_llm_models", "measure_semantic_model"):
+    for tool in ("run_evaluation", "run_llm_comparison", "run_semantic_model_uplift"):
         assert hints(tool) == (False, False, False, True), tool
     for tool in ("delete_question_set", "delete_schedule", "disable_environment"):
         assert hints(tool) == (False, True, False, False), tool
     # Switching live evaluation off deletes the kept conversations; the same call twice changes nothing more.
     assert hints("update_live_evaluation") == (False, True, True, False)
     for tool in ("enable_environment", "create_question_set", "update_question_set", "import_questions",
-                 "create_schedule", "update_schedule", "update_review", "promote_review"):
+                 "create_schedule", "update_schedule", "update_review", "add_review_to_question_set"):
         assert hints(tool) == (False, False, False, False), tool
 
 
@@ -587,7 +588,7 @@ def test_the_contract_describes_errors_and_the_shared_shapes(stack):
     schema = stack.app.openapi()
     schemas = schema["components"]["schemas"]
     assert {"Error", "Me", "Environment", "EnvironmentList", "Run", "RunList", "Schedule", "ScheduleList", "Deleted",
-            "QuestionSetList", "ReviewList", "AgentModels", "LiveEvaluation", "Review", "Comparison"} <= set(schemas)
+            "QuestionSetList", "ReviewList", "AgentSetup", "LiveEvaluation", "Review", "Comparison"} <= set(schemas)
     assert "HTTPValidationError" not in schemas
     assert set(schemas["Error"]["properties"]) == {"error", "code", "detail"}
     assert schemas["Error"]["required"] == ["error", "code"]
@@ -602,18 +603,18 @@ def test_the_contract_describes_errors_and_the_shared_shapes(stack):
 
     assert answer("whoami") == "Me" and answer("listEnvironments") == "EnvironmentList"
     assert answer("enableEnvironment") == answer("disableEnvironment") == "Environment"
-    assert answer("listAgentModels") == "AgentModels" and answer("listQuestionSets") == "QuestionSetList"
+    assert answer("getAgentSetup") == "AgentSetup" and answer("listQuestionSets") == "QuestionSetList"
     assert answer("createQuestionSet", "201") == answer("updateQuestionSet") == answer("getQuestionSet") == \
         answer("importQuestions") == "QuestionSetDetail"
     assert answer("runEvaluation", "202") == "Run" and answer("getRun") == "RunDetail"
-    assert answer("compareLlmModels", "202") == answer("listRuns") == "RunList"
-    assert answer("measureSemanticModel", "202") == "Measurement" and answer("compareRuns") == "Comparison"
+    assert answer("runLlmComparison", "202") == answer("listRuns") == "RunList"
+    assert answer("runSemanticModelUplift", "202") == "UpliftRuns" and answer("compareRuns") == "Comparison"
     assert answer("listSchedules") == "ScheduleList"
     assert answer("createSchedule", "201") == answer("updateSchedule") == "Schedule"
     assert answer("deleteQuestionSet") == answer("deleteSchedule") == "Deleted"
     assert answer("getLiveEvaluation") == answer("updateLiveEvaluation") == "LiveEvaluation"
     assert answer("listReviews") == "ReviewList" and answer("updateReview") == "Review"
-    assert answer("promoteReview") == "Promotion"
+    assert answer("addReviewToQuestionSet") == "AddedReview"
 
     assert set(schemas["Run"]["properties"]) == set(RUN_FIELDS) and "published" not in schemas["Run"]["properties"]
     assert set(schemas["CaseResult"]["properties"]) == CASE_FIELDS
@@ -627,7 +628,9 @@ def test_the_contract_describes_errors_and_the_shared_shapes(stack):
     assert paths["createQuestionSet"] == ("post", "/api/v1/question-sets")
     assert paths["updateQuestionSet"] == ("patch", "/api/v1/question-sets/{questionSet}")
     assert paths["deleteQuestionSet"] == ("delete", "/api/v1/question-sets/{questionSet}")
-    assert paths["compareLlmModels"] == ("post", "/api/v1/question-sets/{questionSet}/compare-llm-models")
+    assert paths["getAgentSetup"] == ("get", "/api/v1/teams/{team}/environments/{environment}/agent-setup")
+    assert paths["runLlmComparison"] == ("post", "/api/v1/question-sets/{questionSet}/llm-comparison")
+    assert paths["runSemanticModelUplift"] == ("post", "/api/v1/question-sets/{questionSet}/semantic-model-uplift")
     assert paths["listSchedules"] == ("get", "/api/v1/question-sets/{questionSet}/schedules")
     assert paths["createSchedule"] == ("post", "/api/v1/question-sets/{questionSet}/schedules")
     assert paths["updateSchedule"] == ("patch", "/api/v1/schedules/{schedule}")
@@ -635,7 +638,7 @@ def test_the_contract_describes_errors_and_the_shared_shapes(stack):
     assert paths["getLiveEvaluation"] == ("get", "/api/v1/teams/{team}/environments/{environment}/live")
     assert paths["updateLiveEvaluation"] == ("patch", "/api/v1/teams/{team}/environments/{environment}/live")
     assert paths["updateReview"] == ("patch", "/api/v1/reviews/{review}")
-    assert paths["promoteReview"] == ("post", "/api/v1/reviews/{review}/promote")
+    assert paths["addReviewToQuestionSet"] == ("post", "/api/v1/reviews/{review}/add-to-question-set")
     # No path parameter is called id.
     assert not [path for path in schema["paths"] if "{id}" in path]
 
@@ -653,16 +656,17 @@ def test_the_contract_describes_errors_and_the_shared_shapes(stack):
     def body(name):
         return set(schemas[name]["properties"])
 
-    assert body("QuestionSetInput") == {"team", "environment", "name", "description", "model", "yaml", "rubric",
-                                        "targetDatabase"}
-    assert set(schemas["QuestionSetInput"]["required"]) == {"team", "name", "model", "yaml"}
-    assert body("QuestionSetChange") == {"name", "description", "model", "yaml", "rubric", "targetDatabase", "note"}
+    assert body("QuestionSetInput") == {"team", "environment", "name", "description", "semanticModel", "yaml",
+                                        "rubric", "targetDatabase"}
+    assert set(schemas["QuestionSetInput"]["required"]) == {"team", "name", "semanticModel", "yaml"}
+    assert body("QuestionSetChange") == {"name", "description", "semanticModel", "yaml", "rubric", "targetDatabase",
+                                         "note"}
     assert body("ImportInput") == {"questionsSql"} and body("RunInput") == {"llmModel"}
-    assert body("CompareInput") == {"llmModels"} and body("ScheduleInput") == {"cron", "llmModel", "enabled"}
+    assert body("LlmComparisonInput") == {"llmModels"} and body("ScheduleInput") == {"cron", "llmModel", "enabled"}
     assert body("ScheduleChange") == {"cron", "llmModel", "enabled"}
     assert body("LiveChange") == {"enabled", "samplePct", "cron", "targetDatabase"}
     assert "required" not in schemas["LiveChange"]
-    assert body("ReviewChange") == {"status", "note"} and body("PromoteInput") == {"questionSet", "name", "expect"}
+    assert body("ReviewChange") == {"status", "note"} and body("AddReviewInput") == {"questionSet", "name", "expect"}
     assert schemas["ReviewChange"]["properties"]["status"]["enum"] == ["dismissed", "open"]
 
 

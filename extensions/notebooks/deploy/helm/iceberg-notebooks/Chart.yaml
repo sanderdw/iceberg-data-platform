@@ -2,8 +2,8 @@ apiVersion: v2
 name: iceberg-notebooks
 description: Marimo notebooks extension for the Iceberg Data Platform
 type: application
-version: 0.1.0
-appVersion: "0.1.0"
+version: 0.1.1
+appVersion: "0.1.1"
 home: https://github.com/sanderdw/iceberg-data-platform
 sources:
   - https://github.com/sanderdw/iceberg-data-platform

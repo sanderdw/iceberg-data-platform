@@ -12,8 +12,8 @@
 //   IcebergSettings.configure({
 //     title: 'Ingestion',                        // the extension's name
 //     request: (method, path) => promise,        // the page's own API helper; path is under /api/v1
-//     enables: 'Its pipelines load data …',      // what enabling lets the extension do, one or two sentences
-//     disables: 'Pipelines can no longer …',     // what disabling stops or removes
+//     enables: 'Its ingestions load data …',     // what enabling lets the extension do, one or two sentences
+//     disables: 'Ingestions can no longer …',    // what disabling stops or removes
 //     details: (entry, membership) => node,      // optional: more for one enabled environment, such as a link
 //     sections: [{id, title, summary, render: (element, memberships) => {}}],   // optional: options after Environments
 //     onChange: entry => {},                     // optional: after an enable or disable, with the new entry

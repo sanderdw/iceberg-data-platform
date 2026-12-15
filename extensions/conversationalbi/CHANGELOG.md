@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.1 - 2026-12-16
+
+- **Images without pip, npm or uv.** The gateway and runtime images install their packages at build time only.
+  Base images are pinned by digest.
+
 ## 0.2.0 - 2026-12-08
 
 The REST API and the MCP tools follow the platform's one set of conventions. Nothing of the old shapes

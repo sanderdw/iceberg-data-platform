@@ -104,7 +104,9 @@ with a small start-up program in Python's standard library (`runner/`):
 2. runs `discover` and checks that every chosen table exists, then `sync` with the previous
    `state.json`;
 3. reads the snapshots each table got in this run for the counts, and commits the Bridge
-   table-property conventions (`producer = olake`, run id, `source-revision = LSN …`).
+   table-property conventions (`producer = olake`, run id, `source-revision = LSN …`, and
+   `lineage.source = {"type":"postgres","name":"<replication name>"}`: the source system by its type
+   and the replication's name, never its address, database, user or a secret).
 
 A source check is a run of kind `check`: OLake's `check` returns its prerequisites (wal_level,
 replication privilege, slot, publication, wal_sender_timeout) with current and recommended values,

@@ -2,6 +2,7 @@ import json
 import re
 import socket
 import threading
+from datetime import date
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from types import SimpleNamespace
 from urllib.parse import parse_qs, urlsplit
@@ -236,7 +237,7 @@ def test_iceberg_loads_in_pieces_in_one_commit(tmp_path, monkeypatch):
     assert get_iceberg_tables(pipeline, "parted")["parted"].scan().to_arrow().num_rows == 0
 
 
-def test_hints_come_from_the_pipeline_and_full_refresh_replaces():
+def test_hints_come_from_the_ingestion_and_full_refresh_replaces():
     @dlt.resource(name="orders")
     def orders():
         yield {"id": 1}
@@ -285,7 +286,8 @@ class FakeCatalog:
 
 
 def test_publish_stamps_the_bridge_properties_and_reports_errors():
-    job = {"namespace": "raw_crm", "url": "http://localhost:3008/#/pipelines/pl-1", "sourceType": "sql_database"}
+    job = {"namespace": "raw_crm", "url": "http://localhost:3008/#/ingestions/pl-1", "sourceType": "sql_database",
+           "ingestionName": "crm"}
     cursor = {"incremental": {"updated_at": {"last_value": "2026-10-01"}}}
     state = {"sources": {"crm": {"resources": {"customers": cursor}}}}
     catalog = FakeCatalog()
@@ -308,7 +310,8 @@ def test_publish_stamps_the_bridge_properties_and_reports_errors():
 def test_publish_sets_the_properties_again_after_a_conflicting_commit(monkeypatch):
     waits = []
     monkeypatch.setattr(iceberg_io.time, "sleep", waits.append)
-    job = {"namespace": "raw_crm", "url": "http://localhost:3008/#/pipelines/pl-1", "sourceType": "sql_database"}
+    job = {"namespace": "raw_crm", "url": "http://localhost:3008/#/ingestions/pl-1", "sourceType": "sql_database",
+           "ingestionName": "crm"}
     catalog = FakeCatalog(conflicts=2)
     result = publish.main(job, catalog, {"customers": 12}, "171.1", "1.31.0", {}, {})
     assert result == {"tables": ["raw_crm.customers"], "errors": []}
@@ -318,7 +321,8 @@ def test_publish_sets_the_properties_again_after_a_conflicting_commit(monkeypatc
 
 def test_publish_gives_up_on_a_table_that_keeps_conflicting(monkeypatch):
     monkeypatch.setattr(iceberg_io.time, "sleep", lambda wait: None)
-    job = {"namespace": "raw_crm", "url": "http://localhost:3008/#/pipelines/pl-1", "sourceType": "sql_database"}
+    job = {"namespace": "raw_crm", "url": "http://localhost:3008/#/ingestions/pl-1", "sourceType": "sql_database",
+           "ingestionName": "crm"}
     catalog = FakeCatalog(conflicts=10)
     result = publish.main(job, catalog, {"customers": 12}, "171.1", "1.31.0", {}, {})
     assert result == {"tables": [], "errors": [{"table": "raw_crm.customers", "error": "CommitFailedException"}]}
@@ -335,25 +339,31 @@ def test_state_is_restored_unless_refreshing_and_kept_after_a_run(tmp_path, monk
     assert entrypoint.restore({}, folder) and (folder / "schemas" / "s.schema.json").exists()
     entrypoint.keep(folder, tmp_path / "out")
     assert (tmp_path / "out" / "state" / "state.json").exists()
-    assert entrypoint.pipeline_name({"pipelineId": "pl-abc"}) == "pl_abc"
+    assert entrypoint.pipeline_name({"ingestionId": "pl-abc"}) == "pl_abc"
 
 
-def test_a_failed_run_writes_a_scrubbed_result(tmp_path, monkeypatch):
+@pytest.fixture
+def environment():
+    """A run sets the catalog's and dlt's settings in os.environ; they go after the test."""
+    import os
+
+    before = dict(os.environ)
+    yield
+    os.environ.clear()
+    os.environ.update(before)
+
+
+def test_a_failed_run_writes_a_scrubbed_result(tmp_path, monkeypatch, environment):
     monkeypatch.setattr(entrypoint, "WORK", tmp_path)
     monkeypatch.setenv("ING_TOKEN", "polaris-token-value")
     monkeypatch.setenv("ING_SECRETS", json.dumps({"password": "s3cr3t-value"}))
     (tmp_path / "job.json").write_text(json.dumps({
-        "runId": "run-" + "a" * 24, "pipelineId": "pl-1", "namespace": "raw", "warehouse": "db-1",
+        "runId": "run-" + "a" * 24, "ingestionId": "pl-1", "namespace": "raw", "warehouse": "db-1",
         "catalogUri": "http://polaris-control-plane:8181/api/catalog", "storageEndpoint": "http://rustfs:9000",
-        "url": "http://localhost:3008/#/pipelines/pl-1", "sourceType": "filesystem", "resources": {},
+        "url": "http://localhost:3008/#/ingestions/pl-1", "sourceType": "filesystem", "resources": {},
         "source": {"url": "ftp://user:s3cr3t-value@host/x", "format": "csv", "table": "t"}}))
     monkeypatch.setattr(guard, "install", lambda allow=False: None)
-    try:
-        assert entrypoint.main() == 1
-    finally:
-        for key in ("DESTINATION__FILESYSTEM__BUCKET_URL", "ICEBERG_CATALOG__ICEBERG_CATALOG_TYPE",
-                    "ICEBERG_CATALOG__ICEBERG_CATALOG_CONFIG", "ICEBERG_S3_ENDPOINT", "RESTORE_FROM_DESTINATION"):
-            monkeypatch.delenv(key, raising=False)
+    assert entrypoint.main() == 1
     result = json.loads((tmp_path / "out" / "result.json").read_text())
     assert result["status"] == "failed" and "https, http or s3" in result["error"]
     log = (tmp_path / "out" / "run.log").read_text()
@@ -415,3 +425,156 @@ def test_the_run_binds_rest_catalog_tables_to_their_fileio():
     from pyiceberg.catalog.rest import RestCatalog
 
     assert getattr(RestCatalog._response_to_table, "renews_credentials", False)
+
+
+class OpenMeteo(BaseHTTPRequestHandler):
+    """Open-Meteo's daily answer: one object of parallel lists, one list per variable, for start_date to end_date."""
+
+    def log_message(self, *args):
+        pass
+
+    def do_GET(self):
+        query = {k: v[0] for k, v in parse_qs(urlsplit(self.path).query).items()}
+        self.server.requests.append(query)
+        start, end = date.fromisoformat(query["start_date"]), date.fromisoformat(query["end_date"])
+        days = [date.fromordinal(d).isoformat() for d in range(start.toordinal(), end.toordinal() + 1)]
+        daily = {"time": days, "temperature_2m_max": [5.0 + i for i in range(len(days))],
+                 "precipitation_sum": [0.5] * (len(days) - self.server.short)}
+        body = json.dumps({"latitude": 52.37, "longitude": 4.89, "timezone": "Europe/Amsterdam",
+                           "daily_units": {"time": "iso8601", "temperature_2m_max": "°C"}, "daily": daily}).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.end_headers()
+        self.wfile.write(body)
+
+
+@pytest.fixture
+def open_meteo():
+    httpd = ThreadingHTTPServer(("127.0.0.1", 0), OpenMeteo)
+    httpd.requests, httpd.short = [], 0
+    httpd.base = f"http://127.0.0.1:{httpd.server_address[1]}/v1/"
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    yield httpd
+    httpd.shutdown()
+
+
+def weather(base, lists_to_rows=True, data_selector="daily"):
+    """Daily weather history that keeps growing: from the incremental cursor up to yesterday."""
+    endpoint = {"path": "archive", "data_selector": data_selector, "paginator": "single_page",
+                "params": {"latitude": 52.37, "longitude": 4.89, "daily": "temperature_2m_max,precipitation_sum",
+                           "timezone": "Europe/Amsterdam", "end_date": {"type": "date", "days": -1}},
+                "incremental": {"cursor_path": "time", "start_param": "start_date", "initial_value": "2026-12-01"}}
+    if lists_to_rows:
+        endpoint["lists_to_rows"] = True
+    return {"client": {"base_url": base}, "resources": [{"name": "daily_weather", "endpoint": endpoint}]}
+
+
+HISTORY = {"daily_weather": {"writeDisposition": "merge", "primaryKey": ["time"]}}
+
+
+def extract(tmp_path, resources, name="t", limit=0):
+    """Extract and normalize as a run does, and describe the load package it would write."""
+    from runner import tables
+
+    pipeline = dlt.pipeline(f"test_{name}", destination=dlt.destinations.filesystem((tmp_path / "out").as_uri()),
+                            dataset_name="raw", pipelines_dir=str(tmp_path / "pipelines"))
+    pipeline.extract(resources, loader_file_format="parquet")
+    normalized = pipeline.normalize()
+    counts = {k: v for k, v in normalized.row_counts.items() if not k.startswith("_dlt")}
+    job = {"warehouse": "db-1", "namespace": "raw"}
+    described = tables.describe(pipeline, normalized.loads_ids[-1], counts, job, limit)
+    pipeline.load()
+    return described
+
+
+def test_parallel_lists_become_rows_and_grow_from_the_cursor_up_to_yesterday(open_meteo, tmp_path):
+    for today, days in ((date(2026, 12, 5), 4), (date(2026, 12, 9), 4)):
+        built = sources.rest_api(weather(open_meteo.base), today=today)
+        described = extract(tmp_path, sources.apply_hints(built, HISTORY), "weather")
+        # One row per day; the last day loaded is fetched again and merged on time.
+        assert list(described) == ["daily_weather"] and described["daily_weather"]["rows"] == days, today
+    first, second = open_meteo.requests
+    assert (first["start_date"], first["end_date"]) == ("2026-12-01", "2026-12-04")
+    assert (second["start_date"], second["end_date"]) == ("2026-12-04", "2026-12-08")
+    assert "lists_to_rows" not in json.dumps(open_meteo.requests)
+    table = described["daily_weather"]
+    assert table["database"] == "db-1" and table["namespace"] == "raw" and table["table"] == "daily_weather"
+    columns = {c["name"]: c["type"] for c in table["columns"]}
+    assert {"time", "temperature_2m_max", "precipitation_sum"} <= set(columns) and "latitude" not in columns
+    assert columns["temperature_2m_max"] == "double" and table["warnings"] == []
+
+
+def test_parallel_lists_of_unequal_length_are_refused_in_words(open_meteo, tmp_path):
+    open_meteo.short = 1
+    built = sources.apply_hints(sources.rest_api(weather(open_meteo.base), today=date(2026, 12, 5)), HISTORY)
+    with pytest.raises(Exception) as failed:
+        extract(tmp_path, built, "unequal")
+    message = entrypoint.failure(failed.value, Scrubber())
+    assert message.startswith("SourceError: lists_to_rows on daily_weather needs lists of the same length")
+    assert "time 4, temperature_2m_max 4, precipitation_sum 3" in message
+
+
+def test_date_markers_are_the_runs_day_in_utc():
+    params = {"end_date": {"type": "date", "days": -1}, "start_date": {"type": "date", "days": 0},
+              "since": {"type": "incremental", "cursor_path": "time"}, "q": "x"}
+    endpoint, zipped = sources.endpoint_options({"path": "p", "params": params, "lists_to_rows": True},
+                                                date(2026, 1, 1))
+    assert endpoint["params"] == {"end_date": "2025-12-31", "start_date": "2026-01-01",
+                                  "since": {"type": "incremental", "cursor_path": "time"}, "q": "x"}
+    assert zipped is True and "lists_to_rows" not in endpoint
+
+
+def test_warnings_point_at_lists_loaded_as_tables_keys_without_values_and_empty_columns(open_meteo, tmp_path):
+    # Without lists_to_rows, the whole answer ($) makes every list its own child table of plain values.
+    config = weather(open_meteo.base, lists_to_rows=False, data_selector="$")
+    endpoint = config["resources"][0]["endpoint"]
+    del endpoint["incremental"]
+    endpoint["params"]["start_date"] = "2026-12-01"
+    built = sources.rest_api(config, today=date(2026, 12, 3))
+    split = extract(tmp_path, sources.apply_hints(built, {}), "split")
+    assert {"daily_weather__daily__time", "daily_weather__daily__temperature_2m_max"} <= set(split)
+    child = split["daily_weather__daily__time"]
+    assert [w["code"] for w in child["warnings"]] == ["list_of_values"]
+    assert {"_dlt_parent_id", "_dlt_list_idx", "value"} <= {c["name"] for c in child["columns"]}
+
+    @dlt.resource(name="days", primary_key="time", write_disposition="merge")
+    def days(rows):
+        yield rows
+
+    extract(tmp_path, days([{"time": "2026-12-01", "value": 1.5}]), "days")
+    # A later definition sends only the key: the table keeps its old value column, which gets nothing.
+    later = extract(tmp_path, days([{"time": "2026-12-02"}]), "days")["days"]
+    codes = {w["code"]: w for w in later["warnings"]}
+    assert set(codes) == {"only_keys", "empty_columns"} and codes["empty_columns"]["columns"] == ["value"]
+    assert "lists_to_rows" not in codes["only_keys"]["message"]
+
+
+def test_a_preview_returns_tables_and_rows_and_writes_nothing(open_meteo, tmp_path, monkeypatch, environment):
+    monkeypatch.setattr(entrypoint, "WORK", tmp_path)
+    job = {"runId": "run-" + "a" * 24, "ingestionId": "pl-1", "ingestionName": "Amsterdam weather",
+           "namespace": "raw_weather", "warehouse": "db-1", "catalogUri": "http://polaris-control-plane:8181/api/catalog",
+           "storageEndpoint": "http://rustfs:9000", "url": "http://localhost:3008/#/ingestions/pl-1",
+           "sourceType": "rest_api", "source": weather(open_meteo.base), "resources": HISTORY,
+           "preview": {"limit": 3, "seconds": 30}}
+    result = entrypoint.run(job, {}, "token-read", tmp_path / "out")
+    assert result["preview"] is True and result["loadId"] is None and result["published"]["tables"] == []
+    [table] = result["tables"]
+    assert table["table"] == "daily_weather" and table["namespace"] == "raw_weather" and table["rows"] > 3
+    assert [row["time"] for row in table["sample"]] == ["2026-12-01", "2026-12-02", "2026-12-03"]
+    assert {"name": "time", "type": "text"} in table["columns"] and table["warnings"] == []
+    # Nothing was loaded and no state goes back to the gateway.
+    assert not (tmp_path / "dlt").exists() and not (tmp_path / "out" / "state").exists()
+    assert len(open_meteo.requests) == 1
+
+
+def test_tables_name_their_source_system_without_its_address():
+    """lineage.source is the source type and the ingestion's name, as compact JSON, and nothing of where the
+    source is: no URL, host or secret."""
+    job = {"namespace": "raw_weather", "url": "http://localhost:3008/#/ingestions/pl-1", "sourceType": "rest_api",
+           "ingestionName": "Daily weather"}
+    values = publish.properties(job, "daily", 12, "171.1", "1.32.0", None, "now")
+    written = values["iceberg-data-platform.lineage.source"]
+    assert written == '{"type":"rest_api","name":"Daily weather"}'
+    assert json.loads(written) == {"type": "rest_api", "name": "Daily weather"}
+    for value in ("api.example.com", "https://", "$secret", "s3cr3t"):
+        assert value not in written

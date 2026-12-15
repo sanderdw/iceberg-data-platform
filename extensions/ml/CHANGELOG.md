@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.0.2 - 2026-12-16
+
+- **A table's row count leaves out deleted rows.** The profile, the model report and the sampling check took
+  the row count from the snapshot summary, which still counts the rows a position delete removed: a table
+  that dbt rebuilt three times showed three times its rows, and training said it read only a third of them.
+  When the summary lacks a live count, the runner counts rows before deciding whether to sample.
+  If PyIceberg cannot apply equality deletes, the run explains which files need rewriting.
+- **Predictions keep their moment.** Scoring with a plan that is tested on its latest rows also writes the
+  time column, next to the plan's keys, so each prediction can be joined back to its day.
+  If a key or time column shares a name with an output field, scoring adds `source_` until the name is unique.
+- **A profile is addressed as a profile.** `get_profile` takes `profile` instead of `run`, the same name
+  `validate_plan` uses; both take the profile's id, as `profile_table` returns it. REST is
+  `GET /profiles/{profile}`. A profile id that is no profile of your teams is 404 `unknown_profile` on
+  `get_profile` and 422 `invalid_profile` on `validate_plan`, no longer `unknown_run`. In the page's
+  conversation, `get_profile` and `show_profile` take `profile` too.
+- **Catalogs attach with `URI`.** DuckDB 2.0 deprecates `ENDPOINT` on an Iceberg `ATTACH`, so the runner uses `URI`.
+  `ENDPOINT` on an S3 secret is unchanged.
+- **Images without pip, npm or uv.** The service, runtime and run images install their packages at build time
+  only. Base images are pinned by digest.
+
 ## 0.0.1 - 2026-12-08
 
 The first release: classification and regression on one table or view, for analysts who are new to machine

@@ -40,7 +40,7 @@ documentation's "Add extensions").
    - **current_practice**: how is it decided today? The bar to beat, next to always guessing. When it is, or
      could be, a column of the table (last year's figure, a rule already applied), ask which column.
 4. `profile_table` again with `target` (and `prediction_time` when a date or time column marks that moment),
-   then `get_profile` with `wait`. Explain the findings of high severity first, citing their ids
+   then `get_profile` with `wait`, passing the profile's id (the `id` of the run `profile_table` returns). Explain the findings of high severity first, citing their ids
    (`[F-3a9c1d-4]`). Every finding has a `reading`: what the code found, which way it points and what
    follows. Say that in your own words and draw no other conclusion from the numbers. `get_glossary` says
    what every code means in general and gives the concept cards.
@@ -51,7 +51,7 @@ documentation's "Add extensions").
    holds what is decided or estimated today, add `currentPractice: {column}`: the model is then compared with
    it on the same test rows. It needs a number for a number, and the target's own answers for a category.
    Check it with
-   `validate_plan` (pass the profile run), save it with `create_plan` and the answers per topic, and explain
+   `validate_plan` (pass the profile's id as `profile`), save it with `create_plan` and the answers per topic, and explain
    it in plain words.
 6. Train with `train_plan` (with `wait`) only after the person approves.
 7. `get_model`: the verdict first, and how sure the test score is: `TEST_RESULTS` gives the range it would

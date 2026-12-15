@@ -1,8 +1,8 @@
-"""A run on Kubernetes: fetch the staged /work from the launcher, run dbt, return out/.
+"""A run on Kubernetes: fetch the staged /work from the launcher, run dlt, return out/.
 
 The launcher hands the run RUN_URL, RUN_ID and a one-run RUN_TICKET instead of copying files in and
-out of the container (launcher/kubernetes.py). Standard library only; the ticket never reaches the
-pipeline's code.
+out of the container (launcher/kubernetes.py). Standard library only; the ticket never reaches dlt
+or the source.
 """
 
 import io

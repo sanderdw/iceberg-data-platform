@@ -85,10 +85,15 @@ export function ObjectDrawer({
             <div className="drawer-section">
               <h4>Produced by</h4>
               <p className="hint">
-                <strong>{details.producer.tool}</strong>
-                {details.producer.name ? ` · ${details.producer.name}` : ""}
+                <strong>{details.producer.name}</strong>
+                {details.producer.node ? ` · ${details.producer.node}` : ""}
                 {details.producer.runAt ? ` · ${details.producer.runAt}` : ""}
               </p>
+              {details.producer.sourceSystem && (
+                <p className="hint">
+                  Source system: {details.producer.sourceSystem.type} · {details.producer.sourceSystem.name}
+                </p>
+              )}
             </div>
           )}
 
@@ -157,7 +162,7 @@ export function ObjectDrawer({
                       </div>
                       <div className="hint tiny">
                         {snap.operation || "commit"}
-                        {snap.totalRecords ? ` · ${snap.totalRecords} rows` : ""}
+                        {snap.rowCount !== null ? ` · ${snap.rowCount} rows` : ""}
                         {snap.timestampMs ? ` · ${new Date(snap.timestampMs).toISOString().slice(0, 19)}Z` : ""}
                       </div>
                     </div>

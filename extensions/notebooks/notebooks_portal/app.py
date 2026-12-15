@@ -64,7 +64,7 @@ def same_origin(origin: str | None, expected: str) -> bool:
     return (got.scheme.lower(), got.netloc.lower()) == (want.scheme.lower(), want.netloc.lower())
 
 
-def upstream_path(notebook: str, path: str) -> str:
+def upstream_path(session: str, path: str) -> str:
     """marimo's path for a proxied request, built from the route's decoded path, never the raw request target.
 
     `@` stays allowed inside the path: marimo serves virtual files under `/@file/`, and the path always
@@ -79,7 +79,7 @@ def upstream_path(notebook: str, path: str) -> str:
         or any(ord(c) < 32 or ord(c) == 127 for c in path)
     ):
         raise NotebooksError(404, "Not found.", "not_found")
-    return f"/workspaces/{notebook}/" + quote(path, safe=PATH_SAFE)
+    return f"/workspaces/{session}/" + quote(path, safe=PATH_SAFE)
 
 
 def proxy_headers(headers, workspace) -> dict[str, str]:
@@ -133,13 +133,13 @@ def create_app(
             await asyncio.sleep(min(30, 2 + attempt))
 
     async def reap():
-        """Stop the notebooks of owners with no credential left, then reconcile with the launcher."""
+        """Stop the sessions of owners with no credential left, then reconcile with the launcher."""
         owners = {w.owner_subject for w in launcher.workspaces.values()}
         await login.sweep(owners)
         credentials.prune()
         for subject in owners:
             if not credentials.available(subject):
-                LOG.info("Stopping the notebooks of an owner who is no longer signed in")
+                LOG.info("Stopping the sessions of an owner who is no longer signed in")
                 await launcher.stop_owner(subject)
         await launcher.reconcile()
 
@@ -179,8 +179,8 @@ def create_app(
         redoc_url=None,
         openapi_url="/api/v1/openapi.json",
         description=(
-            "Isolated per-user marimo notebooks for PyIceberg, DuckDB, Polars, Iceberg v3 and dlt. "
-            "Every notebook runs with a short-lived scoped personal Polaris token minted via Bridge v1.1 "
+            "Marimo notebooks for PyIceberg, DuckDB, Polars, Iceberg v3 and dlt, opened in isolated per-user "
+            "sessions. Every session runs with a short-lived scoped personal Polaris token minted via Bridge v1.1 "
             "`user-tokens`. Authenticate with a Keycloak bearer token (client iceberg-notebooks-mcp) or "
             "sign in with the browser. Every operation is also an MCP tool at /mcp."
         ),
@@ -330,11 +330,11 @@ def create_app(
         response.delete_cookie(COOKIE, httponly=True, secure=settings.secure, samesite="lax")
         return response
 
-    @app.get("/internal/notebooks/{notebook}/token", include_in_schema=False)
-    async def notebook_token(notebook: str, request: Request):
-        """Renew the notebook's scoped personal catalog token, only from that container's direct IP, with the
-        credentials of its owner: a browser session, else the newest bearer token they used here."""
-        workspace = launcher.workspaces.get(notebook)
+    @app.get("/internal/sessions/{session}/token", include_in_schema=False)
+    async def session_token(session: str, request: Request):
+        """Renew the session's scoped personal catalog token, only from that container's direct IP, with the
+        credentials of its owner: a browser sign-in, else the newest bearer token they used here."""
+        workspace = launcher.workspaces.get(session)
         supplied = request.headers.get("authorization", "")
         forwarded = "x-forwarded-for" in request.headers or "forwarded" in request.headers
         if (
@@ -344,22 +344,22 @@ def create_app(
             or not request.client
             or request.client.host != urlsplit(workspace.upstream).hostname
         ):
-            raise NotebooksError(401, "Notebook authorization required.", "unauthorized")
+            raise NotebooksError(401, "Session authorization required.", "unauthorized")
         return await services.renew_token(workspace, await credentials.caller(workspace.owner_subject))
 
     @app.api_route(
-        "/workspaces/{notebook}/{path:path}",
+        "/workspaces/{session}/{path:path}",
         methods=["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"],
         include_in_schema=False,
     )
-    async def notebook_proxy(notebook: str, path: str, request: Request):
+    async def session_proxy(session: str, path: str, request: Request):
         if request.method not in ("GET", "HEAD"):
             origin = request.headers.get("origin")
             if origin is not None and not same_origin(origin, settings.origin):
                 raise NotebooksError(403, "Invalid request origin.", "forbidden")
-        target = upstream_path(notebook, path)
+        target = upstream_path(session, path)
         owner = await login.caller(request.cookies.get(COOKIE))
-        workspace = await services.authorize_workspace(owner, notebook)
+        workspace = await services.authorize_workspace(owner, session)
         body = bytearray()
         async for chunk in request.stream():
             body.extend(chunk)
@@ -374,7 +374,7 @@ def create_app(
             )
         except httpx.HTTPError as exc:
             raise NotebooksError(
-                503, "This notebook has stopped or is unavailable. Open it again.", "unavailable"
+                503, "This session has stopped or is unavailable. Start it again.", "unavailable"
             ) from exc
         out_headers = {
             k: v
@@ -391,14 +391,14 @@ def create_app(
         }
         return Response(result.content, status_code=result.status_code, headers=out_headers)
 
-    @app.websocket("/workspaces/{notebook}/{path:path}")
-    async def notebook_socket(websocket: WebSocket, notebook: str, path: str):
+    @app.websocket("/workspaces/{session}/{path:path}")
+    async def session_socket(websocket: WebSocket, session: str, path: str):
         try:
             if not same_origin(websocket.headers.get("origin"), settings.origin):
                 raise NotebooksError(403, "Invalid request origin.", "forbidden")
-            target = upstream_path(notebook, path)
+            target = upstream_path(session, path)
             owner = await login.caller(websocket.cookies.get(COOKIE))
-            workspace = await services.authorize_workspace(owner, notebook)
+            workspace = await services.authorize_workspace(owner, session)
             url = workspace.upstream.replace("http://", "ws://", 1) + target
             if websocket.url.query:
                 url += "?" + websocket.url.query
@@ -412,7 +412,7 @@ def create_app(
             ) as upstream:
                 await websocket.accept(subprotocol=upstream.subprotocol)
 
-                async def to_notebook():
+                async def to_session():
                     while True:
                         message = await websocket.receive()
                         if message["type"] == "websocket.disconnect":
@@ -428,7 +428,7 @@ def create_app(
                         else:
                             await websocket.send_text(message)
 
-                tasks = [asyncio.create_task(to_notebook()), asyncio.create_task(to_browser())]
+                tasks = [asyncio.create_task(to_session()), asyncio.create_task(to_browser())]
                 try:
                     await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
                 finally:

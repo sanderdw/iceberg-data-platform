@@ -161,7 +161,7 @@ def main():
             connection.execute("INSTALL httpfs; INSTALL iceberg; LOAD httpfs; LOAD iceberg")
             connection.execute(f"CREATE SECRET polaris (TYPE iceberg, TOKEN {sql(access_token)})")
             connection.execute(
-                f"ATTACH {sql(database['id'])} AS lake (TYPE iceberg, ENDPOINT {sql(discovery['catalog']['uri'])}, "
+                f"ATTACH {sql(database['id'])} AS lake (TYPE iceberg, URI {sql(discovery['catalog']['uri'])}, "
                 "SECRET polaris, ACCESS_DELEGATION_MODE 'vended_credentials', SUPPORT_NESTED_NAMESPACES true)"
             )
             return connection

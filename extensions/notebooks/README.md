@@ -1,8 +1,8 @@
 # Notebooks (marimo) for the Iceberg Data Platform
 
 Interactive [marimo](https://marimo.io/) Python notebooks on a team's Iceberg databases and received shares,
-with eleven worked examples. Each notebook runs in an isolated container (a Pod on Kubernetes) and signs in
-as the person who started it, with a short-lived Polaris token scoped to one team and environment.
+with eleven worked examples. A person opens notebooks in a session: an isolated container (a Pod on Kubernetes)
+for one database that signs in as the person who started it, with a short-lived Polaris token scoped to one team and environment.
 
 This is an extension: its own Compose project (`iceberg-notebooks`) and Helm chart (`deploy/helm/iceberg-notebooks`,
 published as `oci://ghcr.io/sanderdw/charts/iceberg-notebooks`), dependencies, images, version and releases. It uses

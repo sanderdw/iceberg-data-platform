@@ -1,6 +1,6 @@
 {
   "name": "iceberg-platform-portal",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "private": true,
   "type": "module",
   "engines": {
@@ -29,7 +29,7 @@
     "promo:render": "node scripts/promo-render.mjs"
   },
   "devDependencies": {
-    "@playwright/test": "1.65.2"
+    "@playwright/test": "1.66.0"
   },
   "license": "Apache-2.0"
 }

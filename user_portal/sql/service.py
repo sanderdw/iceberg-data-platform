@@ -10,6 +10,7 @@ from dataclasses import replace
 
 from starlette.concurrency import run_in_threadpool
 
+from server.catalog_metadata import row_count
 from server.models import ENVIRONMENTS, ServiceError
 from user_portal.sql_worker.job import WorkerJob
 
@@ -258,10 +259,11 @@ class SqlService:
         snapshots = [
             {
                 "id": str(s.get("id", "")),
-                "timestampMs": s.get("timestampMs"),
-                "operation": s.get("operation"),
-                "totalRecords": s.get("totalRecords"),
-                "current": bool(s.get("current")),
+                "timestampMs": s.get("timestamp"),
+                "operation": (s.get("summary") or {}).get("operation"),
+                # Live rows: the records in the data files minus the position deletes.
+                "rowCount": row_count(s),
+                "current": s.get("id") == raw.get("currentSnapshotId"),
             }
             for s in (raw.get("snapshots") or [])
         ]
@@ -273,7 +275,8 @@ class SqlService:
             }
             for r in (raw.get("refs") or [])
         ]
-        sql_list = raw.get("sql") or []
+        version = next((v for v in raw.get("versions") or [] if v.get("id") == raw.get("currentVersionId")), {})
+        sql_list = [{"dialect": r.get("dialect"), "sql": r.get("sql")} for r in version.get("representations") or []]
         chosen_sql = next((r for r in sql_list if (r.get("dialect") or "").lower() == "duckdb"), None)
         if not chosen_sql and sql_list:
             chosen_sql = sql_list[0]
@@ -288,6 +291,7 @@ class SqlService:
             "formatVersion": raw.get("formatVersion"),
             "description": props.get("comment") or None,
             "columns": columns,
+            "rowCount": raw.get("rowCount"),
             "snapshots": snapshots,
             "refs": refs,
             "producer": raw.get("producer"),

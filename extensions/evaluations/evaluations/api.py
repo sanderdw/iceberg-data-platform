@@ -13,16 +13,17 @@ from .errors import EvalError
 # operationId → MCP tool name. tests/test_api.py keeps both sides complete.
 OPERATIONS = {
     "whoami": "whoami", "listEnvironments": "list_environments", "enableEnvironment": "enable_environment",
-    "disableEnvironment": "disable_environment", "listAgentModels": "list_agent_models",
+    "disableEnvironment": "disable_environment", "getAgentSetup": "get_agent_setup",
     "listQuestionSets": "list_question_sets", "getQuestionSet": "get_question_set",
     "createQuestionSet": "create_question_set", "updateQuestionSet": "update_question_set",
     "importQuestions": "import_questions", "deleteQuestionSet": "delete_question_set",
-    "runEvaluation": "run_evaluation", "compareLlmModels": "compare_llm_models",
-    "measureSemanticModel": "measure_semantic_model", "listRuns": "list_runs", "getRun": "get_run",
+    "runEvaluation": "run_evaluation", "runLlmComparison": "run_llm_comparison",
+    "runSemanticModelUplift": "run_semantic_model_uplift", "listRuns": "list_runs", "getRun": "get_run",
     "compareRuns": "compare_runs", "listSchedules": "list_schedules", "createSchedule": "create_schedule",
     "updateSchedule": "update_schedule", "deleteSchedule": "delete_schedule",
     "getLiveEvaluation": "get_live_evaluation", "updateLiveEvaluation": "update_live_evaluation",
-    "listReviews": "list_reviews", "updateReview": "update_review", "promoteReview": "promote_review",
+    "listReviews": "list_reviews", "updateReview": "update_review",
+    "addReviewToQuestionSet": "add_review_to_question_set",
 }
 
 EnvironmentName = Literal["development", "acceptance", "production"]
@@ -31,7 +32,7 @@ SetId = Annotated[str, PathParam(alias="questionSet", pattern=r"^qs-[a-f0-9]{24}
 RunId = Annotated[str, PathParam(pattern=r"^run-[a-f0-9]{24}$")]
 ScheduleId = Annotated[str, PathParam(pattern=r"^sch-[a-f0-9]{24}$")]
 ReviewId = Annotated[str, PathParam(pattern=r"^rev-[a-f0-9]{24}$")]
-LLM_HELP = "An LLM the agent should answer with, from list_agent_models' llmModels; empty for its default."
+LLM_HELP = "An LLM the agent should answer with, from get_agent_setup's llmModels; empty for its default."
 CRON_HELP = "Five-field cron expression in UTC, at most every 5 minutes, such as '0 6 * * 1'."
 TARGET_HELP = "The team database the results go to as Iceberg tables; empty for none."
 YAML_HELP = "The cases as pydantic-evals YAML; a change is a new version. See get_question_set for the format."
@@ -41,7 +42,7 @@ class Input(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
-class ModelRef(Input):
+class SemanticModelRef(Input):
     database: str = Field(pattern=r"^db-[a-f0-9]{32}$")
     namespace: list[str] = Field(min_length=1, max_length=20)
     name: str = Field(pattern=r"^[A-Za-z0-9_-]{1,256}$")
@@ -52,7 +53,7 @@ class QuestionSetInput(Input):
     environment: EnvironmentName = "development"
     name: str = Field(pattern=r"^[a-z][a-z0-9_-]{2,47}$")
     description: str = Field(default="", max_length=500)
-    model: ModelRef = Field(description="The semantic model the expected queries run on.")
+    semanticModel: SemanticModelRef = Field(description="The semantic model the expected queries run on.")
     yaml: str = Field(max_length=500_000, description=YAML_HELP)
     rubric: str = Field(default="", max_length=2000, description="What the LLM judge looks for.")
     targetDatabase: str = Field(default="", pattern=r"^(db-[a-f0-9]{32})?$", description=TARGET_HELP)
@@ -61,7 +62,8 @@ class QuestionSetInput(Input):
 class QuestionSetChange(Input):
     name: str | None = Field(default=None, pattern=r"^[a-z][a-z0-9_-]{2,47}$")
     description: str | None = Field(default=None, max_length=500)
-    model: ModelRef | None = Field(default=None, description="The semantic model the expected queries run on.")
+    semanticModel: SemanticModelRef | None = Field(default=None, description=(
+        "The semantic model the expected queries run on."))
     yaml: str | None = Field(default=None, max_length=500_000, description=YAML_HELP)
     rubric: str | None = Field(default=None, max_length=2000, description="What the LLM judge looks for.")
     targetDatabase: str | None = Field(default=None, pattern=r"^(db-[a-f0-9]{32})?$", description=TARGET_HELP)
@@ -77,9 +79,9 @@ class RunInput(Input):
     llmModel: str = Field(default="", max_length=200, description=LLM_HELP)
 
 
-class CompareInput(Input):
+class LlmComparisonInput(Input):
     llmModels: list[Annotated[str, Field(max_length=200)]] = Field(min_length=2, max_length=5, description=(
-        "The LLMs to compare, from list_agent_models' llmModels."))
+        "The LLMs to compare, from get_agent_setup's llmModels."))
 
 
 class ScheduleInput(Input):
@@ -111,7 +113,7 @@ class ReviewChange(Input):
     note: str | None = Field(default=None, max_length=500)
 
 
-class PromoteInput(Input):
+class AddReviewInput(Input):
     questionSet: str = Field(pattern=r"^qs-[a-f0-9]{24}$")
     name: str | None = Field(default=None, pattern=r"^[a-z0-9][a-z0-9_-]{0,59}$")
     expect: dict | None = Field(default=None, description=(
@@ -211,17 +213,17 @@ class SemanticModel(BaseModel):
 
 
 class AgentSemanticModel(BaseModel):
-    model: SemanticModel = Field(description="The reference a question set takes as its model.")
+    semanticModel: SemanticModel = Field(description="The reference a question set takes as its semanticModel.")
     name: str
     databaseName: str
     environment: str
     shared: bool = Field(description="Shared with the team by another team.")
 
 
-class AgentModels(BaseModel):
+class AgentSetup(BaseModel):
     semanticModels: list[AgentSemanticModel]
     llmModels: list[str] = Field(description="The LLMs a run may choose.")
-    schemaOnly: bool = Field(description="Whether measure_semantic_model's control arm is allowed.")
+    schemaOnly: bool = Field(description="Whether run_semantic_model_uplift's control arm is allowed.")
 
 
 class Run(BaseModel):
@@ -246,7 +248,7 @@ class Run(BaseModel):
     error: str | None
     arm: Literal["semantic", "control"] = Field(description=(
         "semantic: with the semantic model. control: the same LLM with only the table schemas."))
-    pair: str | None = Field(description="Shared by the two runs of measure_semantic_model.")
+    pair: str | None = Field(description="Shared by the two runs of run_semantic_model_uplift.")
 
 
 class RunList(BaseModel):
@@ -281,7 +283,7 @@ class RunDetail(Run):
     cases: list[CaseResult]
 
 
-class Measurement(BaseModel):
+class UpliftRuns(BaseModel):
     pair: str
     control: Run
     semantic: Run
@@ -326,7 +328,7 @@ class Comparison(BaseModel):
     change: Change
     cases: list[ComparedCase]
     uplift: Uplift | None = Field(default=None, description=(
-        "Only between the two runs of measure_semantic_model: what the semantic model adds."))
+        "Only between the two runs of run_semantic_model_uplift: what the semantic model adds."))
 
 
 class Schedule(BaseModel):
@@ -352,7 +354,7 @@ class QuestionSet(BaseModel):
     name: str
     description: str
     agent: str = Field(description="The agent under evaluation.")
-    model: SemanticModel
+    semanticModel: SemanticModel
     rubric: str
     targetDatabase: str | None
     version: int
@@ -420,24 +422,25 @@ class Review(BaseModel):
     askedAt: Timestamp
     question: str
     answer: str
-    model: SemanticModel
+    semanticModel: SemanticModel = Field(description="The semantic model the agent answered from.")
     queries: list[dict[str, Any]]
     llmModel: str | None
     traceId: str | None
     scores: dict[str, Score]
-    status: Literal["open", "dismissed", "promoted"]
+    status: Literal["open", "dismissed", "added"] = Field(description=(
+        "added: made a case of a question set (add_review_to_question_set)."))
     createdAt: Timestamp
     reviewedBy: str | None
     reviewedAt: Timestamp | None
     note: str | None
-    promotedTo: str | None = Field(description="<question set id>:<case name>, once promoted.")
+    addedTo: str | None = Field(description="<question set id>:<case name>, once added to a question set.")
 
 
 class ReviewList(BaseModel):
     reviews: list[Review]
 
 
-class Promotion(BaseModel):
+class AddedReview(BaseModel):
     review: Review
     case: str = Field(description="The new case's name.")
     questionSet: QuestionSetDetail
@@ -477,11 +480,11 @@ def router(services, caller_dependency):
     async def disable(team: TeamId, environment: EnvironmentName, caller: Caller):
         return await services.disable_environment(caller, team, environment)
 
-    @api.get("/teams/{team}/environments/{environment}/agent-models", operation_id="listAgentModels",
-             response_model=AgentModels, **shape,
+    @api.get("/teams/{team}/environments/{environment}/agent-setup", operation_id="getAgentSetup",
+             response_model=AgentSetup, **shape,
              summary="The semantic models the agent answers from for a team, and the LLMs a run may choose")
-    async def agent_models(team: TeamId, environment: EnvironmentName, caller: Caller):
-        return await services.agent_models(caller, team, environment)
+    async def agent_setup(team: TeamId, environment: EnvironmentName, caller: Caller):
+        return await services.agent_setup(caller, team, environment)
 
     @api.get("/question-sets", operation_id="listQuestionSets", response_model=QuestionSetList, **shape,
              summary="Question sets of your teams, with their last run")
@@ -522,16 +525,18 @@ def router(services, caller_dependency):
     async def run(question_set: SetId, caller: Caller, data: Annotated[RunInput | None, Body()] = None):
         return await services.run_evaluation(caller, question_set, (data or RunInput()).llmModel)
 
-    @api.post("/question-sets/{questionSet}/compare-llm-models", operation_id="compareLlmModels", status_code=202,
-              response_model=RunList, **shape, summary="One run per LLM, to compare them with compare_runs")
-    async def compare_llm_models(question_set: SetId, data: Annotated[CompareInput, Body()], caller: Caller):
-        return await services.compare_llm_models(caller, question_set, data.llmModels)
+    @api.post("/question-sets/{questionSet}/llm-comparison", operation_id="runLlmComparison", status_code=202,
+              response_model=RunList, **shape,
+              summary="Start one run per LLM, to compare them with compare_runs; each run costs LLM calls")
+    async def run_llm_comparison(question_set: SetId, data: Annotated[LlmComparisonInput, Body()], caller: Caller):
+        return await services.run_llm_comparison(caller, question_set, data.llmModels)
 
-    @api.post("/question-sets/{questionSet}/measure-semantic-model", operation_id="measureSemanticModel",
-              status_code=202, response_model=Measurement, **shape,
-              summary="What the semantic model adds: one run with it and one with only the table schemas")
-    async def measure(question_set: SetId, caller: Caller, data: Annotated[RunInput | None, Body()] = None):
-        return await services.measure_semantic_model(caller, question_set, (data or RunInput()).llmModel)
+    @api.post("/question-sets/{questionSet}/semantic-model-uplift", operation_id="runSemanticModelUplift",
+              status_code=202, response_model=UpliftRuns, **shape,
+              summary="Start two runs, with the semantic model and with only the table schemas, to see what it adds; "
+                      "both cost LLM calls")
+    async def run_uplift(question_set: SetId, caller: Caller, data: Annotated[RunInput | None, Body()] = None):
+        return await services.run_semantic_model_uplift(caller, question_set, (data or RunInput()).llmModel)
 
     @api.get("/question-sets/{questionSet}/runs", operation_id="listRuns", response_model=RunList, **shape,
              summary="Runs of a question set, newest first")
@@ -586,7 +591,7 @@ def router(services, caller_dependency):
     @api.get("/teams/{team}/environments/{environment}/reviews", operation_id="listReviews",
              response_model=ReviewList, **shape, summary="Live conversations that failed a check, newest first")
     async def reviews(team: TeamId, environment: EnvironmentName, caller: Caller,
-                      status: Annotated[Literal["open", "dismissed", "promoted"] | None, Query()] = None,
+                      status: Annotated[Literal["open", "dismissed", "added"] | None, Query()] = None,
                       limit: Annotated[int, Query(ge=1, le=500)] = 100):
         return await services.list_reviews(caller, team, environment, status, limit)
 
@@ -595,10 +600,11 @@ def router(services, caller_dependency):
     async def update_review(review: ReviewId, data: Annotated[ReviewChange, Body()], caller: Caller):
         return await services.update_review(caller, review, data.status, data.note)
 
-    @api.post("/reviews/{review}/promote", operation_id="promoteReview", response_model=Promotion, **shape,
-              summary="Turn a reviewed conversation into a case of a question set")
-    async def promote(review: ReviewId, data: Annotated[PromoteInput, Body()], caller: Caller):
-        return await services.promote_review(caller, review, data.questionSet, data.name, data.expect)
+    @api.post("/reviews/{review}/add-to-question-set", operation_id="addReviewToQuestionSet",
+              response_model=AddedReview, **shape,
+              summary="Turn a reviewed conversation into a case of a question set, as a new version")
+    async def add_to_question_set(review: ReviewId, data: Annotated[AddReviewInput, Body()], caller: Caller):
+        return await services.add_review_to_question_set(caller, review, data.questionSet, data.name, data.expect)
 
     return api
 

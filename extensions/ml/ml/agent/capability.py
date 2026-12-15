@@ -360,14 +360,15 @@ class Teaching(AbstractCapability[MlDeps]):
             return ToolReturn(return_value=profile_for_llm(found), metadata=[snapshot(state)])
 
         @toolset.tool
-        async def get_profile(ctx: RunContext[MlDeps], run: Annotated[str | None, Field(
-                pattern=r"^run-[a-f0-9]{24}$")] = None) -> Any:
-            """The current profile (or another profile run): columns, findings and the drafted plan."""
-            run = run or ctx.deps.state.profile
-            if not run:
+        async def get_profile(ctx: RunContext[MlDeps], profile: Annotated[str | None, Field(
+                pattern=r"^run-[a-f0-9]{24}$", description="The profile's id (as profile_with_target returns it); "
+                                                           "the current profile when left out.")] = None) -> Any:
+            """The current profile (or another one): columns, findings and the drafted plan."""
+            profile = profile or ctx.deps.state.profile
+            if not profile:
                 return {"error": "There is no profile yet. Choose a table with select_table.", "code": "no_profile"}
             try:
-                return profile_for_llm(await ctx.deps.services.get_profile(ctx.deps.caller, run, wait=60))
+                return profile_for_llm(await ctx.deps.services.get_profile(ctx.deps.caller, profile, wait=60))
             except MlError as exc:
                 return failure(exc)
 

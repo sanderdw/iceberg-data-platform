@@ -1,9 +1,10 @@
 """Stamp the Bridge table-property conventions (contracts/bridge/v1/table-properties.md) after a load.
 
 dlt's own `iceberg_table_properties` apply only when a table is created, so every run commits the
-producer, run and quality properties itself: a metadata-only commit with the run's write token.
+producer, lineage, run and quality properties itself: a metadata-only commit with the run's write token.
 """
 
+import json
 from datetime import UTC, datetime
 
 from runner.iceberg_io import commit_with_retry
@@ -29,6 +30,9 @@ def properties(job, table, rows, load_id, version, cursor, now):
         PREFIX + "producer.run-id": load_id,
         PREFIX + "producer.run-at": now,
         PREFIX + "producer.node": f"{job['sourceType']}.{table}",
+        # The source system by its type and the ingestion's name: never its URL, host, address or a secret.
+        PREFIX + "lineage.source": json.dumps({"type": job["sourceType"], "name": job["ingestionName"]},
+                                              separators=(",", ":")),
         PREFIX + "quality.status": "pass" if rows else "warn",
         PREFIX + "quality.summary": f"{rows:,} rows loaded by dlt" if rows else "No new rows in this run",
         PREFIX + "quality.checked-at": now,

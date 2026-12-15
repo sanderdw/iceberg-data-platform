@@ -12,8 +12,12 @@ services:
       context: .
       dockerfile: user_portal/Dockerfile
     user: "10001:10001"
+    volumes:
+      - mcp-quality:/data/mcp-quality
     environment:
       <<: *otel-env
+      MCP_QUALITY: ${MCP_QUALITY:-false}
+      MCP_QUALITY_DIR: /data/mcp-quality
       OIDC_ISSUER: ${OIDC_ISSUER:?Run scripts.setup first}
       OIDC_INTERNAL_ISSUER: http://keycloak:8080/realms/iceberg
       OIDC_CLIENT_ID: iceberg-users
@@ -106,3 +110,6 @@ networks:
   sql:
     external: true
     name: iceberg-platform_sql
+
+volumes:
+  mcp-quality:

@@ -1,7 +1,7 @@
 {
   "name": "iceberg-conversationalbi-runtime",
   "private": true,
-  "version": "0.2.0",
+  "version": "0.2.1",
   "type": "module",
   "scripts": {
     "start": "node server.mjs"
@@ -12,9 +12,9 @@
   },
   "overrides": {
     "zod": "4.6.7",
-    "@hono/node-server": "2.1.11",
+    "@hono/node-server": "2.1.13",
     "graphql-scalars": "2.0.1",
-    "undici": "6.29.1",
+    "undici": "6.29.2",
     "@fastify/busboy": "3.2.7",
     "cross-spawn": "7.1.2"
   }

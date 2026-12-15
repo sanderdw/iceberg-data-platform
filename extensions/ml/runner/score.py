@@ -58,7 +58,7 @@ def view_pieces(catalog, job, token, identifier):
     connection.execute("LOAD httpfs; LOAD iceberg; SET TimeZone = 'UTC'")
     connection.execute(f"CREATE SECRET polaris (TYPE iceberg, TOKEN {quoted(token)})")
     connection.execute(f"ATTACH {quoted(job['source']['database'])} AS lakehouse (TYPE iceberg, "
-                       f"ENDPOINT {quoted(job['catalogUri'])}, SECRET polaris, ACCESS_DELEGATION_MODE 'none', "
+                       f"URI {quoted(job['catalogUri'])}, SECRET polaris, ACCESS_DELEGATION_MODE 'none', "
                        "SUPPORT_NESTED_NAMESPACES true, READ_ONLY)")
     sql, default, version, _ = sources.view_definition(catalog, identifier)
     for i, (schema, name) in enumerate(sources.view_tables(connection, sql)):
@@ -81,13 +81,22 @@ def by_column(values, origin, columns):
 
 
 def schema_for(bundle, source_schema, keys):
-    fields = [source_schema.field(k) for k in keys]
     prediction = pa.string() if bundle["problem"] == "classification" else pa.float64()
-    fields += [pa.field("prediction", prediction), pa.field("probability", pa.float64())]
+    fields = [pa.field("prediction", prediction), pa.field("probability", pa.float64())]
     for i in range(1, REASONS + 1):
         fields += [pa.field(f"reason_{i}", pa.string()), pa.field(f"reason_{i}_effect", pa.float64())]
     fields += [pa.field("model_id", pa.string()), pa.field("scored_at", pa.timestamp("us", tz="UTC"))]
-    return pa.schema(fields)
+    # Keep generated names stable and leave room for keys already named source_<name>.
+    used = {field.name.casefold() for field in fields}
+    original = {key.casefold() for key in keys}
+    carried = []
+    for key in keys:
+        name = key
+        while name.casefold() in used or (name != key and name.casefold() in original):
+            name = "source_" + name
+        used.add(name.casefold())
+        carried.append(source_schema.field(key).with_name(name))
+    return pa.schema([*carried, *fields])
 
 
 def predict_piece(bundle, preprocessing, batch, keys, schema, threshold, now, booster):
@@ -109,7 +118,7 @@ def predict_piece(bundle, preprocessing, batch, keys, schema, threshold, now, bo
     effects = by_column(models.contributions(candidate, bundle["fitted"], X, problem, classes, chosen, booster),
                         preprocessing.origin, columns)
     top = np.argsort(-np.abs(effects), axis=1)[:, :REASONS]
-    out = {k: table.column(k) for k in keys}
+    out = {schema.field(i).name: table.column(key) for i, key in enumerate(keys)}
     out["prediction"] = pa.array(labels.tolist() if problem == "classification" else labels.astype(float),
                                  schema.field("prediction").type)
     out["probability"] = pa.array(np.where(np.isnan(probability), None, probability).tolist(), pa.float64())
@@ -331,7 +340,9 @@ def score(job, token, catalogs, log):
     booster = models.booster_of(bundle["fitted"]) if bundle["candidate"] == "xgboost" else None
     threshold = model.get("threshold") if model.get("threshold") is not None else (bundle.get("threshold") or 0.5)
     reader, snapshot, source_schema = pieces(catalogs(job["source"]["database"]), job, token)
-    keys = [k for k in job.get("keys") or [] if k in source_schema.names]
+    # A time-split model's predictions keep their moment, so each one can be joined back to its day.
+    keys = list(dict.fromkeys([*(job.get("keys") or []), *([job["timeColumn"]] if job.get("timeColumn") else [])]))
+    keys = [k for k in keys if k in source_schema.names]
     missing = [c for c in preprocessing.columns() if c not in source_schema.names]
     for column in missing:
         findings.add("COLUMN_MISSING", column=column, evidence={"columns": len(preprocessing.columns())},

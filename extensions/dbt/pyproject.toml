@@ -1,13 +1,13 @@
 [project]
 name = "iceberg-dbt"
-version = "0.2.0"
+version = "0.2.1"
 description = "dbt v2 pipelines for the Iceberg Data Platform: an API and MCP server for agents, and pipeline visualization"
 readme = "README.md"
 license = "Apache-2.0"
 license-files = ["LICENSE", "NOTICE"]
 requires-python = ">=3.14"
 dependencies = [
-  "fastapi==0.165.0",
+  "fastapi==0.168.1",
   "uvicorn[standard]>=0.55.0",
   "httpx>=0.29.0",
   "joserfc>=1.8.0",
@@ -19,18 +19,18 @@ dependencies = [
 [dependency-groups]
 # OpenTelemetry export, used only when OTEL_EXPORTER_OTLP_ENDPOINT is set.
 otel = [
-  "opentelemetry-sdk>=1.45.3",
-  "opentelemetry-exporter-otlp-proto-http>=1.45.3",
-  "opentelemetry-instrumentation-fastapi>=0.66b3",
-  "opentelemetry-instrumentation-httpx>=0.66b3",
-  "opentelemetry-instrumentation-logging>=0.66b3",
+  "opentelemetry-sdk>=1.46.1",
+  "opentelemetry-exporter-otlp-proto-http>=1.46.1",
+  "opentelemetry-instrumentation-fastapi>=0.67b1",
+  "opentelemetry-instrumentation-httpx>=0.67b1",
+  "opentelemetry-instrumentation-logging>=0.67b1",
 ]
 # The launcher is the only component with the Docker socket.
 launcher = ["docker==7.2.0"]
 # The isolated run image: dbt v2 OSS with its DuckDB driver and extensions, PyIceberg for metadata and
 # PyYAML for the project's semantic models.
 runner = [
-  "dbt-oss==2.0.11",
+  "dbt-oss==2.0.15",
   "duckdb==2.0.1",
   "pyiceberg>=0.12.0",
   "pyyaml>=6.0.4",

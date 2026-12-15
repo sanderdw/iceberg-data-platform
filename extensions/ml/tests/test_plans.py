@@ -69,6 +69,8 @@ def test_validation_reads_the_profiles_findings(stack):
     missing = stack.call("POST", "/plans/validate", json={"document": {**document, "target": "nope"},
                                                           "profile": run["id"]}).json()
     assert not missing["valid"] and missing["problems"][0]["field"] == "target"
+    unknown = stack.call("POST", "/plans/validate", json={"document": document, "profile": "run-" + "0" * 24})
+    assert (unknown.status_code, unknown.json()["code"]) == (422, "invalid_profile")
     # What is done today is a column with the target's own answers; a number is not, for a yes/no target.
     today = stack.call("POST", "/plans/validate", json={
         "document": {**document, "currentPractice": {"column": "monthly_fee"}}, "profile": run["id"]}).json()

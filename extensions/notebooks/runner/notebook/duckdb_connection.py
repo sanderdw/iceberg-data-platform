@@ -301,7 +301,7 @@ def connect_duckdb(namespace, table, *, read_only=True, missing_ok=False):
         # vended by Polaris for this user and this table; no static S3 keys are used.
         connection.execute(f"""
             ATTACH {sql_literal(warehouse)} AS lakehouse (
-                TYPE iceberg, ENDPOINT {sql_literal(proxy.endpoint)}, SECRET polaris,
+                TYPE iceberg, URI {sql_literal(proxy.endpoint)}, SECRET polaris,
                 ACCESS_DELEGATION_MODE 'none', SUPPORT_NESTED_NAMESPACES true{", READ_ONLY" if read_only else ""}
             )
         """)

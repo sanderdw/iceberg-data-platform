@@ -4,21 +4,21 @@ import { remember } from "../registry";
 import { FindingCard } from "./Findings";
 import { Notice } from "./Icon";
 
-// show_profile: the table as machine learning sees it. Loads the profile by run id; the numbers come from the API.
+// show_profile: the table as machine learning sees it. Loads the profile by its id; the numbers come from the API.
 const ROLES: Record<string, string> = {
   feature: "input", target: "target", identifier: "identifier · left out", constant: "constant · left out",
   mostly_missing: "mostly missing · left out", text: "free text · left out", leakage: "leaks the answer · left out",
   known_after: "known only afterwards · left out", entity: "entity · for the split", unsupported: "not supported",
 };
 
-export function useProfile(run?: string) {
+export function useProfile(id?: string) {
   const [profile, setProfile] = useState<Profile>();
   const [error, setError] = useState<string>();
   useEffect(() => {
-    if (!run || !/^run-[a-f0-9]{24}$/.test(run)) return;
+    if (!id || !/^run-[a-f0-9]{24}$/.test(id)) return;
     let live = true;
     setError(undefined);
-    const load = (wait: number) => api<Profile>(`/api/v1/profiles/${run}?wait=${wait}`).then((found) => {
+    const load = (wait: number) => api<Profile>(`/api/v1/profiles/${id}?wait=${wait}`).then((found) => {
       if (!live) return;
       setProfile(found);
       remember(found.findings);
@@ -26,12 +26,12 @@ export function useProfile(run?: string) {
     }, (e: Error) => live && setError(e.message));
     void load(10);
     return () => { live = false; };
-  }, [run]);
+  }, [id]);
   return { profile, error };
 }
 
-export function ProfileCard({ run }: { run?: string }) {
-  const { profile, error } = useProfile(run);
+export function ProfileCard({ profile: id }: { profile?: string }) {
+  const { profile, error } = useProfile(id);
   if (error) return <section className="gen-card problem"><Notice error>{error}</Notice></section>;
   if (profile && !profile.table && profile.run.error) return <section className="gen-card problem"><Notice error>{profile.run.error}</Notice></section>;
   if (!profile || !profile.table) {

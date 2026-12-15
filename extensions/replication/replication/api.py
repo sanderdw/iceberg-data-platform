@@ -17,7 +17,7 @@ OPERATIONS = {
     "listReplications": "list_replications", "getReplication": "get_replication",
     "validateReplication": "validate_replication", "createReplication": "create_replication",
     "updateReplication": "update_replication", "deleteReplication": "delete_replication",
-    "setReplicationSecrets": "set_replication_secrets", "checkSource": "check_source",
+    "setSecrets": "set_secrets", "checkSource": "check_source",
     "runReplication": "run_replication", "listRuns": "list_runs",
     "getRun": "get_run", "getRunLogs": "get_run_logs", "cancelRun": "cancel_run", "setSchedule": "set_schedule",
     "deleteSchedule": "delete_schedule",
@@ -32,7 +32,7 @@ SOURCE_HELP = ("The source connection for the source type, as list_templates sho
                "username, password, tls (verify-full, verify-ca, require, disable), optional caCertificate (PEM, "
                "for a source whose certificate no public CA signed), and slot and publication for change data "
                "capture. Secret values never go "
-               "here: refer to them as \"$secret:<name>\" and set them with set_replication_secrets.")
+               "here: refer to them as \"$secret:<name>\" and set them with set_secrets.")
 WAIT_HELP = "Seconds to wait for the run to finish. The answer is the run as it is then, final or not."
 TABLES_HELP = ("Source tables keyed by schema.table: mode cdc (change data capture), incremental (needs cursor) or "
                "full_refresh; optional table (the Iceberg table name), partition (such as \"/{created_at,month}\") and "
@@ -232,8 +232,10 @@ class RunItem(BaseModel):
 
 
 class Run(RunItem):
-    results: list[dict[str, Any]] = Field(description="Per table: name, table, records written, rows replaced or "
-                                                      "deleted, and delete files. Empty until the run has results.")
+    results: list[dict[str, Any]] = Field(description=(
+        "Per table: name (the source table), its catalog address database (the database id), namespace and table "
+        "for the user portal's describe_table and preview_rows, records written, rows replaced or deleted, and "
+        "delete files. Empty until the run has results."))
 
 
 class RunList(BaseModel):
@@ -397,11 +399,11 @@ def router(services, caller_dependency):
             alias="confirmName", max_length=64, description="The replication's exact name.")]):
         return await services.delete_replication(caller, replication, confirm_name)
 
-    @api.patch("/replications/{replication}/secrets", operation_id="setReplicationSecrets",
+    @api.patch("/replications/{replication}/secrets", operation_id="setSecrets",
                response_model=Replication, **shape,
                summary="Set or remove a replication's secrets; they are never returned (team administrators)")
     async def set_secrets(replication: ReplicationId, data: Annotated[SecretsInput, Body()], caller: Caller):
-        return await services.set_replication_secrets(caller, replication, data.secrets)
+        return await services.set_secrets(caller, replication, data.secrets)
 
     @api.post("/replications/{replication}/check", operation_id="checkSource", response_model=SourceCheck, **shape,
               summary="Connect to the source: OLake's checks and the tables it can replicate (writers)")

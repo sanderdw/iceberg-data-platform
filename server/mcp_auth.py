@@ -80,8 +80,8 @@ def current_access():
     return access
 
 
-def mcp_server(name, oidc, client_id, *, title, instructions):
-    return MCPServer(
+def mcp_server(name, oidc, client_id, *, title, instructions, server_class=MCPServer):
+    return server_class(
         name,
         title=title,
         instructions=instructions,

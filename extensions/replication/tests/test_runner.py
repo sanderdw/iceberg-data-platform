@@ -145,6 +145,20 @@ def test_messages_state_and_counts():
     assert not any(word in key for key in values for word in ("token", "secret", "password"))
 
 
+def test_tables_name_their_source_system_without_its_address():
+    """lineage.source is the source type and the replication's name, as compact JSON, and nothing of the source's
+    connection: no host, port, database, user, password or secret reference."""
+    values = publish.properties(job(replicationName="crm-orders"), "public.orders",
+                                publish.counts({}, 0), "0/1A", "v1.2.0", "now")
+    written = values["iceberg-data-platform.lineage.source"]
+    assert written == '{"type":"postgres","name":"crm-orders"}'
+    assert json.loads(written) == {"type": "postgres", "name": "crm-orders"}
+    source = job()["source"]
+    for value in (source["host"], str(source["port"]), f"\"{source['database']}\"", source["username"],
+                  source["password"], PASSWORD):
+        assert value not in written
+
+
 @pytest.fixture
 def work(tmp_path, monkeypatch):
     fake = tmp_path / "olake"

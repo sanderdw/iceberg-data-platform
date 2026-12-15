@@ -1,4 +1,4 @@
-"""Store Apache Ossie semantic models in Polaris with the notebook owner's own token.
+"""Store Apache Ossie semantic models in Polaris with the session owner's own token.
 
 Polaris keeps a semantic model beside the tables it describes, in a namespace, and authorizes it
 like a table (Polaris privileges SEMANTIC_MODEL_*; a writer role can change models). The API is
@@ -17,8 +17,8 @@ from notebook.duckdb_connection import _catalog, refresh_table_credentials, tabl
 SPEC_VERSION = "0.3.0.dev0"
 
 
-class NotebookAuth(httpx.Auth):
-    """Sign every request with the notebook owner's current token, which `access_token` caches."""
+class SessionAuth(httpx.Auth):
+    """Sign every request with the session owner's current token, which `access_token` caches."""
 
     def auth_flow(self, request):
         request.headers["Authorization"] = f"Bearer {access_token()}"
@@ -45,7 +45,7 @@ def explain(response, name):
         406: "Semantic models are switched off. An administrator sets POLARIS_SEMANTIC_MODELS=true in .env.",
         409: f"Semantic model {name!r} already exists or was changed by someone else.",
         400: f"Polaris rejected {name!r}. Names use letters, digits, hyphens and underscores.",
-        401: "Your session expired. Reload the notebook from the portal.",
+        401: "Your sign-in expired. Sign in to Notebooks again and reload the notebook.",
     }
     return messages.get(status, f"Polaris could not handle semantic model {name!r} (HTTP {status}).")
 
@@ -60,7 +60,7 @@ class SemanticModels:
     def connect(cls, namespace):
         with httpx.Client(timeout=30) as discovery:
             _, endpoint, warehouse, *_ = _catalog(discovery)
-        client = httpx.Client(timeout=30, auth=NotebookAuth())
+        client = httpx.Client(timeout=30, auth=SessionAuth())
         base = (
             f"{endpoint}/polaris/v1/{quote(warehouse, safe='')}"
             f"/namespaces/{quote(chr(31).join(namespace), safe='')}/semantic-models"
@@ -115,9 +115,9 @@ class SemanticModels:
     def create(self, name, model):
         return self.send("POST", body={"name": name, "document": self.document(model)}).json()["entity-version"]
 
-    def update(self, name, model, entity_version):
-        """Replace the model only if nobody changed it since `entity_version` was read."""
-        body = {"document": self.document(model), "entity-version": entity_version}
+    def update(self, name, model, expected_version):
+        """Replace the model only if nobody changed it since `expected_version` was read."""
+        body = {"document": self.document(model), "entity-version": expected_version}
         return self.send("PUT", name, body).json()["entity-version"]
 
     def publish(self, name, model):

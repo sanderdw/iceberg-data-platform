@@ -286,6 +286,10 @@ def test_user_portal_sql_api_end_to_end():
             "/api/sql/catalog/objects?database=grid_assets&namespace=raw&name=substations&kind=table"
         )
         assert obj.status_code == 200 and obj.json()["columns"][0]["name"] == "id"
+        # The drawer's snapshots carry their operation, time and live row count.
+        assert obj.json()["rowCount"] == 3
+        assert obj.json()["snapshots"] == [{"id": "9007199254740993", "timestampMs": 1700000000000,
+                                            "operation": "append", "rowCount": 3, "current": True}]
 
         # Reader denied write mode & DML
         assert client.post(

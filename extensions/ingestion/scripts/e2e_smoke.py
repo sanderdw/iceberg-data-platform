@@ -12,7 +12,7 @@ serves on the host as host.docker.internal:
 It loads both twice, to prove that incremental state carries over and merge does not duplicate
 rows, reads the tables back as the team's automation principal (a Bridge read token), checks the
 Produced-by properties, and checks that a run cannot resolve the platform's internal services.
-The pipelines are removed at the end; their tables stay.
+The ingestions are removed at the end; their tables stay.
 """
 
 import asyncio
@@ -164,8 +164,8 @@ def catalog(env, platform, team, warehouse):
                         **{"header.X-Iceberg-Access-Delegation": "vended-credentials"})
 
 
-async def run(agent, pipeline, **arguments):
-    result = await agent.call("run_pipeline", pipeline=pipeline, wait=600, **arguments)
+async def run(agent, ingestion, **arguments):
+    result = await agent.call("run_ingestion", ingestion=ingestion, wait=600, **arguments)
     if result["status"] != "success":
         logs = await agent.call("get_run_logs", run=result["id"], limit=80)
         raise AssertionError(f"Run failed: {result['error']}\n" + "\n".join(logs["lines"]))
@@ -209,21 +209,27 @@ async def main():
                 "incremental": {"cursor_path": "updated_at", "start_param": "since"}}}],
         }
         resources = {"customers": {"writeDisposition": "merge", "primaryKey": ["id"]}}
-        checked = await reader.call("validate_pipeline", source_type="rest_api", source=source, resources=resources)
+        checked = await reader.call("validate_ingestion", source_type="rest_api", source=source, resources=resources)
         assert checked["valid"] and checked["secretsNeeded"] == ["token"], checked
-        await writer.refused("create_pipeline", "forbidden_role", team=team, name="api", database=database["id"],
+        await writer.refused("create_ingestion", "forbidden_role", team=team, name="api", database=database["id"],
                              namespace=namespace, source_type="rest_api", source=source, resources=resources)
-        api = await admin.call("create_pipeline", team=team, name=f"{namespace} api", database=database["id"],
+        api = await admin.call("create_ingestion", team=team, name=f"{namespace} api", database=database["id"],
                                namespace=namespace, source_type="rest_api", source=source, resources=resources)
         created.append(api)
-        await writer.refused("run_pipeline", "secrets_missing", pipeline=api["id"])
-        await writer.refused("set_pipeline_secrets", "forbidden_role", pipeline=api["id"],
+        await writer.refused("run_ingestion", "secrets_missing", ingestion=api["id"])
+        await writer.refused("set_secrets", "forbidden_role", ingestion=api["id"],
                              secrets={"token": API_TOKEN})
-        await admin.call("set_pipeline_secrets", pipeline=api["id"], secrets={"token": API_TOKEN})
-        await reader.refused("run_pipeline", "forbidden_role", pipeline=api["id"])
+        await admin.call("set_secrets", ingestion=api["id"], secrets={"token": API_TOKEN})
+        await reader.refused("run_ingestion", "forbidden_role", ingestion=api["id"])
+
+        # A preview fetches the first page and writes nothing; it is recorded as a run.
+        preview = await writer.call("preview_ingestion", ingestion=api["id"], limit=2)
+        shown = {t["table"]: t for t in preview["tables"]}
+        assert preview["status"] == "success" and len(shown["customers"]["rows"]) == 2, preview
+        assert shown["customers"]["database"] == database["id"] and shown["customers"]["namespace"] == namespace
 
         first = await run(writer, api["id"])
-        rows = {t["name"]: t["rows"] for t in first["results"]}
+        rows = {t["table"]: t["rows"] for t in first["results"]}
         assert rows["customers"] == 5 and rows.get("customers__tags") == 5, rows
         assert first["summary"]["published"]["errors"] == [], first["summary"]["published"]
         logs = await reader.call("get_run_logs", run=first["id"], limit=2000)
@@ -236,7 +242,7 @@ async def main():
         REQUESTS.clear()
         second = await run(writer, api["id"])
         assert any("since=2026-10-05" in r for r in REQUESTS), REQUESTS
-        assert {t["name"]: t["rows"] for t in second["results"]}["customers"] == 2, second["results"]
+        assert {t["table"]: t["rows"] for t in second["results"]}["customers"] == 2, second["results"]
 
         tables = catalog(env, platform, team, database["id"])
         listed = {name for _, name in tables.list_tables(namespace)}
@@ -247,10 +253,12 @@ async def main():
         assert "customer 2, renamed" in data["name"].to_pylist()
         properties = customers.properties
         assert properties[PRODUCER] == "dlt" and properties[f"{PRODUCER}.url"] == api["url"], properties
+        assert json.loads(properties["iceberg-data-platform.lineage.source"]) == {
+            "type": "rest_api", "name": api["name"]}, properties
         assert properties[f"{PRODUCER}.run-id"] == second["summary"]["loadId"], properties
         uuid = customers.metadata.table_uuid
         third = await run(writer, api["id"], full_refresh=True)
-        assert {t["name"]: t["rows"] for t in third["results"]}["customers"] == 6
+        assert {t["table"]: t["rows"] for t in third["results"]}["customers"] == 6
         reloaded = tables.load_table((namespace, "customers"))
         assert reloaded.metadata.table_uuid == uuid and reloaded.scan().to_arrow().num_rows == 6
         print("rest api: incremental, merge without duplicates, full refresh with the same table")
@@ -260,33 +268,33 @@ async def main():
 
         # A run reaches only the catalog, storage and the sources: never the platform's own services.
         for host in ("bridge:3005", "keycloak:8080", "postgres:5432"):
-            probe = await admin.call("create_pipeline", team=team, name=f"{namespace} probe {host.split(':')[0]}",
+            probe = await admin.call("create_ingestion", team=team, name=f"{namespace} probe {host.split(':')[0]}",
                                      database=database["id"], namespace=namespace, source_type="rest_api",
                                      source={"client": {"base_url": f"http://{host}/"},
                                              "resources": [{"name": "probe", "endpoint": {"path": "x"}}]})
             created.append(probe)
-            result = await writer.call("run_pipeline", pipeline=probe["id"], wait=600)
+            result = await writer.call("run_ingestion", ingestion=probe["id"], wait=600)
             assert result["status"] == "failed", result
             lines = "\n".join((await reader.call("get_run_logs", run=result["id"], limit=200))["lines"])
             assert re.search(r"(?i)resolve|name or service|getaddrinfo|refused", lines), lines[-2000:]
         print("runs cannot resolve bridge, keycloak or postgres")
 
-        schedule = await admin.call("set_schedule", pipeline=api["id"], cron="0 5 * * *")
+        schedule = await admin.call("set_schedule", ingestion=api["id"], cron="0 5 * * *")
         assert schedule["enabled"] and schedule["nextRunAt"].endswith("Z"), schedule
-        await writer.refused("delete_schedule", "forbidden_role", pipeline=api["id"])
-        await admin.call("delete_schedule", pipeline=api["id"])
+        await writer.refused("delete_schedule", "forbidden_role", ingestion=api["id"])
+        await admin.call("delete_schedule", ingestion=api["id"])
 
         # The REST API gives the same answers.
         async with httpx.AsyncClient(headers={"Authorization": f"Bearer {accounts['reader']}"}) as rest:
-            detail = (await rest.get(f"{origin}/api/v1/pipelines/{api['id']}")).json()
+            detail = (await rest.get(f"{origin}/api/v1/ingestions/{api['id']}")).json()
             assert detail["secretsSet"] == ["token"] and API_TOKEN not in json.dumps(detail), detail
-            listed = (await rest.get(f"{origin}/api/v1/pipelines/{api['id']}/runs", params={"limit": 2})).json()
+            listed = (await rest.get(f"{origin}/api/v1/ingestions/{api['id']}/runs", params={"limit": 2})).json()
             assert [r["id"] for r in listed["runs"]] == [third["id"], second["id"]], listed
             assert (await rest.get(f"{origin}/api/v1/runs/{third['id']}")).json() == third
 
-        for pipeline in created:
-            deleted = await admin.call("delete_pipeline", pipeline=pipeline["id"], confirm_name=pipeline["name"])
-            assert deleted["deleted"] and deleted["pipeline"] == pipeline["id"], deleted
+        for ingestion in created:
+            deleted = await admin.call("delete_ingestion", ingestion=ingestion["id"], confirm_name=ingestion["name"])
+            assert deleted["deleted"] and deleted["ingestion"] == ingestion["id"], deleted
     server.shutdown()
     print("Ingestion e2e passed: roles, secrets, REST API and PostgreSQL loads, incremental state, merge, full "
           "refresh, table properties and network isolation.")
@@ -300,22 +308,22 @@ async def postgres(env, admin, writer, team, database, namespace, tables, create
     db.run("DROP TABLE IF EXISTS orders")
     db.run("CREATE TABLE orders (id integer primary key, amount numeric(10,2), updated_at timestamptz not null)")
     db.run("INSERT INTO orders VALUES (1, 10, '2026-10-01'), (2, 20, '2026-10-02'), (3, 30, '2026-10-03')")
-    pipeline = await admin.call(
-        "create_pipeline", team=team, name=f"{namespace} postgres", database=database["id"], namespace=namespace,
+    ingestion = await admin.call(
+        "create_ingestion", team=team, name=f"{namespace} postgres", database=database["id"], namespace=namespace,
         source_type="sql_database",
         source={"dialect": "postgresql", "host": "host.docker.internal", "port": port, "database": "e2e",
                 "username": "e2e", "password": "$secret:password", "tls": "disable",
                 "tables": [{"name": "orders", "incremental": {"cursor": "updated_at"}}]},
         resources={"orders": {"writeDisposition": "merge", "primaryKey": ["id"]}})
-    created.append(pipeline)
-    await admin.call("set_pipeline_secrets", pipeline=pipeline["id"], secrets={"password": "e2e-password"})
-    first = await run(writer, pipeline["id"])
-    assert {t["name"]: t["rows"] for t in first["results"]}["orders"] == 3, first["results"]
+    created.append(ingestion)
+    await admin.call("set_secrets", ingestion=ingestion["id"], secrets={"password": "e2e-password"})
+    first = await run(writer, ingestion["id"])
+    assert {t["table"]: t["rows"] for t in first["results"]}["orders"] == 3, first["results"]
     db.run("UPDATE orders SET amount = 25, updated_at = '2026-10-05' WHERE id = 2")
     db.run("INSERT INTO orders VALUES (4, 40, '2026-10-06')")
-    second = await run(writer, pipeline["id"])
+    second = await run(writer, ingestion["id"])
     # The cursor's last row comes again (dlt deduplicates it), plus the changed and the new row.
-    assert {t["name"]: t["rows"] for t in second["results"]}["orders"] <= 3, second["results"]
+    assert {t["table"]: t["rows"] for t in second["results"]}["orders"] <= 3, second["results"]
     orders = tables.load_table((namespace, "orders")).scan().to_arrow()
     assert orders.num_rows == 4 and sorted(orders["id"].to_pylist()) == [1, 2, 3, 4], orders.num_rows
     db.close()

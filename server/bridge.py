@@ -41,7 +41,7 @@ from .polaris import AUTOMATION_ROLES, PolarisProvider
 from .storage import RustFSStorage
 from .validation import validation_message
 
-CONTRACT_VERSION = "1.1.0"
+CONTRACT_VERSION = "1.2.0"
 CAPABILITIES = ["user-context", "automation-principals", "automation-tokens", "shared-data", "listings",
                 "team-extensions", "app-directory", "user-tokens"]
 BRIDGE_AUDIENCE = "iceberg-bridge"
@@ -322,6 +322,11 @@ class Quality(BaseModel):
     checkedAt: str | None
 
 
+class SourceSystem(BaseModel):
+    type: str
+    name: str
+
+
 class Producer(BaseModel):
     name: str
     version: str | None
@@ -333,6 +338,7 @@ class Producer(BaseModel):
     node: str | None
     inputs: list[LineageInput]
     inputsTruncated: bool
+    sourceSystem: SourceSystem | None
     quality: Quality | None
 
 

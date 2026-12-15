@@ -25,6 +25,7 @@ ROOT_FILES = (
     ".python-version",
     "CHANGELOG.md",
     "CONTRIBUTING.md",
+    "GLOSSARY.md",
     "LICENSE",
     "NOTICE",
     "README.md",
@@ -363,6 +364,9 @@ def local_secrets(paths, words=()):
     for env_file in paths:
         if env_file.is_file() and env_file.name != ".env.example":
             for line in env_file.read_text().splitlines():
+                # Setup copies this public example to .env. Still check commented credentials.
+                if line.strip() == "# OTEL_EXPORTER_OTLP_HEADERS=Authorization=<API key>":
+                    continue
                 key, _, value = line.partition("=")
                 credential = "SECRET" in key or "PASSWORD" in key or set(words) & set(key.strip().split("_"))
                 if credential and len(value.strip()) >= 12:
@@ -397,7 +401,7 @@ def build_install(root=ROOT, output=None, *, release_tag="latest", image_tag="la
                 service["image"] = f"{registry}-{image_names[name]}:{image_tag}"
         # JSON is valid YAML; keep Compose's normalized model without another dependency.
         contents[filename] = (json.dumps(model, indent=2) + "\n").encode()
-    for filename in (".env.example", "scripts/setup.py", "pgadmin/servers.json", "compose.lan.yaml",
+    for filename in (".env.example", "scripts/setup.py", "scripts/mcp_quality.py", "pgadmin/servers.json", "compose.lan.yaml",
                      "compose.users.lan.yaml", "LICENSE", "NOTICE"):
         contents[filename] = (root / filename).read_bytes()
     # Connect your own tools; its defaults match a local installation.

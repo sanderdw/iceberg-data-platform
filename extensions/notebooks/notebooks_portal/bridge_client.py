@@ -1,6 +1,6 @@
 """Client for the core's Extension Bridge v1.1: this extension's only door into the platform.
 
-Every notebook runs with a short-lived, scoped personal Polaris token minted via Bridge `user-tokens`
+Every session runs with a short-lived, scoped personal Polaris token minted via Bridge `user-tokens`
 (`POST /bridge/v1/teams/{team}/tokens`) against the signed-in person's Keycloak token.
 """
 
