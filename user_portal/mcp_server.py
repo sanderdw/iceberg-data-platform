@@ -27,6 +27,7 @@ from server.validation import validation_message
 
 from .directory import UserSession, validate_namespace
 from .lineage import MAX_DEPTH, table_lineage
+from .mcp_quality import QualityMCPServer
 from .preview import run_preview
 from .semantic.compiler import Dimension, FieldRef, Filter, MetricName, Order, QuerySpec, unit
 
@@ -210,7 +211,10 @@ def session_for(access):
 
 
 def create_mcp(directory, oidc, *, lock, previews, query_wait=15.0, sql_service=None):
-    mcp = mcp_server("iceberg-workspaces", oidc, USER_MCP_CLIENT_ID, title="Iceberg Workspaces", instructions=INSTRUCTIONS)
+    mcp = mcp_server(
+        "iceberg-workspaces", oidc, USER_MCP_CLIENT_ID, title="Iceberg Workspaces",
+        instructions=INSTRUCTIONS, server_class=QualityMCPServer,
+    )
 
     @asynccontextmanager
     async def slot(kind):
@@ -759,4 +763,5 @@ def create_mcp(directory, oidc, *, lock, previews, query_wait=15.0, sql_service=
             except ServiceError as exc:
                 raise ToolError(str(exc)) from None
 
+    mcp.enable_feedback(resolve)
     return mcp

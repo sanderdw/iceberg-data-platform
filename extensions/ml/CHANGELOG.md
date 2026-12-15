@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.0.2 - 2026-12-15
 
 - **A table's row count leaves out deleted rows.** The profile, the model report and the sampling check took
   the row count from the snapshot summary, which still counts the rows a position delete removed: a table

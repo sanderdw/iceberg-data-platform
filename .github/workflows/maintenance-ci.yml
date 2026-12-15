@@ -35,9 +35,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e # v10.4.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
-          version: '0.13.13'
+          version: '0.13.15'
           enable-cache: true
           cache-dependency-glob: extensions/maintenance/uv.lock
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -65,7 +65,7 @@ jobs:
           persist-credentials: false
       - name: Go formatting, vet and tests (iceberg-go on a local catalog)
         run: |
-          docker run --rm -v "$PWD":/src -w /src golang:1.27.4-trixie sh -c \
+          docker run --rm -v "$PWD":/src -w /src golang:1.27.5-trixie sh -c \
             'test -z "$(gofmt -l .)" && go vet ./... && go test -count=1 ./... && go mod verify'
       - run: docker build -t runner-check .
       - name: The runner refuses to start without a job, read-only, as the runner user, without network
@@ -86,9 +86,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e # v10.4.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
-          version: '0.13.13'
+          version: '0.13.15'
           enable-cache: true
       - run: uv sync --locked --all-groups
       - run: uv run python -m scripts.setup --demo --extension maintenance --origin http://localhost:3013 --handshake extensions/maintenance/.env.bridge
@@ -144,10 +144,10 @@ jobs:
         id: core
         # Skips the steps below, and says why in the summary, when the release is outside the range.
         run: python3 scripts/bridge_compat.py maintenance
-      - uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e # v10.4.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         if: steps.core.outputs.tag
         with:
-          version: '0.13.13'
+          version: '0.13.15'
       - name: Start that platform release
         if: steps.core.outputs.tag
         env:

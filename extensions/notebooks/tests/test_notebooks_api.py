@@ -1122,7 +1122,7 @@ def test_release_check_passes():
     from scripts.release import check
 
     version, _ = check(ROOT)
-    assert version == "0.1.0"
+    assert version == "0.1.1"
 
 
 def test_serves_its_agent_skill_to_workspaces_without_sign_in():

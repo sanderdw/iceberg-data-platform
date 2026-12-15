@@ -33,6 +33,10 @@ on its own HTTPS host; see [addresses and sign-in](install-kubernetes.md#address
 - **Errors are answers.** A refused call returns a tool error with a reason the agent can act on, such
   as the metrics that do exist or the `entityVersion` it must read first.
 
+With [local MCP diagnostics](mcp-quality.md) enabled, each user portal tool accepts an optional `intent`.
+Use `send_feedback` on the user portal to report missing information or a confusing input to its
+operators. Keep these descriptions generic and omit sensitive data.
+
 ## Tool reference
 
 ### Catalog

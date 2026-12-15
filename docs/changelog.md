@@ -1,12 +1,12 @@
 # Changelog
 
-## 1.0.1 - Unreleased
+## 1.0.1 - 2026-12-15
 
-One language for the whole platform: a [glossary](https://github.com/sanderdw/iceberg-data-platform/blob/main/GLOSSARY.md), and tools, pages and docs that use its words. Every rename is in place, without aliases.
+You can now collect feedback from MCP agents, preview ingestions and trace a table back to its source. Tools, pages and documentation use the same [glossary](https://github.com/sanderdw/iceberg-data-platform/blob/main/GLOSSARY.md).
 
-- **An ingestion, not a pipeline.** Ingestion's definitions are now called ingestions, the same way Replication's are replications. "Pipeline" means only the dbt app's graph of a project.
+- **MCP feedback from agents.** Enable [local MCP diagnostics](mcp-quality.md) on the user portal to let agents describe their goal with `intent` and call `send_feedback` to report missing information, confusing inputs or workarounds, even when a tool succeeds. Operators can review feedback alongside retries, slow calls and repeated searches in a local report. Collection is off by default. Enable it with `MCP_QUALITY=true` in Compose or `users.mcpQuality=true` in Helm.
+- **Ingestion terminology.** Ingestion's definitions are called ingestions, the same way Replication's are replications. "Pipeline" means only the dbt app's graph of a project.
     - The tools are `list_ingestions`, `get_ingestion`, `validate_ingestion`, `create_ingestion`, `update_ingestion`, `delete_ingestion`, `run_ingestion` and `set_secrets(ingestion)`, and REST is `/api/v1/ingestions`.
-    - Stored ingestions keep working without a migration.
 - **APIs that answer with lists.** Some APIs, such as Open-Meteo's weather, return one list per variable. `"lists_to_rows": true` turns those lists into one row per day, so they load as one table instead of a table per list. A date marker such as `{"type": "date", "days": -1}` lets a history keep growing. The `open-meteo-daily` template shows both.
 - **Preview an ingestion before it writes.** `preview_ingestion` and the **Preview** button show the tables, columns and first rows a run would write, without writing them.
 - **Run results show what was written.** Each table in a run's results now has its catalog address, its columns, and warnings for definitions that load the wrong shape:
@@ -42,6 +42,8 @@ One language for the whole platform: a [glossary](https://github.com/sanderdw/ic
 - **API conventions** now say: words come from the glossary, another server's concept keeps its full name, a tool's verb says whether it starts a run, and `expected_revision` and `expected_version` guard against overwriting a change. See [API conventions](develop/api-conventions.md).
 - **Smaller images without pip, npm or uv.** The platform's and the extensions' images install their packages at build time only. Notebook sessions keep uv: installing packages from marimo works as before. Base images are pinned by digest, and the user portal's image is about a fifth smaller.
 - **Catalogs attach with `URI`.** DuckDB 2.0 deprecates the `ENDPOINT` option on an Iceberg `ATTACH` and warns about it. `iceberg_connect.py`, the Shares page's snippet, notebooks and Machine Learning now use `URI`. Scripts of your own with `ENDPOINT` keep working, with the warning. `ENDPOINT` on an S3 secret is unchanged.
+- **Updated dependencies.** The portals and extensions use Python 3.14.11 and FastAPI 0.168.1. The platform ships Keycloak 26.8.3 and pgAdmin 9.20. Extension updates include dlt 1.33.0, dbt OSS 2.0.15, OLake 1.2.7, marimo 0.26.1, scikit-learn 1.10.0 and Pydantic AI 2.81.0.
+- **JSON processing in Ingestion and Notebooks.** Both extensions use dlt’s `simplejson` fallback while the advisories PYSEC-2026-4403 through PYSEC-2026-4406 remain unresolved.
 
 ## 1.0.0 - 2026-12-08
 

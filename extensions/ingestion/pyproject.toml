@@ -1,13 +1,13 @@
 [project]
 name = "iceberg-ingestion"
-version = "0.2.0"
+version = "0.2.1"
 description = "Ingestion (dlt) for the Iceberg Data Platform: declarative ingestions that load REST APIs, databases and files into Iceberg with dlt, with a UI, API and MCP server"
 readme = "README.md"
 license = "Apache-2.0"
 license-files = ["LICENSE", "NOTICE"]
 requires-python = ">=3.14"
 dependencies = [
-  "fastapi==0.165.0",
+  "fastapi==0.168.1",
   "uvicorn[standard]>=0.55.0",
   "httpx>=0.29.0",
   "joserfc>=1.8.0",
@@ -19,18 +19,18 @@ dependencies = [
 [dependency-groups]
 # OpenTelemetry export, used only when OTEL_EXPORTER_OTLP_ENDPOINT is set.
 otel = [
-  "opentelemetry-sdk>=1.45.3",
-  "opentelemetry-exporter-otlp-proto-http>=1.45.3",
-  "opentelemetry-instrumentation-fastapi>=0.66b3",
-  "opentelemetry-instrumentation-httpx>=0.66b3",
-  "opentelemetry-instrumentation-logging>=0.66b3",
+  "opentelemetry-sdk>=1.46.1",
+  "opentelemetry-exporter-otlp-proto-http>=1.46.1",
+  "opentelemetry-instrumentation-fastapi>=0.67b1",
+  "opentelemetry-instrumentation-httpx>=0.67b1",
+  "opentelemetry-instrumentation-logging>=0.67b1",
 ]
 # The launcher is the only component with the Docker socket.
 launcher = ["docker==7.2.0"]
 # The isolated run image: dlt with its Iceberg destination and the declarative sources.
 # PostgreSQL goes through pg8000 and MySQL/MariaDB through PyMySQL (no copyleft drivers).
 runner = [
-  "dlt[pyiceberg,sql_database]==1.32.0",
+  "dlt[pyiceberg,sql_database]==1.33.0",
   "pyiceberg>=0.12.0",
   "pg8000>=1.31.7",
   "pymysql>=1.2.4",
@@ -49,6 +49,8 @@ dev = [
 bridge-contract = ">=1.0,<2"
 
 [tool.uv]
+# dlt falls back to simplejson. Restore orjson once PYSEC-2026-4403 through 4406 have a fixed release.
+exclude-dependencies = ["orjson"]
 package = false
 
 [tool.pytest.ini_options]

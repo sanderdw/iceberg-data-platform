@@ -1,7 +1,9 @@
 # Changelog
 
-## Unreleased
+## 0.2.1 - 2026-12-15
 
+- Updated dlt to 1.33.0. The runner uses dlt’s `simplejson` fallback while the published versions of
+  `orjson` are affected by PYSEC-2026-4403 through PYSEC-2026-4406.
 - **An ingestion, not a pipeline.** "Pipeline" is the dbt app's word for a project's graph, so this extension's
   aggregate is now an **ingestion**, everywhere and without aliases. MCP tools: `list_ingestions`,
   `get_ingestion`, `validate_ingestion`, `create_ingestion`, `update_ingestion`, `delete_ingestion`,

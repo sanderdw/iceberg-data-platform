@@ -81,5 +81,9 @@ updates:
     directory: /extensions/maintenance/runner
     ignore:
       - dependency-name: github.com/apache/iceberg-go
+      # substrait-go/v8 8.1.1 uses time and timestamp types removed in 0.88.0.
+      # Revisit when substrait-go supports the newer protobuf definitions.
+      - dependency-name: github.com/substrait-io/substrait-protobuf/go
+        versions: [">=0.88.0"]
     schedule:
       interval: weekly

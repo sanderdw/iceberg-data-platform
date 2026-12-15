@@ -3,7 +3,7 @@
   "info": {
     "title": "Notebooks (marimo) \u00b7 Iceberg Data Platform",
     "description": "Marimo notebooks for PyIceberg, DuckDB, Polars, Iceberg v3 and dlt, opened in isolated per-user sessions. Every session runs with a short-lived scoped personal Polaris token minted via Bridge v1.1 `user-tokens`. Authenticate with a Keycloak bearer token (client iceberg-notebooks-mcp) or sign in with the browser. Every operation is also an MCP tool at /mcp.",
-    "version": "0.1.0"
+    "version": "0.1.1"
   },
   "paths": {
     "/api/v1/me": {

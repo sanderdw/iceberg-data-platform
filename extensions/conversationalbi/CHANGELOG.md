@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.1 - 2026-12-15
 
 - **Images without pip, npm or uv.** The gateway and runtime images install their packages at build time only.
   Base images are pinned by digest.

@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.1 - 2026-12-15
 
 - **`list_policies` replaces `list_databases`** (REST `GET /policies`, `listPolicies`), since Maintenance's
   aggregate is a database's policy. It returns `{"policies": [...]}`, one entry per database you can see, named

@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.1 - 2026-12-15
 
 - **`get_node_lineage` replaces `get_lineage`.** On the platform, lineage means the tables a table was made from
   across producers; this tool shows the upstream and downstream nodes of one node inside a project's pipeline.

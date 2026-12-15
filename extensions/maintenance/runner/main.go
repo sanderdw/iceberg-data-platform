@@ -29,7 +29,7 @@ import (
 )
 
 const (
-	Version     = "0.2.0"
+	Version     = "0.2.1"
 	icebergGo   = "github.com/apache/iceberg-go"
 	defaultWork = "/work"
 	// At most this many tables per run, as the gateway resolves them.

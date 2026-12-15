@@ -303,6 +303,7 @@ def test_source_archive_is_reproducible_and_excludes_local_state(release_tree):
     with tarfile.open(first) as archive:
         members = archive.getnames()
         assert any(name.endswith("/.env.example") for name in members)
+        assert any(name.endswith("/GLOSSARY.md") for name in members)
         assert any(name.endswith("/LICENSE") for name in members)
         assert any(name.endswith("/user_portal/sql/executor.py") for name in members)
         pgadmin = next(name for name in members if name.endswith("/pgadmin/servers.json"))
@@ -394,6 +395,7 @@ def test_install_bundle_is_portable_and_excludes_secrets(release_tree):
         files = {name.split("/", 1)[1]: archive.extractfile(name).read() for name in archive.getnames()}
     assert ".env" not in files
     assert "scripts/setup.py" in files
+    assert files["scripts/mcp_quality.py"] == (release_tree / "scripts/mcp_quality.py").read_bytes()
     assert {"conversationalbi/compose.yaml", "conversationalbi/scripts/setup.py"} <= set(files)
     assert {"dbt/compose.yaml", "dbt/scripts/setup.py", ".agents/skills/dbt-platform/SKILL.md"} <= set(files)
     assert b"Read `.agents/skills/dbt-platform/SKILL.md`" in files[".claude/skills/dbt-platform/SKILL.md"]

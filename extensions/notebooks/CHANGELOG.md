@@ -1,7 +1,9 @@
 # Changelog
 
-## Unreleased
+## 0.1.1 - 2026-12-15
 
+- Updated marimo to 0.26.1 and dlt to 1.33.0. Sessions use dlt’s `simplejson` fallback while the
+  published versions of `orjson` are affected by PYSEC-2026-4403 through PYSEC-2026-4406.
 - **A notebook is a file, a session runs it.** A notebook is a marimo file in the team's shared folder; the running,
   isolated marimo instance in which you open notebooks for one database is a **session**. The names now say so,
   without aliases. MCP tools: `list_sessions`, `start_session` and `stop_session(session)` (were `list_notebooks`,

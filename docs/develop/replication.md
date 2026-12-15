@@ -4,7 +4,7 @@ How the [Replication (OLake)](../replication.md) extension (beta) is built. Its 
 
 | | |
 | --- | --- |
-| Engine | OLake v1.2.0 (Apache-2.0): a Go reader per source and a Java Iceberg writer, used through its command line |
+| Engine | OLake v1.2.7 (Apache-2.0): a Go reader per source and a Java Iceberg writer, used through its command line |
 | API | [OpenAPI contract](https://github.com/sanderdw/iceberg-data-platform/blob/main/extensions/replication/contracts/replication-api/v1/openapi.yaml) |
 | Agent skill | [`skills/replication/SKILL.md`](https://github.com/sanderdw/iceberg-data-platform/blob/main/extensions/replication/skills/replication/SKILL.md) |
 
