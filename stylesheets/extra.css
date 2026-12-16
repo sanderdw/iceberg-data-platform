@@ -1,0 +1,188 @@
+/* The Iceberg Data Platform Design System (docs/develop/design-system.md), as in the portals: Nothing's greys, no
+   shadows or gradients, a held-back fjord blue for links and actions, Doto for the page title, Space Grotesk for other text, Space Mono for code.
+   The fonts are copies of public/fonts. */
+@font-face { font-family: "Space Grotesk"; src: url("../assets/fonts/space-grotesk.ttf") format("truetype"); font-weight: 300 700; font-display: swap; }
+@font-face { font-family: "Space Mono"; src: url("../assets/fonts/space-mono.ttf") format("truetype"); font-weight: 400; font-display: swap; }
+/* Without Doto's full stop and comma, which read alike: those two come from Space Grotesk. */
+@font-face { font-family: Doto; src: url("../assets/fonts/doto.ttf") format("truetype"); font-weight: 400 700; font-display: swap; unicode-range: U+0-2B, U+2D, U+2F-10FFFF; }
+
+:root {
+  --md-text-font: "Space Grotesk";
+  --md-code-font: "Space Mono";
+  --md-shadow-z1: none;
+  --md-shadow-z2: none;
+  --md-shadow-z3: none;
+  --accent-red: #d71921;
+  --md-typeset-font-size: .8rem;
+}
+
+[data-md-color-scheme="slate"] {
+  --md-hue: 0;
+  --md-default-bg-color: #000;
+  --md-default-bg-color--light: #000;
+  --md-default-bg-color--lighter: #111;
+  --md-default-bg-color--lightest: #1a1a1a;
+  --md-default-fg-color: #e8e8e8;
+  --md-default-fg-color--light: #999;
+  --md-default-fg-color--lighter: #666;
+  --md-default-fg-color--lightest: #222;
+  --md-primary-fg-color: #000;
+  --md-primary-fg-color--light: #111;
+  --md-primary-fg-color--dark: #000;
+  --md-primary-bg-color: #fff;
+  --md-primary-bg-color--light: #999;
+  --md-accent-fg-color: #8fc0d6;
+  --md-accent-fg-color--transparent: #2f6f8c29;
+  --md-accent-bg-color: #000;
+  --md-typeset-color: #e8e8e8;
+  --md-typeset-a-color: #8fc0d6;
+  --md-typeset-table-color: #222;
+  --heading-color: #fff;
+  --quiet-color: #17303c;
+  --quiet-text: #b5dcee;
+  --quiet-border: #23485a;
+  --fail-quiet: #2d1012;
+  --alert-info: #29a9eb; --alert-warning: #d4a843; --alert-error: #ff5c63; --alert-success: #4a9e5c;
+  --md-typeset-table-color--light: #111;
+  --md-code-fg-color: #e8e8e8;
+  --md-code-bg-color: #111;
+  --md-code-bg-color--light: #111;
+  --md-code-bg-color--lighter: #1a1a1a;
+  --md-code-hl-color: #fff;
+  --md-code-hl-color--light: #ffffff14;
+  --md-code-hl-keyword-color: #8fc0d6;
+  --md-code-hl-string-color: #f59a55;
+  --md-code-hl-comment-color: #666;
+  --md-code-hl-number-color: #e45cb0;
+  --md-code-hl-function-color: #fff;
+  --md-code-hl-constant-color: #e8e8e8;
+  --md-code-hl-name-color: #e8e8e8;
+  --md-code-hl-operator-color: #999;
+  --md-code-hl-punctuation-color: #999;
+  --md-code-hl-variable-color: #e8e8e8;
+  --md-code-hl-special-color: #fff;
+  --md-code-hl-generic-color: #999;
+  --md-admonition-fg-color: #e8e8e8;
+  --md-admonition-bg-color: #111;
+  --md-footer-bg-color: #000;
+  --md-footer-bg-color--dark: #000;
+  --md-footer-fg-color: #999;
+  --md-footer-fg-color--light: #666;
+  --md-footer-fg-color--lighter: #666;
+}
+
+[data-md-color-scheme="default"] {
+  --md-hue: 0;
+  --md-default-bg-color: #f5f5f5;
+  --md-default-bg-color--light: #f5f5f5;
+  --md-default-fg-color: #1a1a1a;
+  --md-default-fg-color--light: #666;
+  --md-default-fg-color--lighter: #999;
+  --md-default-fg-color--lightest: #e8e8e8;
+  --md-primary-fg-color: #f5f5f5;
+  --md-primary-fg-color--light: #fff;
+  --md-primary-fg-color--dark: #f5f5f5;
+  --md-primary-bg-color: #000;
+  --md-primary-bg-color--light: #666;
+  --md-accent-fg-color: #2a6580;
+  --md-accent-fg-color--transparent: #2f6f8c14;
+  --md-accent-bg-color: #fff;
+  --md-typeset-color: #1a1a1a;
+  --md-typeset-a-color: #2a6580;
+  --heading-color: #000;
+  --quiet-color: #dcebf2;
+  --quiet-text: #0d4a62;
+  --quiet-border: #c2dbe6;
+  --fail-quiet: #fbe4e5;
+  --alert-info: #0277bd; --alert-warning: #7d6000; --alert-error: #b8141b; --alert-success: #2a7340;
+  --md-default-bg-color--lighter: #fff;
+  --md-default-bg-color--lightest: #f0f0f0;
+  --md-code-fg-color: #1a1a1a;
+  --md-code-bg-color: #fff;
+  --md-code-hl-keyword-color: #2a6580;
+  --md-code-hl-string-color: #a84800;
+  --md-code-hl-number-color: #b02a82;
+  --md-code-hl-comment-color: #666;
+  --md-admonition-bg-color: #fff;
+  --md-footer-bg-color: #f5f5f5;
+  --md-footer-bg-color--dark: #f5f5f5;
+  --md-footer-fg-color: #666;
+  --md-footer-fg-color--light: #999;
+  --md-footer-fg-color--lighter: #999;
+}
+
+/* Header and tabs: flat, separated by a hairline. */
+.md-header,
+.md-tabs {
+  background: var(--md-default-bg-color);
+  color: var(--md-default-fg-color);
+  box-shadow: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+.md-header { border-bottom: 1px solid var(--md-default-fg-color--lightest); }
+.md-header__title { font-weight: 500; letter-spacing: -.03em; }
+
+/* Tabs and navigation in sentence case; the current tab is ink, like a selected item in the portals. */
+.md-tabs__link { font-size: .7rem; font-weight: 500; opacity: 1; color: var(--md-default-fg-color--light); padding: .3rem .7rem; border-radius: 999px; margin-top: .4rem; }
+.md-tabs__item { height: auto; padding-bottom: .4rem; border-bottom: 0; }
+.md-tabs__link:hover { color: var(--heading-color); }
+.md-tabs__item--active .md-tabs__link { color: var(--heading-color); background: var(--md-default-bg-color--lightest); }
+.md-nav__link--active, .md-nav__item .md-nav__link--active { color: var(--heading-color); font-weight: 500; }
+.md-nav__link:is(:hover, :focus) { color: var(--md-typeset-a-color); }
+
+/* The page title in Doto, the one dotted moment; other headings in Space Grotesk. */
+.md-typeset h1 { font-family: Doto, var(--md-text-font-family); font-weight: 500; letter-spacing: -.03em; color: var(--heading-color); }
+.md-typeset h2,
+.md-typeset h3 { font-weight: 500; letter-spacing: -.01em; color: var(--heading-color); }
+
+/* Links in the action blue, underlined on hover. */
+.md-typeset a { text-decoration: none; }
+.md-typeset a:hover { text-decoration: underline; text-underline-offset: .2em; }
+.md-typeset :focus-visible { outline: 2px solid var(--md-accent-fg-color); outline-offset: 2px; }
+
+/* Code, tables and notes: rounded surfaces, hairlines, no coloured bars. */
+.md-typeset code { border-radius: 6px; }
+.md-typeset pre > code { border: 1px solid var(--md-default-fg-color--lightest); border-radius: 8px; }
+.md-typeset table:not([class]) {
+  border: 1px solid var(--md-default-fg-color--lightest);
+  border-radius: 12px;
+  box-shadow: none;
+  overflow: hidden;
+}
+.md-typeset table:not([class]) th {
+  font-size: .7rem;
+  font-weight: 500;
+  color: var(--md-default-fg-color--light);
+  background: transparent;
+  border-bottom: 1px solid var(--md-default-fg-color--lightest);
+}
+.md-typeset table:not([class]) td { border-top: 1px solid var(--md-default-fg-color--lightest); }
+.md-typeset table:not([class]) tbody tr:hover { background: var(--md-default-bg-color--lightest); box-shadow: none; }
+/* Admonitions are the design system's alerts: the type's colour tints the box at 12% and colours the icon. */
+.md-typeset .admonition,
+.md-typeset details {
+  --alert-color: var(--alert-info);
+  border: 0;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--alert-color) 12%, transparent);
+  box-shadow: none;
+}
+.md-typeset :is(.admonition, details):is(.warning, .caution, .attention, .question, .help, .faq) { --alert-color: var(--alert-warning); }
+.md-typeset :is(.admonition, details):is(.danger, .error, .failure, .fail, .missing, .bug) { --alert-color: var(--alert-error); }
+.md-typeset :is(.admonition, details):is(.success, .check, .done) { --alert-color: var(--alert-success); }
+.md-typeset :is(.admonition-title, summary) { background: transparent; font-weight: 500; color: var(--heading-color); }
+.md-typeset :is(.admonition, details) > :is(.admonition-title, summary)::before { background-color: var(--alert-color); }
+
+/* A colour sample in the design system's tables. */
+.md-typeset .swatch { display: inline-block; width: 1em; height: 1em; margin-right: .35em; vertical-align: -.15em; border-radius: 4px; box-shadow: inset 0 0 0 1px var(--md-default-fg-color--lightest); }
+
+/* Buttons are pills: the primary one tonal, a soft blue tint with strong blue text. */
+.md-typeset .md-button { border-radius: 999px; border-width: 1px; font-weight: 500; padding: .5em 1.4em; }
+.md-typeset .md-button { border-color: var(--md-default-fg-color--lighter); color: var(--md-default-fg-color); }
+.md-typeset .md-button--primary, .md-typeset .md-button--primary:is(:hover, :focus) { background: var(--quiet-color); border-color: var(--quiet-border); color: var(--quiet-text); }
+
+/* Search and footer stay quiet. */
+.md-search__form { background: var(--md-default-bg-color--lighter); box-shadow: none; border-radius: 999px; }
+.md-footer { border-top: 1px solid var(--md-default-fg-color--lightest); }
+.md-footer-meta { background: var(--md-footer-bg-color); }
