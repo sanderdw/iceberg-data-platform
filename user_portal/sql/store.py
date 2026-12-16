@@ -13,6 +13,7 @@ import tempfile
 import threading
 import time
 from collections import OrderedDict
+from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 from uuid import uuid4
@@ -43,16 +44,26 @@ def serialize_csv(columns: list[dict], rows: list[list]) -> bytes:
     return buf.getvalue().encode("utf-8")
 
 
-def serialize_parquet(columns: list[dict], rows: list[list]) -> bytes:
-    """Serialize query results to Parquet with DuckDB, keeping each column's type when every value converts."""
+@contextmanager
+def _parquet_file(columns: list[dict], rows: list[list], sort_column: int | None = None):
+    """Build the normal download, or a separately sorted layout for an explicit experiment."""
     import duckdb
 
     if not columns:
         columns = [{"name": "empty", "type": "VARCHAR"}]
-    names = [f'"{c["name"].replace(chr(34), chr(34) * 2)}"' for c in columns]
+    if sort_column is not None and not 0 <= sort_column < len(columns):
+        raise ServiceError(422, "Unknown result column.")
+    names, used = [], set()
+    for i, column in enumerate(columns):
+        base = column["name"] or f"column_{i + 1}"
+        name, suffix = base, 1
+        while name.casefold() in used:
+            name, suffix = f"{base}_{suffix}", suffix + 1
+        used.add(name.casefold())
+        names.append('"' + name.replace('"', '""') + '"')
     with tempfile.TemporaryDirectory(prefix="iceberg-sql-export-") as tmp:
         out_path = Path(tmp) / "result.parquet"
-        conn = duckdb.connect(":memory:")
+        conn = duckdb.connect(":memory:", config={"threads": 1})
         try:
             conn.execute(f"CREATE TABLE export_data ({', '.join(f'{n} VARCHAR' for n in names)})")
             if rows:
@@ -70,11 +81,43 @@ def serialize_parquet(columns: list[dict], rows: list[list]) -> bytes:
                         selected.append(f"CAST({name} AS {kind}) AS {name}")
                         continue
                 selected.append(name)
-            escaped = str(out_path).replace("'", "''")
-            conn.execute(f"COPY (SELECT {', '.join(selected)} FROM export_data) TO '{escaped}' (FORMAT PARQUET)")
+            query = f"SELECT {', '.join(selected)} FROM export_data"
+            options = "FORMAT PARQUET"
+            if sort_column is not None:
+                # Only a validated positional reference can reach the ORDER BY.
+                query += f" ORDER BY {sort_column + 1} NULLS LAST"
+                options += ", ROW_GROUP_SIZE 2048"
+            conn.execute(f"COPY ({query}) TO ? ({options})", [str(out_path)])
+            yield conn, out_path
         finally:
             conn.close()
-        return out_path.read_bytes()
+
+
+def serialize_parquet(columns: list[dict], rows: list[list]) -> bytes:
+    """Keep each column's type when every value converts."""
+    with _parquet_file(columns, rows) as (_, path):
+        return path.read_bytes()
+
+
+def parquet_layout(columns: list[dict], rows: list[list], sort_column: int | None = None) -> dict:
+    """Read only the generated result export. Never accept a file path or fetch source objects."""
+    with _parquet_file(columns, rows, sort_column) as (conn, path):
+        chunks = conn.execute(
+            """SELECT row_group_id, row_group_num_rows, column_id, compression, type,
+                      stats_min_value, stats_max_value, stats_null_count,
+                      total_compressed_size, total_uncompressed_size
+               FROM parquet_metadata(?) ORDER BY row_group_id, column_id""",
+            [str(path)],
+        ).fetchall()
+        groups = []
+        for group, count, column, codec, kind, low, high, nulls, size, raw in chunks:
+            if group == len(groups):
+                groups.append({"rows": count, "chunks": []})
+            groups[group]["chunks"].append({
+                "column": column, "codec": codec, "type": kind, "min": low, "max": high,
+                "nulls": nulls, "bytes": size, "uncompressed": raw,
+            })
+        return {"bytes": path.stat().st_size, "groups": groups}
 
 
 class RustFsSavedQueryBackend:
@@ -190,6 +233,7 @@ class SqlStore:
     def create_saved_query(
         self,
         *,
+        builder: dict | None = None,
         team: str,
         environment: str,
         name: str,
@@ -202,6 +246,7 @@ class SqlStore:
         now = now_iso()
         record = {
             "id": f"sq-{uuid4().hex}",
+            **({"builder": builder} if builder is not None else {}),
             "team": team,
             "environment": environment,
             "name": name,
@@ -226,6 +271,7 @@ class SqlStore:
         environment: str,
         query_id: str,
         *,
+        builder: dict | None = None,
         name: str | None = None,
         description: str | None = None,
         sql_text: str | None = None,
@@ -248,6 +294,11 @@ class SqlStore:
                 "updatedBy": author_name,
                 "updatedAt": now_iso(),
             }
+            # Editing SQL outside the builder invalidates any previous visual steps.
+            if sql_text is not None:
+                updated.pop("builder", None)
+                if builder is not None:
+                    updated["builder"] = builder
             self._saved.save(team, environment, [updated if q["id"] == query_id else q for q in queries])
         return updated
 

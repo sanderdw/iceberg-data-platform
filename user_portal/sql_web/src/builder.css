@@ -1,0 +1,267 @@
+/* Visual worksheets replace only the editor. The existing grid keeps its own scroll area. */
+.sql-workbench-host {
+  .worksheet-tab-label,
+  .visual-query .mode-btn,
+  .builder-chip,
+  .visual-query .result-link,
+  .builder-sources .result-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+  :is(.worksheet-tab-label, .tree-icon-btn, .visual-query, .builder-sources) .icon {
+    width: 16px;
+    height: 16px;
+    flex: none;
+  }
+  .tree-icon-btn .icon {
+    vertical-align: middle;
+  }
+  .visual-query {
+    flex: none;
+    background: var(--black);
+    border-bottom: 1px solid var(--border);
+    min-width: 0;
+  }
+  .workspace-pane.expanded .visual-query {
+    display: none;
+  }
+  .builder-steps {
+    border: 0;
+    margin: 0;
+    padding: 6px 12px;
+    min-width: 0;
+    max-height: clamp(210px, 37dvh, 410px);
+    overflow: auto;
+  }
+  .builder-step {
+    --tone: var(--action-text);
+    display: grid;
+    grid-template-columns: 30px 92px minmax(0, 1fr) auto;
+    gap: 10px;
+    align-items: center;
+    min-height: 44px;
+    padding: 6px 0;
+    position: relative;
+  }
+  .builder-step.conditions {
+    --tone: var(--success);
+  }
+  .builder-step.metrics {
+    --tone: color-mix(in srgb, var(--series-5) 74%, var(--text-primary));
+  }
+  .builder-step.formula {
+    --tone: var(--warning);
+  }
+  .builder-step.ordering {
+    --tone: var(--text-secondary);
+  }
+  .builder-step:not(:last-child)::after {
+    content: "";
+    position: absolute;
+    left: 14px;
+    top: calc(50% + 15px);
+    height: calc(100% - 30px);
+    width: 1px;
+    background: var(--border-visible);
+  }
+  .step-icon {
+    width: 30px;
+    height: 30px;
+    display: grid;
+    place-items: center;
+    background: color-mix(in srgb, var(--tone) 12%, transparent);
+    color: var(--tone);
+    border-radius: 9px;
+  }
+  .builder-step h3 {
+    font: 600 13px/1.35 var(--body);
+    color: var(--text-primary);
+    margin: 0;
+  }
+  .step-fields {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    align-items: center;
+    min-width: 0;
+  }
+  .builder-chip {
+    background: color-mix(in srgb, var(--tone) 8%, var(--surface));
+    border: 1px solid color-mix(in srgb, var(--tone) 24%, var(--surface));
+    color: var(--tone);
+    border-radius: 7px;
+    padding: 5px 9px;
+    min-height: max(32px, var(--target-size));
+    min-width: 32px;
+    justify-content: center;
+    font: 500 var(--tiny)/1.4 var(--body);
+    max-width: 100%;
+    overflow-wrap: anywhere;
+    flex-wrap: wrap;
+  }
+  .builder-chip code {
+    font: var(--tiny)/1.4 var(--mono);
+    background: transparent;
+    color: inherit;
+    padding: 0;
+    white-space: normal;
+  }
+  .builder-chip span {
+    color: var(--text-secondary);
+    font-weight: 400;
+  }
+  .builder-chip .icon {
+    width: 13px;
+    height: 13px;
+  }
+  .builder-chip.add {
+    border-style: dashed;
+    background: transparent;
+  }
+  .builder-chip:hover:enabled {
+    border-color: var(--tone);
+    background: color-mix(in srgb, var(--tone) 14%, var(--surface));
+  }
+  .step-preview {
+    color: var(--text-secondary);
+    justify-content: center;
+    min-width: var(--target-size);
+  }
+  .builder-bottom {
+    padding: 4px 12px;
+    border-top: 1px solid var(--border);
+    gap: 5px;
+  }
+  .builder-context {
+    flex: none;
+    padding: 5px 14px;
+    font-size: var(--tiny);
+    background: var(--action-quiet);
+    color: var(--action-quiet-text);
+  }
+  .builder-context.changed {
+    background: var(--warning-quiet);
+    color: var(--warning);
+  }
+  .generated-query {
+    padding: 10px 16px;
+    font-size: var(--small);
+  }
+  .generated-query pre {
+    margin: 8px 0;
+    font: var(--small)/1.65 var(--mono);
+    max-height: 30dvh;
+    overflow: auto;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  .builder-form label:not(.key-picker label) {
+    display: grid;
+    gap: 5px;
+    font-size: var(--tiny);
+    color: var(--text-secondary);
+  }
+  .builder-form :is(select, input:not([type="checkbox"])) {
+    width: 100%;
+    font-size: var(--small);
+    color: var(--text-primary);
+    min-height: max(36px, var(--target-size));
+  }
+  .builder-form :user-invalid {
+    border-color: var(--fail);
+  }
+  .builder-form .hint {
+    margin: 0;
+  }
+  .builder-values {
+    max-height: 150px;
+    overflow: auto;
+  }
+  .builder-values .result-link {
+    border: 1px solid var(--border-visible);
+    max-width: 100%;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    overflow: hidden;
+  }
+  .builder-values [aria-pressed="true"] {
+    background: var(--action-quiet);
+    color: var(--action-quiet-text);
+    border-color: currentColor;
+  }
+  .builder-sources {
+    display: grid;
+    gap: 4px;
+    max-height: 52dvh;
+    overflow: auto;
+  }
+  .builder-sources .result-link {
+    padding: 9px 10px;
+    font-size: var(--small);
+    gap: 12px;
+    color: var(--text-primary);
+  }
+  .builder-sources .icon {
+    color: var(--action-text);
+  }
+  .builder-sources small {
+    display: block;
+    font-size: var(--tiny);
+    font-weight: 400;
+    margin-top: 3px;
+  }
+  .sql-results-grid th.drill-heading {
+    padding-inline: 10px;
+  }
+  .drill-cell .result-link {
+    min-width: 106px;
+    padding-inline: 10px;
+  }
+  .value-dialog:modal {
+    overscroll-behavior: contain;
+  }
+  .value-dialog::backdrop {
+    overflow: hidden;
+    overscroll-behavior: contain;
+  }
+  @container workspace (width < 620px) {
+    .builder-step {
+      grid-template-columns: 30px minmax(0, 1fr) auto;
+      gap: 5px 9px;
+    }
+    .step-fields {
+      grid-column: 2/-1;
+      grid-row: 2;
+    }
+    .step-preview {
+      grid-row: 1;
+      grid-column: 3;
+    }
+    .builder-step:not(:last-child)::after {
+      top: 36px;
+      height: calc(100% - 30px);
+    }
+    .visual-query .editor-toolbar {
+      gap: 5px;
+      padding: 6px 10px;
+    }
+    .builder-steps {
+      max-height: clamp(250px, 46dvh, 490px);
+    }
+  }
+  @media (pointer: coarse) {
+    .builder-form :is(select, input:not([type="checkbox"])) {
+      font-size: 16px;
+    }
+    .builder-chip,
+    .builder-sources button,
+    .visual-query button {
+      min-width: 44px;
+      min-height: 44px;
+    }
+    .tree-obj-actions {
+      opacity: 1;
+    }
+  }
+}

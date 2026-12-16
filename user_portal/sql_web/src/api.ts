@@ -1,3 +1,5 @@
+import type { SavedPlan } from "./builder";
+
 export type Environment = "development" | "acceptance" | "production";
 
 export class ApiError extends Error {
@@ -86,6 +88,9 @@ export type ObjectDetails = {
     /** Live rows: null when the snapshot has equality deletes. */
     rowCount: number | null;
     current: boolean;
+    dataFiles?: string;
+    deleteFiles?: string;
+    fileBytes?: string;
   }[];
   /** The table's live row count; null for a view, or when it can't be told from metadata. */
   rowCount?: number | null;
@@ -141,6 +146,7 @@ export type QueryRun = {
 };
 
 export type SavedQuery = {
+  builder?: SavedPlan;
   id: string;
   team: string;
   environment: Environment;
@@ -188,6 +194,7 @@ export const fetchSavedQueries = () =>
   api<{ savedQueries: SavedQuery[] }>("/api/sql/saved-queries");
 
 export const createSavedQuery = (body: {
+  builder?: SavedPlan;
   name: string;
   sql: string;
   description?: string | null;
@@ -196,7 +203,7 @@ export const createSavedQuery = (body: {
 
 export const updateSavedQuery = (
   id: string,
-  body: { name?: string; sql?: string; description?: string | null; defaultDatabase?: string | null },
+  body: { name?: string; sql?: string; description?: string | null; defaultDatabase?: string | null; builder?: SavedPlan },
 ) => api<SavedQuery>(`/api/sql/saved-queries/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(body) });
 
 export const deleteSavedQuery = (id: string, confirmName: string) =>
@@ -207,3 +214,25 @@ export const deleteSavedQuery = (id: string, confirmName: string) =>
 
 export const exportQueryUrl = (queryId: string, format: "csv" | "parquet") =>
   `/api/sql/queries/${encodeURIComponent(queryId)}/export?format=${format}`;
+
+export type ExportLayout = {
+  bytes: number;
+  groups: {
+    rows: number;
+    chunks: {
+      column: number;
+      codec: string;
+      type: string;
+      min: string | null;
+      max: string | null;
+      nulls: number | null;
+      bytes: number;
+      uncompressed: number;
+    }[];
+  }[];
+};
+
+export function fetchExportLayout(id: string, sortColumn: number | null, signal: AbortSignal) {
+  const search = sortColumn === null ? "" : `?sortColumn=${sortColumn}`;
+  return api<ExportLayout>(`/api/sql/queries/${encodeURIComponent(id)}/storage${search}`, { signal });
+}

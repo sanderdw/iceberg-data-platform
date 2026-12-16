@@ -48,6 +48,7 @@ nav = [
   ] },
   { "Releases" = [
     "changelog.md",
+    "releases/1.0.2.md",
     "releases/1.0.1.md",
     "releases/1.0.0.md",
     "releases/0.9.12.md",

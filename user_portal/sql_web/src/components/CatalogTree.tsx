@@ -1,5 +1,7 @@
 import { useMemo, useState } from "react";
 import type { CatalogDatabase } from "../api";
+import type { Relation } from "../builder";
+import { Icon } from "./Icon";
 
 export function quoteIdent(part: string): string {
   return /^[A-Za-z_][A-Za-z0-9_]*$/.test(part) ? part : `"${part.replace(/"/g, '""')}"`;
@@ -18,6 +20,7 @@ export function CatalogTree({
   onCloseMobile,
   onRefresh,
   onPreview,
+  onBuild,
   onInsert,
   onInspect,
   onTemplate,
@@ -29,6 +32,7 @@ export function CatalogTree({
   onCloseMobile?: () => void;
   onRefresh: () => void;
   onPreview: (dbName: string, namespace: string[], name: string, kind: "table" | "view") => void;
+  onBuild: (table: Relation) => void;
   onInsert: (qualified: string) => void;
   onInspect: (dbName: string, namespace: string[], name: string, kind: "table" | "view") => void;
   onTemplate: (sql: string, dbName?: string) => void;
@@ -68,7 +72,10 @@ export function CatalogTree({
         <div className="tree-row db-row">
           <button type="button" className="tree-expand" onClick={() => toggle(dbKey)} aria-expanded={!isClosed}>
             <span className="tree-caret">{isClosed ? "▸" : "▾"}</span>
-            <span className="tree-db-name" title={db.label !== db.name ? `${db.label}, named ${db.name} in SQL` : undefined}>
+            <span
+              className="tree-db-name"
+              title={db.label !== db.name ? `${db.label}, named ${db.name} in SQL` : undefined}
+            >
               {db.name}
             </span>
             {db.shared && <span className="chip small-chip">Shared</span>}
@@ -138,6 +145,14 @@ export function CatalogTree({
                               <button
                                 type="button"
                                 className="tree-icon-btn"
+                                title={`Build query from ${qref}`}
+                                onClick={() => onBuild({ database: db.id, namespace: ns.name, name: t, kind: "table" })}
+                              >
+                                <Icon kind="builder" />
+                              </button>
+                              <button
+                                type="button"
+                                className="tree-icon-btn"
                                 title="Preview 100 rows"
                                 onClick={() => onPreview(db.name, ns.name, t, "table")}
                               >
@@ -169,6 +184,14 @@ export function CatalogTree({
                               <span className="obj-name">{v}</span>
                             </button>
                             <div className="tree-obj-actions">
+                              <button
+                                type="button"
+                                className="tree-icon-btn"
+                                title={`Build query from ${qref}`}
+                                onClick={() => onBuild({ database: db.id, namespace: ns.name, name: v, kind: "view" })}
+                              >
+                                <Icon kind="builder" />
+                              </button>
                               <button
                                 type="button"
                                 className="tree-icon-btn"
@@ -205,17 +228,8 @@ export function CatalogTree({
 
   return (
     <>
-      {mobileOpen && (
-        <div
-          className="drawer-backdrop"
-          aria-hidden="true"
-          onClick={onCloseMobile}
-        />
-      )}
-      <aside
-        className={mobileOpen ? "catalog-pane mobile-open" : "catalog-pane"}
-        aria-label="Catalog explorer"
-      >
+      {mobileOpen && <div className="drawer-backdrop" aria-hidden="true" onClick={onCloseMobile} />}
+      <aside className={mobileOpen ? "catalog-pane mobile-open" : "catalog-pane"} aria-label="Catalog explorer">
         <div className="pane-header">
           <h2>Catalog</h2>
           <div className="pane-header-actions">

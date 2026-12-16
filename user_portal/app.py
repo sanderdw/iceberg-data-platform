@@ -36,6 +36,7 @@ from . import workspace as workspace_files
 from .directory import UserDirectory, validate_namespace
 from .mcp_server import create_mcp
 from .preview import run_preview
+from .sql.builder import VisualQuery
 from .sql.executor import SqlExecutor
 from .sql.service import SqlService
 from .sql.store import RustFsSavedQueryBackend, SqlStore
@@ -97,6 +98,7 @@ class SqlQueryInput(BaseModel):
 
 class SavedQueryCreateInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
+    builder: VisualQuery | None = None
     name: str = Field(min_length=1, max_length=80)
     sql: str = Field(min_length=1, max_length=200_000)
     description: str = Field(default="", max_length=500)
@@ -105,6 +107,7 @@ class SavedQueryCreateInput(BaseModel):
 
 class SavedQueryUpdateInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
+    builder: VisualQuery | None = None
     name: str | None = Field(default=None, min_length=1, max_length=80)
     sql: str | None = Field(default=None, min_length=1, max_length=200_000)
     description: str | None = Field(default=None, max_length=500)
@@ -240,7 +243,7 @@ def create_app(
                 directory.close()
 
     app = FastAPI(
-        title="Iceberg User Workspace", version="1.0.1", docs_url=None, redoc_url=None, lifespan=lifespan,
+        title="Iceberg User Workspace", version="1.0.2", docs_url=None, redoc_url=None, lifespan=lifespan,
         description=(
             "Sign in to the user portal first, then open /docs to call these APIs with your session. "
             "Your team roles and selected team/environment apply to every operation. "
@@ -607,6 +610,14 @@ def create_app(
     ):
         return await sql_service.get_query_rows(request.state.session, id, offset=offset, limit=limit)
 
+    @app.get("/api/sql/queries/{id}/storage")
+    async def sql_query_storage(
+        id: query_id_param,
+        request: Request,
+        sortColumn: Annotated[int | None, Query(ge=0)] = None,
+    ):
+        return await sql_service.query_storage(request.state.session, id, sort_column=sortColumn)
+
     @app.get("/api/sql/queries/{id}/export")
     async def sql_export_query(
         id: query_id_param,
@@ -636,6 +647,7 @@ def create_app(
     async def sql_create_saved_query(data: SavedQueryCreateInput, request: Request):
         return await sql_service.create_saved_query(
             request.state.session,
+            builder=data.builder.model_dump(exclude_none=True) if data.builder else None,
             name=data.name,
             sql=data.sql,
             description=data.description,
@@ -648,6 +660,7 @@ def create_app(
         return await sql_service.update_saved_query(
             request.state.session,
             id,
+            builder=data.builder.model_dump(exclude_none=True) if data.builder else None,
             name=data.name if "name" in fields else None,
             sql=data.sql if "sql" in fields else None,
             description=data.description if "description" in fields else None,

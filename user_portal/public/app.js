@@ -48,6 +48,7 @@ function sqlProps() {
   if (!state) return null;
   const team = state.teams.find(t => t.id === state.activeTeam);
   return {
+    userId: state.user.id,
     team: state.activeTeam,
     teamName: team?.name || state.activeTeam,
     environment: state.activeEnvironment,
