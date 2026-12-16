@@ -16,8 +16,9 @@ export const operators = {
   nil: "Is NULL",
   present: "Is not NULL",
 };
+const decimalType = /^(?:DECIMAL|NUMERIC)(?:\(\d+,\s*(\d+)\))?$/i;
 export const numeric = (type: string) =>
-  /^(?:U?(?:TINY|SMALL|BIG|HUGE)?INT(?:EGER)?|FLOAT|DOUBLE|REAL|DECIMAL(?:\(\d+,\s*\d+\))?|NUMERIC)$/i.test(type);
+  decimalType.test(type) || /^(?:U?(?:TINY|SMALL|BIG|HUGE)?INT(?:EGER)?|FLOAT|DOUBLE|REAL)$/i.test(type);
 export const temporal = (type: string) => /^(?:DATE|TIME(?:STAMP)?(?:_[MSNU]S?)?(?: WITH TIME ZONE)?)$/i.test(type);
 export const textual = (type: string) => /^(VARCHAR|CHAR|TEXT|STRING)$/i.test(type);
 export const display = (value: unknown) => (value == null ? "NULL" : value === "" ? "(empty)" : String(value));
@@ -155,6 +156,14 @@ export function compareRuns(before: unknown[][], after: unknown[][], keys: numbe
   return { added, removed, changed, ambiguous, differences };
 }
 
+// Only convert decimal text for approximate profile statistics, keeping the original for drill-down.
+export function canAggregate(value: unknown, type: string) {
+  if (typeof value === "number") return true;
+  if (!decimalType.test(type) || typeof value !== "string" || !decimal.test(value)) return false;
+  const digits = value.replace(/[.+-]/g, "").replace(/^0+|0+$/g, "");
+  return digits.length <= 15 && Math.abs(Number(value)) < 1e15;
+}
+
 export function summarize(rows: unknown[][], column: number, type: string) {
   const counts = new Map<unknown, number>();
   let nulls = 0,
@@ -191,7 +200,7 @@ export function summarize(rows: unknown[][], column: number, type: string) {
       bucket.count += counts.get(value)!;
     });
   }
-  if (!numeric(type) || !count || values.some((v) => typeof v !== "number")) {
+  if (!numeric(type) || !count || values.some((v) => !canAggregate(v, type))) {
     return { ...stats, buckets, median: undefined, mean: undefined };
   }
   let cumulative = 0,
@@ -211,6 +220,13 @@ export function summarize(rows: unknown[][], column: number, type: string) {
 export const identifier = (name: string) => '"' + name.replaceAll('"', '""') + '"';
 export function literal(v: unknown, type: string) {
   if (v == null) return "NULL";
+  // Even a fixed-point literal can be inferred as DOUBLE at scale 38. Cast exact result values
+  // with their declared scale, leaving custom filter thresholds with a different scale alone.
+  const scale = decimalType.exec(type)?.[1];
+  if (scale != null && typeof v === "string") {
+    const parts = decimal.exec(v);
+    if (parts && (parts[3]?.length ?? 0) === Number(scale)) return `CAST('${v}' AS ${type})`;
+  }
   if (numeric(type) && /^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(String(v))) return String(v);
   if (typeof v === "boolean") return v ? "TRUE" : "FALSE";
   const text = "'" + String(v).replaceAll("'", "''") + "'";
@@ -271,6 +287,8 @@ export function queryDraft(
 
 export function canRepresent(type: string, value: unknown) {
   if (value == null) return true;
+  // Older worker results may already have rounded a different decimal to this number.
+  if (decimalType.test(type) && typeof value === "number") return false;
   return (
     (numeric(type) || temporal(type) || textual(type) || type === "BOOLEAN" || type === "UUID") &&
     !String(value).endsWith("… [cut]") &&

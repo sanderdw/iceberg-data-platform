@@ -400,7 +400,9 @@ export function EditDraft({
           <pre className="view-sql-box">{sql}</pre>
         </details>
       ) : (
-        <p className="hint">Check the value. Complex types and shortened values cannot be edited here.</p>
+        <p className="hint">
+          Check the value. Drafts require exact decimals and cannot use shortened values or complex types. Try a fresh preview.
+        </p>
       )}
       <button className="button small primary" disabled={!dirty || !sql} onClick={() => sql && onOpen(sql)}>
         Open draft in new worksheet

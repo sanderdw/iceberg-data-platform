@@ -133,6 +133,21 @@ describe("SQL result controls", () => {
     expect(data()).toHaveLength(4);
   });
 
+  it("profiles decimal loads by feeder and drills into the original peak value", () => {
+    const readings = {
+      ...run,
+      columns: [run.columns[0], { name: "load", type: "DECIMAL(8,2)" }],
+      rows: [["A", "8.20"], ["A", "10.40"], ["B", null]],
+    };
+    render(<ResultsGrid result={readings} running={false} />);
+    click("Profile");
+    click("feeder");
+    fireEvent.change(screen.getByLabelText("Measure"), { target: { value: "1" } });
+    expect(screen.getByText("9.3")).toBeTruthy();
+    click("10.40");
+    expect(data()).toEqual([["A", "10.40"]]);
+  });
+
   it("profiles a hidden column, filters NULLs, and opens a draft without executing SQL", () => {
     const draft = vi.fn();
     render(<ResultsGrid result={run} running={false} onDraft={draft} />);

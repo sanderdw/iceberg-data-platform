@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import {
+  canAggregate,
   compareRuns,
   display,
   duplicates,
@@ -132,22 +133,36 @@ export function Profile({
 }) {
   const { columns } = result;
   const [search, setSearch] = useState("");
-  const [measure, setMeasure] = useState(-1);
+  const [selectedMeasure, setMeasure] = useState(-1);
   const [limit, setLimit] = useState(30);
   const profiles = useMemo(
     () => columns.map((col, i) => (field == null || i === field ? summarize(rows, i, col.type) : null)),
     [columns, rows, field],
   );
+  const candidates = useMemo(
+    () =>
+      field == null
+        ? []
+        : order.filter(
+            (c) =>
+              c !== field &&
+              numeric(columns[c].type) &&
+              rows.some((r) => r[c] != null) &&
+              rows.every((r) => r[c] == null || canAggregate(r[c], columns[c].type)),
+          ),
+    [columns, rows, order, field],
+  );
+  const measure = candidates.includes(selectedMeasure) ? selectedMeasure : -1;
   const measures = useMemo(() => {
-    const groups = new Map<unknown, { total: number; count: number; max: number }>();
+    const groups = new Map<unknown, { total: number; count: number; max: number | string }>();
     if (measure < 0 || field == null) return groups;
     for (const row of rows) {
       const n = row[measure];
-      if (typeof n !== "number") continue;
-      const group = groups.get(row[field]) ?? { total: 0, count: 0, max: -Infinity };
-      group.total += n;
+      if (typeof n !== "number" && typeof n !== "string") continue;
+      const group = groups.get(row[field]) ?? { total: 0, count: 0, max: n };
+      group.total += Number(n);
       group.count++;
-      group.max = Math.max(group.max, n);
+      if (Number(n) > Number(group.max)) group.max = n;
       groups.set(row[field], group);
     }
     return groups;
@@ -243,9 +258,6 @@ export function Profile({
   if (s.count && (numeric(col.type) || temporal(col.type))) metrics.push(["Min", s.min], ["Max", s.max]);
   if (s.mean != null) metrics.push(["Mean", s.mean], ["Median", s.median]);
   if (!s.buckets.length) metrics.push(["Blank", s.blanks]);
-  const candidates = order.filter(
-    (c) => c !== field && numeric(columns[c].type) && rows.some((r) => typeof r[c] === "number"),
-  );
   const peak = Math.max(1, ...s.buckets.map((b) => b.count));
   return (
     <>

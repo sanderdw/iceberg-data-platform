@@ -413,6 +413,26 @@ def test_user_portal_sql_api_end_to_end():
         ).status_code == 200
 
 
+def test_sql_worker_preserves_decimal_row_identity_in_json():
+    import duckdb
+
+    from user_portal.sql_worker.runner import fetch_rows
+
+    with duckdb.connect() as conn:
+        cursor = conn.execute("""
+            SELECT amount::DECIMAL(20,18), 'old' AS note
+            FROM (VALUES (0.100000000000000001), (0.100000000000000000), (0.000000000000000001)) t(amount)
+            ORDER BY amount DESC
+        """)
+        rows, truncated = fetch_rows(cursor, 10, 1024)
+    assert not truncated
+    assert json.loads(json.dumps(rows)) == [
+        ["0.100000000000000001", "old"],
+        ["0.100000000000000000", "old"],
+        ["0.000000000000000001", "old"],
+    ]
+
+
 def test_sql_worker_runner_enforces_local_filesystem_lock_and_proxy_scrubbing():
     assert rewrite_s3_endpoint(
         {"config": {"s3.endpoint": "http://localhost:9000"}},

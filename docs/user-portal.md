@@ -64,6 +64,8 @@ Open **Storage** or choose **Locate in Parquet export** in a record to inspect t
 
 For a table your team owns, use **Preview 100 rows** in the SQL catalog. Select **Write**, open a **Record**, then choose **Draft edit**. Change one value or set it to NULL and review the proposed `UPDATE`. The draft checks for exactly one row matching all original values. Review the destination, predicates and any concurrent changes before running it. The draft cannot verify the original snapshot or guarantee concurrency control.
 
+The preview keeps every digit of a decimal value. If a previous result may have rounded a decimal, the editor blocks the draft. Run the preview again to fetch the exact values.
+
 Opening a draft never submits it. Production writes still require confirmation. Arbitrary query results, views and received shares have no edit action. A draft containing literal result values stays out of automatic worksheet storage. Saving it explicitly shares the SQL with the team.
 
 ## Header and API

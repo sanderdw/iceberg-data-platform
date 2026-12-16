@@ -88,6 +88,7 @@ describe("Loaded result analysis", () => {
   it("profiles equal values, empty scopes and skewed distributions", () => {
     expect(summarize(result.rows, 1, "DOUBLE")).toMatchObject({ count: 3, nulls: 2, min: 10, median: 11, max: 11 });
     expect(summarize([[86.3], [86.6]], 0, "DOUBLE").median).toBe(86.45);
+    expect(summarize([["86.30"], ["86.60"]], 0, "DECIMAL(8,2)")).toMatchObject({ mean: 86.45, median: 86.45 });
     expect(summarize([[null], [null]], 0, "DOUBLE")).toMatchObject({ nulls: 2, distinct: 0, buckets: [] });
     expect(summarize([], 0, "VARCHAR").distinct).toBe(0);
     const data = [...Array.from({ length: 100 }, (_, i) => [i]), [5000]];
@@ -139,5 +140,28 @@ describe("Loaded result analysis", () => {
     expect(sql).toMatch(/\) = 1;$/);
     expect(updateDraft(result, "t", 0, 1, "1; SELECT 1")).toBeNull();
     expect(updateDraft(result, "t", 0, 0, "a… [cut]")).toBeNull();
+  });
+
+  it("uses the exact decimal in both edit predicates and refuses already rounded results", () => {
+    const readings = {
+      ...result,
+      columns: [{ name: "amount", type: "DECIMAL(20,18)" }, result.columns[0]],
+      rows: [
+        ["0.100000000000000001", "A"],
+        ["0.100000000000000000", "A"],
+      ],
+    };
+    const sql = updateDraft(readings, "t", 0, 1, "B");
+    expect(sql?.split(`"amount" = CAST('0.100000000000000001' AS DECIMAL(20,18))`)).toHaveLength(3);
+    expect(filterRows(readings, [equality(0, readings.rows[0][0])])).toEqual([0]);
+    expect(summarize(readings.rows, 0, "DECIMAL(20,18)")).toMatchObject({ distinct: 2, mean: undefined });
+    expect(updateDraft({ ...readings, rows: [[0.1, "A"]] }, "t", 0, 1, "B")).toBeNull();
+    expect(updateDraft({ ...readings, rows: [[null, "A"]] }, "t", 0, 0, "0.12")).toContain('"amount" IS NULL');
+  });
+
+  it("keeps scale 38 out of floating-point SQL comparisons", () => {
+    const amount = "0." + "1".repeat(38);
+    const readings = { ...result, columns: [{ name: "amount", type: "DECIMAL(38,38)" }], rows: [[amount]] };
+    expect(updateDraft(readings, "t", 0, 0, "0")).toContain(`CAST('${amount}' AS DECIMAL(38,38))`);
   });
 });
