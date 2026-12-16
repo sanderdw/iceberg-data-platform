@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.0.2 - 2026-12-16
+
+The [SQL workbench](user-portal.md#sql-workbench) now lets you build a query visually, inspect the records behind a summary and check the quality of your results.
+
+- **Visual queries.** Start from a table or view. Choose columns, join a second source, calculate a field, filter rows, group by multiple keys and filter the resulting groups. Preview up to ten rows through each step. **Remove limit** drops the SQL `LIMIT` clause in one click. The portal still caps result size.
+- **Saved steps and generated SQL.** Save the steps and SQL together for your team. Reopen the visual query or edit an independent SQL copy. If the source loses a required column, the workbench opens a copy of the saved SQL for review.
+- **Result grid.** Resize, reorder, hide and pin columns. Sort by multiple fields, filter from a cell and export the current view as CSV. In a visual worksheet you can also turn a cell value into a condition for the next run.
+- **Data quality.** Profile any column, find duplicates across full rows or selected keys, and compare two runs. These tools operate on loaded rows. Use a grouped visual query to check keys across the source.
+- **Expert mode.** Inspect snapshots, branches and tags. Explore the row groups, compression and column statistics of a Parquet export, and compare its size with a temporary sorted copy.
+- **Review edits.** Writers can draft an `UPDATE` from the catalog preview of a team-owned table. Review the statement and its single-match check before running it.
+
 ## 1.0.1 - 2026-12-16
 
 You can now collect feedback from MCP agents, preview ingestions and trace a table back to its source. Tools, pages and documentation use the same [glossary](https://github.com/sanderdw/iceberg-data-platform/blob/main/GLOSSARY.md).

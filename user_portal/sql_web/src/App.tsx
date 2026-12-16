@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Activity, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { format as formatSql } from "sql-formatter";
 import {
   createSavedQuery,
@@ -16,23 +16,46 @@ import {
   type SavedQuery,
   type SqlLimits,
 } from "./api";
-import { CatalogTree, qualifiedRef } from "./components/CatalogTree";
+import { CatalogTree } from "./components/CatalogTree";
+import { SourcePicker } from "./components/BuilderForms";
+import { QueryBuilder, revise, visualTab, type VisualTab } from "./components/QueryBuilder";
+import { Icon } from "./components/Icon";
+import {
+  compile,
+  detailsPlan,
+  fromCell,
+  initialPlan,
+  loadSource,
+  resolvePlan,
+  serialize,
+  stages,
+  type QueryPlan,
+  type Relation,
+  type Source,
+} from "./builder";
 import { ObjectDrawer } from "./components/ObjectDrawer";
 import { QueryHistory } from "./components/QueryHistory";
 import { ResultsGrid } from "./components/ResultsGrid";
 import { SavedQueries } from "./components/SavedQueries";
 import { SqlEditor, type SqlEditorHandle } from "./components/SqlEditor";
+import { identifier, type Result } from "./resultData";
 
 const WRITERS = new Set(["writer", "admin", "bucket-admin"]);
 const TABS_STORAGE_KEY = "iceberg-sql-tabs-v2";
 
+function isResult(run?: QueryRun | null): run is Result {
+  return run?.status === "success" && !!run.columns?.length && !!run.rows;
+}
+
 type WorksheetTab = {
+  visual?: VisualTab;
   id: string;
   title: string;
   sql: string;
   defaultDatabase: string | null;
   savedId?: string;
   savedDescription?: string | null;
+  temporary?: boolean;
 };
 
 type SubPage = "workbench" | "saved" | "history";
@@ -45,6 +68,7 @@ export type PendingQuery = {
 };
 
 export type SqlWorkbenchProps = {
+  userId?: string;
   team: string;
   teamName: string;
   environment: Environment;
@@ -56,12 +80,14 @@ export type SqlWorkbenchProps = {
 
 function newTab(partial: Partial<WorksheetTab> = {}): WorksheetTab {
   return {
+    visual: partial.visual,
     id: `tab-${Math.random().toString(36).slice(2, 10)}`,
     title: partial.title ?? "Worksheet",
     sql: partial.sql ?? "",
     defaultDatabase: partial.defaultDatabase ?? null,
     savedId: partial.savedId,
     savedDescription: partial.savedDescription,
+    temporary: partial.temporary,
   };
 }
 
@@ -92,6 +118,7 @@ const DEFAULT_LIMITS: SqlLimits = {
 };
 
 export function App({
+  userId,
   team,
   environment,
   role,
@@ -112,8 +139,24 @@ export function App({
   const [mode, setMode] = useState<"read" | "write">("read");
   const [prodWriteConfirmed, setProdWriteConfirmed] = useState(false);
   const [rowLimit, setRowLimit] = useState<number>(limits.defaultRows);
-  const [running, setRunning] = useState(false);
-  const [resultsByTab, setResultsByTab] = useState<Record<string, QueryRun | null>>({});
+  const [runningTab, setRunningTab] = useState<string | null>(null);
+  const [choosingSource, setChoosingSource] = useState(false);
+  const [opening, setOpening] = useState(false);
+  const [inspection, setInspection] = useState<{ tabId: string; title: string; result?: QueryRun }>();
+  const running = runningTab !== null;
+  const [resultsByTab, setResultsByTab] = useState<
+    Record<string, { current: QueryRun; previous?: Result; source?: string }>
+  >({});
+  const [pinned, setPinned] = useState<Result>();
+  const [expanded, setExpanded] = useState(false);
+  const expertKey = `iceberg-sql-expert:${userId}`;
+  const [expert, setExpert] = useState(() => {
+    try {
+      return !!userId && localStorage.getItem(expertKey) === "true";
+    } catch {
+      return false;
+    }
+  });
 
   const [savedQueries, setSavedQueries] = useState<SavedQuery[]>([]);
   const [savedLoading, setSavedLoading] = useState(false);
@@ -132,6 +175,8 @@ export function App({
 
   const canWrite = WRITERS.has(role);
   const activeTab = useMemo(() => tabs.find((t) => t.id === activeTabId) ?? tabs[0], [tabs, activeTabId]);
+  const visual = activeTab.visual;
+  const inspecting = inspection?.tabId === activeTab.id ? inspection : undefined;
 
   useEffect(() => {
     if (!canWrite && mode === "write") setMode("read");
@@ -154,7 +199,8 @@ export function App({
 
   useEffect(() => {
     try {
-      localStorage.setItem(TABS_STORAGE_KEY, JSON.stringify(tabs.slice(0, 12)));
+      // Drafts can contain literal result values. Keep them out of browser storage.
+      localStorage.setItem(TABS_STORAGE_KEY, JSON.stringify(tabs.filter((t) => !t.temporary).slice(0, 12)));
     } catch {
       /* ignore */
     }
@@ -219,14 +265,91 @@ export function App({
   );
 
   const openInNewTab = useCallback(
-    (title: string, sql: string, defaultDatabase: string | null = null, savedId?: string, desc?: string | null) => {
-      const created = newTab({ title, sql, defaultDatabase, savedId, savedDescription: desc });
+    (
+      title: string,
+      sql: string,
+      defaultDatabase: string | null = null,
+      savedId?: string,
+      desc?: string | null,
+      temporary = false,
+      builder?: QueryPlan,
+    ) => {
+      const created = newTab({
+        title,
+        sql,
+        defaultDatabase,
+        savedId,
+        savedDescription: desc,
+        temporary,
+        visual: builder ? visualTab(builder) : undefined,
+      });
+      setExpanded(false);
       setTabs((prev) => [...prev, created]);
       setActiveTabId(created.id);
       setPage("workbench");
+      return created;
     },
     [],
   );
+
+  function startVisual(plan: QueryPlan, saved?: SavedQuery) {
+    const sql = compile(plan);
+    setChoosingSource(false);
+    setMode("read");
+    setProdWriteConfirmed(false);
+    setBannerError(null);
+    openInNewTab(
+      saved?.name ?? plan.source.name,
+      sql,
+      plan.source.databaseName,
+      saved?.id,
+      saved?.description,
+      true,
+      plan,
+    );
+  }
+  const newVisual = (source: Source) => startVisual(initialPlan(source, Math.min(limits.defaultRows, limits.maxRows)));
+  async function buildFrom(table: Relation) {
+    setCatalogOpen(false);
+    setObjectDetails(null);
+    setOpening(true);
+    try {
+      newVisual(await loadSource(table));
+    } catch (e) {
+      setBannerError(e instanceof Error ? e.message : "Unable to open table.");
+    } finally {
+      setOpening(false);
+    }
+  }
+  async function openSaved(saved: SavedQuery) {
+    if (!saved.builder) {
+      openInNewTab(saved.name, saved.sql, saved.defaultDatabase, saved.id, saved.description);
+      return;
+    }
+    setOpening(true);
+    try {
+      startVisual(await resolvePlan(saved.builder, limits.maxRows), saved);
+    } catch (e) {
+      setMode("read");
+      openInNewTab(saved.name + " · SQL copy", saved.sql, saved.defaultDatabase, undefined, undefined, true);
+      setBannerError(
+        `${e instanceof Error ? e.message : "Cannot open visual steps."} Opened a separate copy of the saved SQL.`,
+      );
+    } finally {
+      setOpening(false);
+    }
+  }
+  function changeVisual(next: VisualTab) {
+    try {
+      const sql = compile(next.plan);
+      updateActiveTab({ visual: next, sql });
+      setInspection(undefined);
+      setBannerError(null);
+      setExpanded(false);
+    } catch (e) {
+      setBannerError(e instanceof Error ? e.message : "Check the query steps.");
+    }
+  }
 
   useEffect(() => {
     if (!pendingQuery || pendingQuery.id === lastPendingId.current) return;
@@ -235,35 +358,63 @@ export function App({
   }, [pendingQuery, openInNewTab]);
 
   const runSql = useCallback(
-    async (sqlOverride?: string, modeOverride?: "read" | "write", defaultDbOverride?: string | null) => {
+    async (
+      sqlOverride?: string,
+      modeOverride?: "read" | "write",
+      defaultDbOverride?: string | null,
+      source?: string,
+      options?: { plan?: QueryPlan; preview?: string; target?: WorksheetTab },
+    ) => {
       if (!team || running) return;
-      const sqlToRun = (sqlOverride ?? activeTab.sql).trim();
-      if (!sqlToRun) return;
-      const execMode = modeOverride ?? mode;
+      const target = options?.target ?? activeTab;
+      const plan = options?.plan;
+      const execMode = plan ? "read" : (modeOverride ?? mode);
+      if (!plan && !(sqlOverride ?? target.sql).trim()) return;
       if (execMode === "write" && environment === "production" && !prodWriteConfirmed) {
         setBannerError("Confirm production writes in the banner above the editor before executing.");
         return;
       }
       setBannerError(null);
-      setRunning(true);
+      setRunningTab(target.id);
+      const preview = options?.preview;
+      setInspection(preview ? { tabId: target.id, title: preview } : undefined);
       try {
+        const sqlToRun = plan ? compile(plan) : (sqlOverride ?? target.sql).trim();
+        if (plan) {
+          const current = await resolvePlan(serialize(plan), limits.maxRows);
+          if (compile(current) !== sqlToRun)
+            throw Error("The catalog changed. Reopen this query to review the new SQL.");
+        }
         const res = await executeQuery({
           sql: sqlToRun,
           mode: execMode,
-          defaultDatabase: defaultDbOverride !== undefined ? defaultDbOverride : activeTab.defaultDatabase,
-          limit: rowLimit,
+          defaultDatabase: defaultDbOverride !== undefined ? defaultDbOverride : target.defaultDatabase,
+          // With no SQL LIMIT, request the full grid allowance instead of the editor's default.
+          limit: plan ? (plan.limit ?? limits.maxRows) : rowLimit,
         });
-        setResultsByTab((prev) => ({ ...prev, [activeTab.id]: res }));
+        if (preview) setInspection({ tabId: target.id, title: preview, result: res });
+        else
+          setResultsByTab((prev) => {
+            const prior = prev[target.id];
+            const previous = isResult(prior?.current) ? prior.current : prior?.previous;
+            return { ...prev, [target.id]: { current: res, previous, source } };
+          });
         if (execMode === "write" && res.status === "success") {
           void refreshCatalog(true);
         }
         void refreshHistory();
       } catch (err) {
         // A refused query must not leave the previous result on screen as if it were this query's.
-        setResultsByTab((prev) => ({ ...prev, [activeTab.id]: null }));
+        if (preview) setInspection(undefined);
+        else
+          setResultsByTab((prev) => {
+            const next = { ...prev };
+            delete next[target.id];
+            return next;
+          });
         setBannerError(err instanceof Error ? err.message : "Query execution failed.");
       } finally {
-        setRunning(false);
+        setRunningTab(null);
       }
     },
     [
@@ -274,45 +425,46 @@ export function App({
       environment,
       prodWriteConfirmed,
       rowLimit,
+      limits.maxRows,
       refreshCatalog,
       refreshHistory,
     ],
   );
 
-  const handleInspect = useCallback(
-    async (databaseId: string, ns: string[], name: string, kind: "table" | "view") => {
-      setObjectLoading(true);
-      setObjectError(null);
-      try {
-        const details = await fetchObjectDetails(databaseId, ns, name, kind);
-        setObjectDetails(details);
-        const key = `${details.databaseName}.${ns.join(".")}.${name}`;
-        setColumnCache((prev) => ({ ...prev, [key]: details.columns.map((c) => c.name) }));
-      } catch (err) {
-        setObjectError(err instanceof Error ? err.message : "Could not inspect object.");
-      } finally {
-        setObjectLoading(false);
-      }
-    },
-    [],
-  );
+  const handleInspect = useCallback(async (databaseId: string, ns: string[], name: string, kind: "table" | "view") => {
+    setObjectLoading(true);
+    setObjectError(null);
+    try {
+      const details = await fetchObjectDetails(databaseId, ns, name, kind);
+      setObjectDetails(details);
+      const key = `${details.databaseName}.${ns.join(".")}.${name}`;
+      setColumnCache((prev) => ({ ...prev, [key]: details.columns.map((c) => c.name) }));
+    } catch (err) {
+      setObjectError(err instanceof Error ? err.message : "Could not inspect object.");
+    } finally {
+      setObjectLoading(false);
+    }
+  }, []);
 
   const handlePreview = useCallback(
-    (databaseName: string, ns: string[], name: string, _kind: "table" | "view") => {
-      const ref = qualifiedRef(databaseName, ns, name);
+    (databaseName: string, ns: string[], name: string, kind: "table" | "view") => {
+      const ref = [databaseName, ns.join("."), name].map(identifier).join(".");
+      const owned = databases.some((db) => db.name === databaseName && !db.shared);
       const sql = `SELECT *\nFROM ${ref}\nLIMIT 100;\n`;
-      updateActiveTab({ sql, defaultDatabase: databaseName });
-      void runSql(sql, "read", databaseName);
+      const target = visual ? openInNewTab(name, sql, databaseName) : undefined;
+      if (!target) updateActiveTab({ sql, defaultDatabase: databaseName });
+      void runSql(sql, "read", databaseName, kind === "table" && owned ? ref : undefined, { target });
     },
-    [updateActiveTab, runSql],
+    [updateActiveTab, runSql, databases, visual, openInNewTab],
   );
 
   const handleTemplate = useCallback(
     (sql: string, dbName?: string) => {
-      updateActiveTab({ sql, defaultDatabase: dbName ?? activeTab.defaultDatabase });
+      if (visual) openInNewTab("SQL template", sql, dbName ?? activeTab.defaultDatabase);
+      else updateActiveTab({ sql, defaultDatabase: dbName ?? activeTab.defaultDatabase });
       if (canWrite) setMode("write");
     },
-    [updateActiveTab, activeTab.defaultDatabase, canWrite],
+    [updateActiveTab, activeTab.defaultDatabase, canWrite, visual, openInNewTab],
   );
 
   const handleFormat = useCallback(() => {
@@ -324,6 +476,12 @@ export function App({
     }
   }, [activeTab.sql, updateActiveTab]);
 
+  const openSave = () => {
+    setSaveName(activeTab.savedId ? activeTab.title : "");
+    setSaveDesc(activeTab.savedDescription ?? "");
+    setSaveError(null);
+    setSaveDialogOpen(true);
+  };
   const handleSave = async () => {
     setSaveError(null);
     const cleanName = saveName.trim();
@@ -335,19 +493,30 @@ export function App({
       if (activeTab.savedId) {
         const updated = await updateSavedQuery(activeTab.savedId, {
           name: cleanName,
-          description: saveDesc.trim() || null,
+          description: saveDesc.trim(),
+          builder: visual ? serialize(visual.plan) : undefined,
           sql: activeTab.sql,
           defaultDatabase: activeTab.defaultDatabase,
         });
-        updateActiveTab({ title: updated.name, savedDescription: updated.description });
+        updateActiveTab({
+          title: updated.name,
+          savedDescription: updated.description,
+          visual: visual && { ...visual, initial: visual.plan },
+        });
       } else {
         const created = await createSavedQuery({
           name: cleanName,
-          description: saveDesc.trim() || null,
+          description: saveDesc.trim(),
+          builder: visual ? serialize(visual.plan) : undefined,
           sql: activeTab.sql,
           defaultDatabase: activeTab.defaultDatabase,
         });
-        updateActiveTab({ title: created.name, savedId: created.id, savedDescription: created.description });
+        updateActiveTab({
+          title: created.name,
+          savedId: created.id,
+          savedDescription: created.description,
+          visual: visual && { ...visual, initial: visual.plan },
+        });
       }
       setSaveDialogOpen(false);
       void refreshSaved();
@@ -356,46 +525,86 @@ export function App({
     }
   };
 
-  const activeResult = resultsByTab[activeTab.id] ?? null;
+  const activeRun = resultsByTab[activeTab.id];
+  const activeResult = activeRun?.current ?? null;
+  const isExpanded = expanded && !!(activeResult || inspecting?.result);
+  const currentVisualResult = visual && isResult(activeResult) && activeResult.sql.trim() === activeTab.sql.trim();
+  const insertSql = (sql: string) => {
+    if (visual) openInNewTab("SQL draft", sql, activeTab.defaultDatabase, undefined, undefined, true);
+    else editorRef.current?.insertAtCursor(sql);
+  };
 
   return (
     <div className="sql-workbench-host">
-      <div className="sql-subnav" role="tablist" aria-label="SQL Workbench views">
-        <button
-          type="button"
-          role="tab"
-          aria-selected={page === "workbench"}
-          className={`sql-subnav-btn${page === "workbench" ? " active" : ""}`}
-          onClick={() => setPage("workbench")}
-        >
-          Workbench
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={page === "saved"}
-          className={`sql-subnav-btn${page === "saved" ? " active" : ""}`}
-          onClick={() => {
-            setPage("saved");
-            void refreshSaved();
-          }}
-        >
-          Saved ({savedQueries.length})
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={page === "history"}
-          className={`sql-subnav-btn${page === "history" ? " active" : ""}`}
-          onClick={() => {
-            setPage("history");
-            void refreshHistory();
-          }}
-        >
-          History
-        </button>
+      <div className="sql-subnav">
+        <div className="sql-pages" role="tablist" aria-label="SQL Workbench views">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={page === "workbench"}
+            className={`sql-subnav-btn${page === "workbench" ? " active" : ""}`}
+            onClick={() => setPage("workbench")}
+          >
+            Workbench
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={page === "saved"}
+            className={`sql-subnav-btn${page === "saved" ? " active" : ""}`}
+            onClick={() => {
+              setPage("saved");
+              void refreshSaved();
+            }}
+          >
+            Saved ({savedQueries.length})
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={page === "history"}
+            className={`sql-subnav-btn${page === "history" ? " active" : ""}`}
+            onClick={() => {
+              setPage("history");
+              void refreshHistory();
+            }}
+          >
+            History
+          </button>
+        </div>
+        <label className="sql-expert" title="Show Parquet export layout and catalog snapshot details">
+          Expert mode
+          <button
+            type="button"
+            className="switch"
+            aria-label="Expert mode"
+            role="switch"
+            aria-checked={expert}
+            onClick={() => {
+              setExpert(!expert);
+              try {
+                if (userId) localStorage.setItem(expertKey, String(!expert));
+              } catch {
+                /* Session only. */
+              }
+            }}
+          />
+        </label>
       </div>
 
+      {choosingSource && (
+        <SourcePicker
+          title="New visual query"
+          databases={databases}
+          pick={newVisual}
+          close={() => setChoosingSource(false)}
+        />
+      )}
+      {opening && (
+        <div className="hint pad" role="status">
+          Opening visual query…
+        </div>
+      )}
       {bannerError && (
         <div className="banner-bar alert error" role="alert">
           <span>{bannerError}</span>
@@ -412,7 +621,7 @@ export function App({
             loading={savedLoading}
             canWrite={canWrite}
             onRefresh={() => void refreshSaved()}
-            onOpen={(q) => openInNewTab(q.name, q.sql, q.defaultDatabase, q.id, q.description)}
+            onOpen={(q) => void openSaved(q)}
             onDelete={async (id, confirmName) => {
               await deleteSavedQuery(id, confirmName);
               await refreshSaved();
@@ -432,6 +641,7 @@ export function App({
         <div className="ide-layout">
           <CatalogTree
             databases={databases}
+            onBuild={buildFrom}
             loading={catalogLoading}
             canWrite={canWrite}
             mobileOpen={catalogOpen}
@@ -443,7 +653,7 @@ export function App({
             }}
             onInsert={(text) => {
               setCatalogOpen(false);
-              editorRef.current?.insertAtCursor(text);
+              insertSql(text);
             }}
             onInspect={(db, ns, name, kind) => {
               setCatalogOpen(false);
@@ -455,15 +665,19 @@ export function App({
             }}
           />
 
-          <section className="workspace-pane">
+          <section className={isExpanded ? "workspace-pane expanded" : "workspace-pane"}>
             <div className="worksheet-tabs">
               {tabs.map((t) => (
                 <div key={t.id} className={t.id === activeTab.id ? "worksheet-tab active" : "worksheet-tab"}>
                   <button
                     type="button"
                     className="worksheet-tab-label"
-                    onClick={() => setActiveTabId(t.id)}
+                    onClick={() => {
+                      setActiveTabId(t.id);
+                      setExpanded(false);
+                    }}
                   >
+                    {t.visual && <Icon kind="builder" />}
                     {t.title}
                   </button>
                   {tabs.length > 1 && (
@@ -474,6 +688,11 @@ export function App({
                       onClick={() => {
                         const remaining = tabs.filter((x) => x.id !== t.id);
                         setTabs(remaining);
+                        setResultsByTab((prev) => {
+                          const next = { ...prev };
+                          delete next[t.id];
+                          return next;
+                        });
                         if (activeTabId === t.id) setActiveTabId(remaining[0].id);
                       }}
                     >
@@ -496,137 +715,248 @@ export function App({
               </button>
             </div>
 
-            <div className="editor-toolbar">
-              <div className="toolbar-group">
-                <button
-                  type="button"
-                  className="button quiet small mobile-only-btn"
-                  aria-expanded={catalogOpen}
-                  onClick={() => setCatalogOpen((v) => !v)}
-                >
-                  Catalog ({databases.length})
-                </button>
-                <button
-                  type="button"
-                  className="button primary small"
-                  disabled={running}
-                  onClick={() => void runSql(editorRef.current?.getSelectionOrAll() || activeTab.sql)}
-                >
-                  {running ? "Running…" : "▶ Run"}
-                </button>
-                <button type="button" className="button quiet small" onClick={handleFormat}>
-                  Format
-                </button>
-                {canWrite && (
-                  <button
-                    type="button"
-                    className="button quiet small"
-                    onClick={() => {
-                      setSaveName(activeTab.savedId ? activeTab.title : "");
-                      setSaveDesc(activeTab.savedDescription ?? "");
-                      setSaveError(null);
-                      setSaveDialogOpen(true);
-                    }}
-                  >
-                    Save
-                  </button>
+            {visual ? (
+              <QueryBuilder
+                key={activeTab.id}
+                tab={visual}
+                sql={activeTab.sql}
+                databases={databases}
+                maxRows={limits.maxRows}
+                running={running || !visible}
+                canSave={canWrite}
+                onSave={openSave}
+                onChange={changeVisual}
+                onSource={() => setChoosingSource(true)}
+                onCatalog={() => setCatalogOpen(true)}
+                onCopy={(sql) => {
+                  setMode("read");
+                  openInNewTab(activeTab.title + " · SQL", sql, activeTab.defaultDatabase, undefined, undefined, true);
+                }}
+                onRun={(plan, stage) =>
+                  void runSql(undefined, "read", undefined, undefined, {
+                    plan,
+                    preview: stage ? `Preview · ${stages[stage]} · up to ${plan.limit} rows` : undefined,
+                  })
+                }
+              />
+            ) : (
+              <>
+                <div className="editor-toolbar">
+                  <div className="toolbar-group">
+                    <button
+                      type="button"
+                      className="button quiet small mobile-only-btn"
+                      aria-expanded={catalogOpen}
+                      onClick={() => setCatalogOpen((v) => !v)}
+                    >
+                      Catalog ({databases.length})
+                    </button>
+                    <button
+                      type="button"
+                      className="button primary small"
+                      disabled={running}
+                      onClick={() => void runSql(editorRef.current?.getSelectionOrAll() || activeTab.sql)}
+                    >
+                      {running ? "Running…" : "▶ Run"}
+                    </button>
+                    <button type="button" className="button quiet small" onClick={handleFormat}>
+                      Format
+                    </button>
+                    <button className="button quiet small" type="button" onClick={() => setChoosingSource(true)}>
+                      <Icon kind="builder" />
+                      Visual query
+                    </button>
+                    {canWrite && (
+                      <button type="button" className="button quiet small" onClick={openSave}>
+                        Save
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="toolbar-group">
+                    <label className="toolbar-select">
+                      <span>Database</span>
+                      <select
+                        value={activeTab.defaultDatabase ?? ""}
+                        onChange={(e) => updateActiveTab({ defaultDatabase: e.target.value || null })}
+                        aria-label="Default database"
+                      >
+                        <option value="">All attached</option>
+                        {databases.map((d) => (
+                          <option key={d.id} value={d.name}>
+                            {d.name}
+                            {d.shared ? " (shared)" : ""}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+
+                    <label className="toolbar-select">
+                      <span>Limit</span>
+                      <select
+                        value={rowLimit}
+                        onChange={(e) => setRowLimit(Number(e.target.value))}
+                        aria-label="Row limit"
+                      >
+                        {[100, 1000, 5000, limits.maxRows]
+                          .filter((v, i, arr) => v <= limits.maxRows && arr.indexOf(v) === i)
+                          .map((v) => (
+                            <option key={v} value={v}>
+                              {v.toLocaleString()} rows
+                            </option>
+                          ))}
+                      </select>
+                    </label>
+
+                    <div className="mode-toggle" role="group" aria-label="Execution mode">
+                      <button
+                        type="button"
+                        className={mode === "read" ? "mode-btn active" : "mode-btn"}
+                        onClick={() => {
+                          setMode("read");
+                          setProdWriteConfirmed(false);
+                        }}
+                      >
+                        Read-only
+                      </button>
+                      <button
+                        type="button"
+                        className={mode === "write" ? "mode-btn write active" : "mode-btn write"}
+                        disabled={!canWrite}
+                        title={
+                          canWrite
+                            ? "Allow CREATE, ALTER, INSERT, UPDATE, DELETE, MERGE, DROP"
+                            : "Writers and admins only"
+                        }
+                        onClick={() => setMode("write")}
+                      >
+                        Write
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                {mode === "write" && environment === "production" && (
+                  <div className="prod-write-banner" role="alert">
+                    <div>
+                      <strong>Production Write mode active.</strong> Queries can modify or drop tables and views in{" "}
+                      <code>production</code>.
+                    </div>
+                    <label className="prod-confirm-check">
+                      <input
+                        type="checkbox"
+                        checked={prodWriteConfirmed}
+                        onChange={(e) => setProdWriteConfirmed(e.target.checked)}
+                      />
+                      <span>I understand and want to execute writes in Production</span>
+                    </label>
+                  </div>
                 )}
-              </div>
 
-              <div className="toolbar-group">
-                <label className="toolbar-select">
-                  <span>Database</span>
-                  <select
-                    value={activeTab.defaultDatabase ?? ""}
-                    onChange={(e) => updateActiveTab({ defaultDatabase: e.target.value || null })}
-                    aria-label="Default database"
-                  >
-                    <option value="">All attached</option>
-                    {databases.map((d) => (
-                      <option key={d.id} value={d.name}>
-                        {d.name}
-                        {d.shared ? " (shared)" : ""}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-
-                <label className="toolbar-select">
-                  <span>Limit</span>
-                  <select
-                    value={rowLimit}
-                    onChange={(e) => setRowLimit(Number(e.target.value))}
-                    aria-label="Row limit"
-                  >
-                    {[100, 1000, 5000, limits.maxRows]
-                      .filter((v, i, arr) => v <= limits.maxRows && arr.indexOf(v) === i)
-                      .map((v) => (
-                        <option key={v} value={v}>
-                          {v.toLocaleString()} rows
-                        </option>
-                      ))}
-                  </select>
-                </label>
-
-                <div className="mode-toggle" role="group" aria-label="Execution mode">
-                  <button
-                    type="button"
-                    className={mode === "read" ? "mode-btn active" : "mode-btn"}
-                    onClick={() => {
-                      setMode("read");
-                      setProdWriteConfirmed(false);
-                    }}
-                  >
-                    Read-only
-                  </button>
-                  <button
-                    type="button"
-                    className={mode === "write" ? "mode-btn write active" : "mode-btn write"}
-                    disabled={!canWrite}
-                    title={canWrite ? "Allow CREATE, ALTER, INSERT, UPDATE, DELETE, MERGE, DROP" : "Writers and admins only"}
-                    onClick={() => setMode("write")}
-                  >
-                    Write
-                  </button>
-                </div>
-              </div>
-            </div>
-
-            {mode === "write" && environment === "production" && (
-              <div className="prod-write-banner" role="alert">
-                <div>
-                  <strong>Production Write mode active.</strong> Queries can modify or drop tables and views in{" "}
-                  <code>production</code>.
-                </div>
-                <label className="prod-confirm-check">
-                  <input
-                    type="checkbox"
-                    checked={prodWriteConfirmed}
-                    onChange={(e) => setProdWriteConfirmed(e.target.checked)}
+                <div className="editor-pane">
+                  <SqlEditor
+                    editorRef={editorRef}
+                    value={activeTab.sql}
+                    onChange={(val) => updateActiveTab({ sql: val })}
+                    onRun={(selectedOrAll) => void runSql(selectedOrAll)}
+                    databases={databases}
+                    defaultDatabase={activeTab.defaultDatabase}
+                    columnCache={columnCache}
                   />
-                  <span>I understand and want to execute writes in Production</span>
-                </label>
+                </div>
+              </>
+            )}
+            {inspecting ? (
+              <div className="builder-context result-tools">
+                <strong>{inspecting.title}</strong>
+                <button
+                  className="result-link result-end"
+                  disabled={running}
+                  onClick={() => {
+                    setInspection(undefined);
+                    setExpanded(false);
+                  }}
+                >
+                  {activeResult ? "Back to results" : "Close preview"}
+                </button>
               </div>
+            ) : (
+              visual &&
+              activeResult &&
+              !currentVisualResult &&
+              activeResult.sql.trim() !== activeTab.sql.trim() && (
+                <div className="builder-context changed" role="status">
+                  Query changed. Showing the previous run.
+                </div>
+              )
+            )}
+            {inspecting && (
+              <ResultsGrid
+                result={inspecting.result ?? null}
+                running={!inspecting.result}
+                expert={expert}
+                expanded={isExpanded}
+                onExpand={() => setExpanded(!isExpanded)}
+              />
             )}
 
-            <div className="editor-pane">
-              <SqlEditor
-                editorRef={editorRef}
-                value={activeTab.sql}
-                onChange={(val) => updateActiveTab({ sql: val })}
-                onRun={(selectedOrAll) => void runSql(selectedOrAll)}
-                databases={databases}
-                defaultDatabase={activeTab.defaultDatabase}
-                columnCache={columnCache}
-              />
-            </div>
-
-            <div className="results-pane">
-              <ResultsGrid result={activeResult} running={running} />
-            </div>
+            {tabs.map((t) => {
+              const active = t.id === activeTab.id;
+              const run = resultsByTab[t.id],
+                result = run?.current ?? null;
+              if (!active && !result) return null;
+              const otherPin = pinned && pinned.id !== result?.id;
+              return (
+                <Activity key={t.id} mode={active && !inspecting ? "visible" : "hidden"}>
+                  <ResultsGrid
+                    result={result}
+                    running={runningTab === t.id && inspection?.tabId !== t.id}
+                    visual={!!t.visual}
+                    onAddCondition={
+                      active && visual && currentVisualResult && !running
+                        ? (f) => changeVisual(revise(visual, fromCell(visual.plan, f)))
+                        : undefined
+                    }
+                    onDrill={
+                      active && visual && currentVisualResult && visual.plan.measures.length && !running
+                        ? (row) =>
+                            void runSql(undefined, "read", undefined, undefined, {
+                              plan: detailsPlan(visual.plan, row, limits.defaultRows),
+                              preview: "Contributing rows · up to " + limits.defaultRows,
+                            })
+                        : undefined
+                    }
+                    expert={expert}
+                    baseline={otherPin ? pinned : run?.previous}
+                    pinned={!!pinned && !otherPin}
+                    onPin={() => setPinned(isResult(result) && pinned?.id !== result.id ? result : undefined)}
+                    onUnpinBaseline={otherPin ? () => setPinned(undefined) : undefined}
+                    editableTable={canWrite && mode === "write" ? run?.source : undefined}
+                    expanded={isExpanded}
+                    onExpand={() => setExpanded(!isExpanded)}
+                    onDraft={(sql, write) => {
+                      setProdWriteConfirmed(false);
+                      setMode(write ? "write" : "read");
+                      openInNewTab(
+                        write ? "Review UPDATE" : "Result draft",
+                        sql,
+                        result?.defaultDatabase,
+                        undefined,
+                        undefined,
+                        true,
+                      );
+                    }}
+                  />
+                </Activity>
+              );
+            })}
           </section>
 
           <ObjectDrawer
+            expert={expert}
+            onBuild={() => {
+              if (objectDetails) void buildFrom(objectDetails);
+            }}
             details={objectDetails}
             loading={objectLoading}
             error={objectError}
@@ -634,14 +964,23 @@ export function App({
               setObjectDetails(null);
               setObjectError(null);
             }}
+            onPreview={() => {
+              if (!objectDetails) return;
+              handlePreview(
+                objectDetails.databaseName,
+                objectDetails.namespace,
+                objectDetails.name,
+                objectDetails.kind,
+              );
+              setObjectDetails(null);
+            }}
             onRunSql={(sql, dbName) => {
               const targetDb = dbName ?? objectDetails?.databaseName ?? activeTab.defaultDatabase;
-              updateActiveTab({ sql, defaultDatabase: targetDb });
-              void runSql(sql, "read", targetDb);
+              const target = visual ? openInNewTab("Object query", sql, targetDb) : undefined;
+              if (!target) updateActiveTab({ sql, defaultDatabase: targetDb });
+              void runSql(sql, "read", targetDb, undefined, { target });
             }}
-            onInsertSql={(sql) => {
-              editorRef.current?.insertAtCursor(sql);
-            }}
+            onInsertSql={insertSql}
           />
         </div>
       )}

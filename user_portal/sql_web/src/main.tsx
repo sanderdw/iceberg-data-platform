@@ -1,6 +1,8 @@
 import { StrictMode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import "./styles.css";
+import "./results.css";
+import "./builder.css";
 import { App, type SqlWorkbenchProps } from "./App";
 
 declare global {
@@ -23,7 +25,7 @@ function render(props: SqlWorkbenchProps) {
   if (!root) return;
   root.render(
     <StrictMode>
-      <App {...props} />
+      <App key={JSON.stringify([props.userId, props.team, props.environment])} {...props} />
     </StrictMode>,
   );
 }
@@ -36,7 +38,12 @@ window.IcebergSql = {
     render(props);
   },
   update(props) {
-    render({ ...props, pendingQuery: currentProps?.pendingQuery });
+    const sameScope =
+      currentProps &&
+      props.userId === currentProps.userId &&
+      props.team === currentProps.team &&
+      props.environment === currentProps.environment;
+    render({ ...props, pendingQuery: sameScope ? currentProps?.pendingQuery : undefined });
   },
   openQuery(sql, database = null, title = "Query") {
     if (!currentProps) return;

@@ -2,8 +2,8 @@ apiVersion: v2
 name: iceberg-data-platform
 description: Iceberg Data Platform on Kubernetes - Apache Polaris, RustFS, Keycloak and the admin and user portals.
 type: application
-version: 1.0.1
-appVersion: "1.0.1"
+version: 1.0.2
+appVersion: "1.0.2"
 kubeVersion: ">=1.32.0-0"
 home: https://sanderdw.github.io/iceberg-data-platform/
 sources:

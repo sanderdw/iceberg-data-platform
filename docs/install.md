@@ -41,7 +41,7 @@ The installer can also add [Notebooks (marimo)](notebooks.md), [Conversational B
 Replace `latest/download` with `download/vX.Y.Z`. The bundle, Compose files and images are all pinned to that version:
 
 ```bash
-curl -fsSL https://github.com/sanderdw/iceberg-data-platform/releases/download/v1.0.1/install.sh | sh
+curl -fsSL https://github.com/sanderdw/iceberg-data-platform/releases/download/v1.0.2/install.sh | sh
 ```
 
 ## Test a branch
@@ -180,10 +180,10 @@ List the platform image tags and compare them with the `image` entries in the in
 docker image ls --filter "reference=ghcr.io/sanderdw/iceberg-*" --format "{{.Repository}}:{{.Tag}}"
 ```
 
-Remove only the exact tags you recognize and no longer need. For example, this removes the tag for the 1.0.1 administration portal.
+Remove only the exact tags you recognize and no longer need. For example, this removes the tag for the 1.0.2 administration portal.
 
 ```console
-docker image rm ghcr.io/sanderdw/iceberg-data-platform-portal:1.0.1
+docker image rm ghcr.io/sanderdw/iceberg-data-platform-portal:1.0.2
 ```
 
 Other projects may share public images such as PostgreSQL, Keycloak, Polaris, RustFS and pgAdmin. Leave shared images in place. Avoid system-wide prune commands.

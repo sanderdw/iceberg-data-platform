@@ -15,7 +15,7 @@ from server.models import ENVIRONMENTS, ServiceError
 from user_portal.sql_worker.job import WorkerJob
 
 from .parser import parse_statements
-from .store import serialize_csv, serialize_parquet
+from .store import parquet_layout, serialize_csv, serialize_parquet
 
 WRITERS = {"writer", "admin", "bucket-admin"}
 SAVED_NAME = re.compile(r"^[A-Za-z0-9 ._/\-]{1,80}$")
@@ -264,6 +264,10 @@ class SqlService:
                 # Live rows: the records in the data files minus the position deletes.
                 "rowCount": row_count(s),
                 "current": s.get("id") == raw.get("currentSnapshotId"),
+                **{field: s["summary"][key] for field, key in (
+                    ("dataFiles", "total-data-files"), ("deleteFiles", "total-delete-files"),
+                    ("fileBytes", "total-files-size"),
+                ) if key in (s.get("summary") or {})},
             }
             for s in (raw.get("snapshots") or [])
         ]
@@ -448,14 +452,17 @@ class SqlService:
         cached = self.store.get_query_result(query_id)
         return {**run, "resultsAvailable": cached is not None}
 
-    async def get_query_rows(self, session, query_id: str, *, offset: int = 0, limit: int = 200) -> dict:
+    def _cached_result(self, session, query_id: str):
         run = self.store.get_query_run(query_id, owner_id=session.user_id)
         if not run:
             raise ServiceError(404, "Query run not found.")
         cached = self.store.get_query_result(query_id)
         if not cached:
             raise ServiceError(410, "Cached results for this query have expired. Run the query again.")
-        columns, rows = cached
+        return cached
+
+    async def get_query_rows(self, session, query_id: str, *, offset: int = 0, limit: int = 200) -> dict:
+        columns, rows = self._cached_result(session, query_id)
         start = max(0, offset)
         page_size = max(1, min(limit, 2000))
         sliced = rows[start : start + page_size]
@@ -469,16 +476,16 @@ class SqlService:
             "hasMore": start + len(sliced) < len(rows),
         }
 
+    async def query_storage(self, session, query_id: str, *, sort_column: int | None = None) -> dict:
+        columns, rows = self._cached_result(session, query_id)
+        if not columns:
+            raise ServiceError(422, "This query has no tabular result.")
+        return await run_in_threadpool(parquet_layout, columns, rows, sort_column)
+
     async def export_query(self, session, query_id: str, *, fmt: str = "csv") -> tuple[bytes, str, str]:
         if fmt not in ("csv", "parquet"):
             raise ServiceError(422, "Format must be 'csv' or 'parquet'.")
-        run = self.store.get_query_run(query_id, owner_id=session.user_id)
-        if not run:
-            raise ServiceError(404, "Query run not found.")
-        cached = self.store.get_query_result(query_id)
-        if not cached:
-            raise ServiceError(410, "Cached results for this query have expired. Run the query again.")
-        columns, rows = cached
+        columns, rows = self._cached_result(session, query_id)
         if fmt == "csv":
             return serialize_csv(columns, rows), "text/csv; charset=utf-8", f"{query_id}.csv"
         data = await run_in_threadpool(serialize_parquet, columns, rows)
@@ -508,6 +515,7 @@ class SqlService:
         self,
         session,
         *,
+        builder: dict | None = None,
         name: str,
         sql: str,
         description: str = "",
@@ -527,6 +535,7 @@ class SqlService:
             raise ServiceError(403, "Only team writers and administrators can save queries.")
         return await run_in_threadpool(
             self.store.create_saved_query,
+            builder=builder,
             team=scoped.team,
             environment=scoped.environment,
             name=clean_name,
@@ -542,6 +551,7 @@ class SqlService:
         session,
         saved_id: str,
         *,
+        builder: dict | None = None,
         name: str | None = None,
         sql: str | None = None,
         description: str | None = None,
@@ -559,11 +569,14 @@ class SqlService:
                 raise ServiceError(422, "Saved query name must be 1–80 characters.")
         if sql is not None and (not sql.strip() or len(sql) > 200_000):
             raise ServiceError(422, "SQL must be between 1 and 200,000 characters.")
+        if builder is not None and sql is None:
+            raise ServiceError(422, "Include the SQL snapshot when updating a visual query.")
         updated = await run_in_threadpool(
             self.store.update_saved_query,
             scoped.team,
             scoped.environment,
             saved_id,
+            builder=builder,
             name=clean_name,
             description=None if description is None else description.strip()[:500],
             sql_text=sql,

@@ -45,7 +45,8 @@ def plain_value(value):
     if isinstance(value, float):
         return value if math.isfinite(value) else None
     if isinstance(value, decimal.Decimal):
-        return float(value) if value.is_finite() and abs(value) < 10**15 else str(value)
+        # Edit predicates need every digit. Exponent notation would also make DuckDB infer DOUBLE.
+        return format(value, "f")
     if isinstance(value, (datetime.datetime, datetime.date, datetime.time)):
         return value.isoformat()
     if isinstance(value, datetime.timedelta):

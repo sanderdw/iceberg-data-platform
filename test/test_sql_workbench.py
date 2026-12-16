@@ -14,7 +14,13 @@ from test.test_user_portal import TABLE_METADATA
 from user_portal.app import create_app
 from user_portal.directory import UserDirectory
 from user_portal.sql.parser import parse_statements
-from user_portal.sql.store import RustFsSavedQueryBackend, SqlStore, serialize_csv, serialize_parquet
+from user_portal.sql.store import (
+    RustFsSavedQueryBackend,
+    SqlStore,
+    parquet_layout,
+    serialize_csv,
+    serialize_parquet,
+)
 from user_portal.sql_worker.catalog_proxy import CatalogProxy, rewrite_s3_endpoint
 from user_portal.sql_worker.runner import run_job
 
@@ -132,6 +138,23 @@ def test_sql_parser_classifies_read_write_views_and_blocks_dangerous_commands():
     for blocked in ("EXPLAIN ANALYZE COPY t TO 's3://b/x'", "EXPLAIN (ANALYZE) ATTACH 'x.db'", "EXPLAIN"):
         with pytest.raises(ValueError):
             parse_statements(blocked)
+
+
+def test_query_export_layout():
+    cols = [{"name": "a", "type": "BIGINT"}, {"name": "a", "type": "VARCHAR"}]
+    rows = [[n, None if n == 1 else "value"] for n in range(4096, 0, -1)]
+    layout = parquet_layout(cols, rows)
+    assert layout["bytes"] == len(serialize_parquet(cols, rows))
+    assert len(layout["groups"]) == 1
+    numeric, text = layout["groups"][0]["chunks"]
+    assert numeric["min"] == "1" and numeric["max"] == "4096"
+    assert text["nulls"] == 1 and text["codec"] and text["uncompressed"] > 0
+    assert text["column"] == 1 and text["bytes"] > 0
+    experiment = parquet_layout(cols, rows, 0)
+    assert [g["rows"] for g in experiment["groups"]] == [2048, 2048]
+    assert experiment["groups"][0]["chunks"][0]["max"] == "2048"
+    assert rows[0][0] == 4096
+    assert parquet_layout(cols, [])["groups"] == []
 
 
 def test_rustfs_saved_query_store_and_exports():
@@ -315,6 +338,11 @@ def test_user_portal_sql_api_end_to_end():
         assert client.get(f"/api/sql/queries/{qid}/rows?offset=1&limit=1").json()["rows"] == [[2, "SUB-02"]]
         assert client.get(f"/api/sql/queries/{qid}/export?format=csv").status_code == 200
         assert client.get(f"/api/sql/queries/{qid}/export?format=parquet").content[:4] == b"PAR1"
+        export_layout = client.get(f"/api/sql/queries/{qid}/storage").json()
+        assert export_layout["groups"][0]["chunks"][1]["min"] == "SUB-01"
+        assert client.get(f"/api/sql/queries/{qid}/storage?sortColumn=1").status_code == 200
+        assert client.get(f"/api/sql/queries/{qid}/storage?sortColumn=2").status_code == 422
+        assert client.get(f"/api/sql/queries/{qid}/storage?sortColumn=-1").status_code == 422
 
         # Reader cannot save query
         assert client.post(
@@ -329,6 +357,8 @@ def test_user_portal_sql_api_end_to_end():
             json={"username": "alice", "secret": writer["credentials"]["clientSecret"]},
             headers=HEADERS,
         ).status_code == 200
+
+        assert client.get(f"/api/sql/queries/{qid}/storage").status_code == 404
 
         # Writer can run write SQL and CRUD team-shared saved queries in RustFS
         w = client.post(
@@ -346,6 +376,29 @@ def test_user_portal_sql_api_end_to_end():
         assert saved.status_code == 201
         sid = saved.json()["id"]
         assert client.get("/api/sql/saved-queries").json()["savedQueries"][0]["id"] == sid
+        path = f"/api/sql/saved-queries/{sid}"
+        visual = {
+            "version": 1,
+            "source": {"database": "db-" + "a" * 32, "namespace": ["ops"], "name": "readings", "kind": "table"},
+            "fields": ["r:feeder"], "filters": [], "groups": ["r:feeder"], "measures": [{"fn": "count"}],
+            "having": [{"key": "m:count:", "op": "gt", "value": "1"}], "limit": 100,
+        }
+        assert client.patch(path, json={"builder": visual}, headers=HEADERS).status_code == 422
+        change = {"sql": "SELECT feeder, count(*) FROM grid.ops.readings GROUP BY feeder HAVING count(*) > 1 LIMIT 100",
+                  "builder": visual}
+        assert client.patch(path, json=change, headers=HEADERS).json()["builder"] == visual
+        assert client.patch(path, json={"description": "Revised"}, headers=HEADERS).json()["builder"] == visual
+        assert client.get(path).json()["builder"] == visual
+        unlimited = {k: v for k, v in visual.items() if k != "limit"}
+        without_limit = {"sql": change["sql"].removesuffix(" LIMIT 100"), "builder": unlimited}
+        assert client.patch(path, json=without_limit, headers=HEADERS).json()["builder"] == unlimited
+        assert client.get(path).json()["builder"] == unlimited
+        assert client.patch(path, json={"sql": "SELECT 2"}, headers=HEADERS).status_code == 200
+        assert "builder" not in client.get(path).json()
+        change["name"] = "Visual check"
+        assert client.post("/api/sql/saved-queries", json=change, headers=HEADERS).json()["builder"] == visual
+        change["builder"]["version"] = 2
+        assert client.post("/api/sql/saved-queries", json=change, headers=HEADERS).status_code == 422
         assert client.request(
             "DELETE",
             f"/api/sql/saved-queries/{sid}",
@@ -358,6 +411,26 @@ def test_user_portal_sql_api_end_to_end():
             json={"confirmName": "Shared check"},
             headers=HEADERS,
         ).status_code == 200
+
+
+def test_sql_worker_preserves_decimal_row_identity_in_json():
+    import duckdb
+
+    from user_portal.sql_worker.runner import fetch_rows
+
+    with duckdb.connect() as conn:
+        cursor = conn.execute("""
+            SELECT amount::DECIMAL(20,18), 'old' AS note
+            FROM (VALUES (0.100000000000000001), (0.100000000000000000), (0.000000000000000001)) t(amount)
+            ORDER BY amount DESC
+        """)
+        rows, truncated = fetch_rows(cursor, 10, 1024)
+    assert not truncated
+    assert json.loads(json.dumps(rows)) == [
+        ["0.100000000000000001", "old"],
+        ["0.100000000000000000", "old"],
+        ["0.000000000000000001", "old"],
+    ]
 
 
 def test_sql_worker_runner_enforces_local_filesystem_lock_and_proxy_scrubbing():

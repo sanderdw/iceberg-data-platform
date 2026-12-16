@@ -43,7 +43,9 @@ export function SavedQueries({
           <article className="card saved-card" key={q.id}>
             <div className="saved-card-head">
               <div>
-                <h3>{q.name}</h3>
+                <h3>
+                  {q.name} {q.builder && <span className="chip small-chip">Visual</span>}
+                </h3>
                 <p className="hint tiny">
                   Updated by {q.updatedBy} · {q.updatedAt.slice(0, 19).replace("T", " ")} UTC
                   {q.defaultDatabase ? ` · default DB: ${q.defaultDatabase}` : ""}

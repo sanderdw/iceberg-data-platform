@@ -28,7 +28,7 @@ Plain HTTP sign-in only works on `localhost`, so a cluster needs HTTPS. Each por
 ## Install
 
 ```bash
-helm install iceberg oci://ghcr.io/sanderdw/charts/iceberg-data-platform --version 1.0.1 \
+helm install iceberg oci://ghcr.io/sanderdw/charts/iceberg-data-platform --version 1.0.2 \
   --namespace iceberg --create-namespace \
   --set baseDomain=data.example.com \
   --set ingress.className=traefik \
@@ -132,7 +132,7 @@ needs no public endpoint.
 3. Install with the database's private address:
 
     ```bash
-    helm install iceberg oci://ghcr.io/sanderdw/charts/iceberg-data-platform --version 1.0.1 -n iceberg \
+    helm install iceberg oci://ghcr.io/sanderdw/charts/iceberg-data-platform --version 1.0.2 -n iceberg \
       --set baseDomain=data.example.com --set tls.clusterIssuer=letsencrypt-prod \
       --set postgres.external.enabled=true --set postgres.external.host=<private address> \
       --set postgres.external.existingSecret=iceberg-postgres --wait --timeout 15m
@@ -165,14 +165,14 @@ Install in this order, because the official chart's values come from the platfor
 needs a running Polaris:
 
 ```bash
-helm install iceberg oci://ghcr.io/sanderdw/charts/iceberg-data-platform --version 1.0.1 -n iceberg \
+helm install iceberg oci://ghcr.io/sanderdw/charts/iceberg-data-platform --version 1.0.2 -n iceberg \
   --create-namespace --set baseDomain=data.example.com --set tls.clusterIssuer=letsencrypt-prod \
   --set polaris.external.enabled=true --wait --timeout 15m
 kubectl -n iceberg get configmap iceberg-polaris-values -o jsonpath='{.data.values\.yaml}' > polaris-values.yaml
 helm install catalog polaris --repo https://downloads.apache.org/polaris/helm-chart --version 1.9.1 \
   -n iceberg -f polaris-values.yaml --wait --timeout 10m
 # Optional, now that Polaris runs: demo accounts and data.
-helm upgrade iceberg oci://ghcr.io/sanderdw/charts/iceberg-data-platform --version 1.0.1 -n iceberg \
+helm upgrade iceberg oci://ghcr.io/sanderdw/charts/iceberg-data-platform --version 1.0.2 -n iceberg \
   --reset-then-reuse-values --set demo=true --wait
 ```
 
@@ -200,7 +200,7 @@ extension gets the host `<host>.<domain>` and its own certificate.
 ```bash
 chart=oci://ghcr.io/sanderdw/charts
 # 1. Register the extensions you want, with their hosts.
-helm upgrade iceberg $chart/iceberg-data-platform --version 1.0.1 -n iceberg --reset-then-reuse-values \
+helm upgrade iceberg $chart/iceberg-data-platform --version 1.0.2 -n iceberg --reset-then-reuse-values \
   --set extensions.notebooks.host=notebooks \
   --set extensions.dbt.host=dbt --set extensions.ingestion.host=ingest --set extensions.replication.host=replicate \
   --set extensions.maintenance.host=maintain --set extensions.ml.host=ml \
@@ -275,7 +275,7 @@ addresses:
 
 ```bash
 kind create cluster
-helm pull oci://ghcr.io/sanderdw/charts/iceberg-data-platform --version 1.0.1 --untar
+helm pull oci://ghcr.io/sanderdw/charts/iceberg-data-platform --version 1.0.2 --untar
 helm install iceberg ./iceberg-data-platform -n iceberg --create-namespace \
   -f iceberg-data-platform/values-localhost.yaml --wait --timeout 15m
 for forward in portal:3000 users:3002 keycloak:8080 polaris:8181 rustfs:9000; do
