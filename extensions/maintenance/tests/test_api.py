@@ -158,6 +158,29 @@ def test_a_health_check_uses_a_read_token_and_stores_each_tables_health(stack):
         "GET", f"/tables?database={DEV}", "carol").json()
 
 
+def test_listing_policies_asks_for_the_principals_once(stack, monkeypatch):
+    stack.bridge.automation.append({"id": "svc-" + "0" * 32, "team": TEAM, "environment": "development",
+                                    "status": "active"})
+    asked, answer = [], stack.bridge.principals_for
+
+    async def principals_for(environments):
+        asked.append(environments)
+        return await answer(environments)
+
+    monkeypatch.setattr(stack.bridge, "principals_for", principals_for)
+    listed = stack.call("GET", "/policies").json()["policies"]
+    assert asked == [{(TEAM, "development"), (TEAM, "production")}]
+    # Enabled without a policy, and not enabled.
+    assert {p["environment"]: p["exists"] for p in listed} == {"development": False, "production": None}
+
+    async def unavailable(environments):
+        raise MaintenanceError(503, "The platform bridge is unavailable.", "bridge_unavailable")
+
+    monkeypatch.setattr(stack.bridge, "principals_for", unavailable)
+    listed = stack.call("GET", "/policies")
+    assert listed.status_code == 200 and {p["exists"] for p in listed.json()["policies"]} == {None}
+
+
 def test_table_health_is_limited_and_counts_what_matches(stack):
     enable(stack)
     stack.run()
