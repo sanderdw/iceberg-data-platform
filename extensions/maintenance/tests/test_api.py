@@ -589,6 +589,31 @@ def test_a_run_has_one_shape_when_started_read_and_listed(stack):
     assert unknown.status_code == 404 and unknown.json()["code"] == "unknown_run"
 
 
+def test_run_lists_never_load_the_results_of_each_table(stack, monkeypatch):
+    enable(stack)
+    first, second = stack.run().json(), stack.run("dry-run").json()
+    assert first["results"] and second["results"]
+    store, loaded = stack.services.store, []
+    query = store.query
+
+    def recording(sql, *args):
+        rows = query(sql, *args)
+        loaded.extend(json.loads(row["summary"]) for row in rows if "summary" in row)
+        return rows
+
+    monkeypatch.setattr(store, "query", recording)
+    listed = stack.call("GET", f"/databases/{DEV}/runs").json()["runs"]
+    table = stack.call("GET", f"/databases/{DEV}/tables/{READINGS}").json()["recentRuns"]
+    last = next(p["lastRun"] for p in stack.call("GET", "/policies").json()["policies"] if p["database"] == DEV)
+    assert len(loaded) == 5 and not any("tables" in summary for summary in loaded)
+    # What a list shows is otherwise the run as it is read on its own, in the same order.
+    shown = [{key: run[key] for key in listed[0]} for run in (second, first)]
+    assert json.dumps(listed) == json.dumps(table) == json.dumps(shown) and json.dumps(last) == json.dumps(shown[0])
+    assert listed[0]["summary"]["totals"]["tables"] == len(TABLES)
+    # The run itself keeps its results.
+    assert stack.call("GET", f"/runs/{first['id']}").json()["results"] == first["results"]
+
+
 def test_a_run_log_returns_its_last_lines(stack):
     enable(stack)
     run = stack.run("dry-run").json()
