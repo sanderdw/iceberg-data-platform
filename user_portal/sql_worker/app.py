@@ -63,10 +63,10 @@ class Runner:
 
 
 class Spare:
-    """At most one runner started ahead of the next query, which it saves the start-up time.
+    """At most one runner started ahead of the next query, to save that query the start-up time.
 
-    It is started after a query, never by one, and knows nothing about any query or user until `take` gives it
-    away, once. The caller starts a runner as usual whenever there is no spare or it does not answer.
+    It is started when a query ends and knows nothing about any query or user until `take` gives it away, once.
+    Without a spare, or when it does not answer, the caller starts a runner for the query.
     """
 
     # A spare that no query took ends after this long, so an unused worker holds no memory for it.
