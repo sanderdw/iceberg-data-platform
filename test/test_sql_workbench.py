@@ -157,6 +157,39 @@ def test_query_export_layout():
     assert parquet_layout(cols, [])["groups"] == []
 
 
+def test_parquet_export_inserts_once_and_keeps_values_and_order(monkeypatch, tmp_path):
+    import duckdb
+
+    connect, calls = duckdb.connect, []
+
+    class Recorded:
+        def __init__(self, *args, **kwargs):
+            self.conn = connect(*args, **kwargs)
+
+        def __getattr__(self, name):
+            if name.startswith("execute"):
+                calls.append(name)
+            return getattr(self.conn, name)
+
+    monkeypatch.setattr(duckdb, "connect", Recorded)
+    cols = [{"name": "n", "type": "BIGINT"}, {"name": "", "type": "VARCHAR"}, {"name": "N", "type": "DOUBLE"}]
+    texts = ["", None, "NULL", "it's \"quoted\"", "a\r\nb", "日本語 🙂", "[x, y]", "x" * 5000]
+    rows = [[n * 7919 % 5003, texts[n % len(texts)], None if n % 3 else n / 7] for n in range(5003)]
+    counts = []
+    for size in (1, len(rows)):
+        calls.clear()
+        data = serialize_parquet(cols, rows[:size])
+        counts.append(len(calls))
+        assert "executemany" not in calls
+        path = tmp_path / f"{size}.parquet"
+        path.write_bytes(data)
+        result = connect().execute("SELECT * FROM read_parquet(?)", [str(path)])
+        assert [d[0] for d in result.description] == ["n", "column_2", "N_1"]
+        assert [list(r) for r in result.fetchall()] == rows[:size]
+    # The number of statements depends on the columns, never on the rows.
+    assert counts[0] == counts[1]
+
+
 def test_rustfs_saved_query_store_and_exports():
     s3 = FakeS3Storage()
     store = SqlStore(RustFsSavedQueryBackend(s3))

@@ -67,9 +67,14 @@ def _parquet_file(columns: list[dict], rows: list[list], sort_column: int | None
         try:
             conn.execute(f"CREATE TABLE export_data ({', '.join(f'{n} VARCHAR' for n in names)})")
             if rows:
-                placeholders = ", ".join("?" for _ in columns)
-                normalized = [[None if v is None else (v if isinstance(v, str) else str(v)) for v in r] for r in rows]
-                conn.executemany(f"INSERT INTO export_data VALUES ({placeholders})", normalized)
+                # One list per column in one statement; executemany would run an insert per row. DuckDB emits the
+                # lists in step and in order, so the table keeps the order of the result.
+                values = [
+                    [None if v is None else (v if isinstance(v, str) else str(v)) for v in column]
+                    for column in zip(*rows, strict=True)
+                ]
+                lists = ", ".join("unnest(?::VARCHAR[])" for _ in columns)
+                conn.execute(f"INSERT INTO export_data SELECT {lists}", values)
             selected = []
             for name, column in zip(names, columns, strict=True):
                 kind = str(column.get("type", "")).upper()
