@@ -3,6 +3,7 @@
 import base64
 import http.client
 import json
+import socket
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -112,6 +113,25 @@ def test_the_owners_token_replaces_the_proxy_secret(setup):
     # The token is cached: a second request does not sign in again.
     assert call(proxy, "GET", "/api/catalog/v1/config?warehouse=db")[0] == 200
     assert len(issued) == 1
+
+
+def test_the_body_is_sent_without_waiting_for_an_acknowledgement(setup, monkeypatch):
+    proxy, *_ = setup
+    accept, accepted = proxy.server.get_request, []
+
+    def get_request():
+        accepted.append(accept())
+        return accepted[-1]
+
+    monkeypatch.setattr(proxy.server, "get_request", get_request)
+    connection = http.client.HTTPConnection("127.0.0.1", proxy.server.server_port, timeout=30)
+    try:
+        connection.request("GET", "/api/catalog/v1/config", headers={"Authorization": f"Bearer {proxy.secret}"})
+        assert connection.getresponse().status == 200
+        (served, _), = accepted
+        assert served.getsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY)
+    finally:
+        connection.close()
 
 
 @pytest.mark.parametrize("secret", [False, "wrong", "token-of-another-process"])

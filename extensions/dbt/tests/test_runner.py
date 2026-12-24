@@ -1,5 +1,7 @@
 import dataclasses
+import http.client
 import json
+import socket
 
 import pytest
 
@@ -94,7 +96,6 @@ def test_a_public_storage_address_goes_through_the_catalog_proxy():
 
 
 def test_catalog_proxy_points_vended_storage_at_internal_storage():
-    import http.client
     import threading
     from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -134,6 +135,29 @@ def test_catalog_proxy_points_vended_storage_at_internal_storage():
     finally:
         proxy.shutdown()
         upstream.shutdown()
+
+
+def test_catalog_proxy_sends_the_body_without_waiting_for_an_acknowledgement():
+    # An unreachable catalog: the proxy's own 502 travels over the same connection.
+    proxy = catalog_proxy.start(0, "http://127.0.0.1:9", "https://share.example.com", "http://rustfs:9000")
+    accept, accepted = proxy.get_request, []
+
+    def get_request():
+        connection, address = accept()
+        accepted.append(connection.dup())  # Still readable after the proxy closes its own.
+        return connection, address
+
+    proxy.get_request = get_request
+    client = http.client.HTTPConnection("127.0.0.1", proxy.server_port, timeout=10)
+    try:
+        client.request("GET", "/api/catalog/v1/config")
+        assert client.getresponse().status == 502
+        with accepted[0] as connection:
+            assert connection.getsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY)
+    finally:
+        client.close()
+        proxy.shutdown()
+        proxy.server_close()
 
 
 def test_a_run_ends_well_before_its_token_expires(tmp_path):
