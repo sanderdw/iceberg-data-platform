@@ -2,7 +2,12 @@
 
 import io
 import json
+import signal
+import subprocess
 import sys
+import time
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 from unittest.mock import Mock
 
 import httpx
@@ -630,6 +635,156 @@ def test_sql_worker_refuses_to_start_or_run_without_its_token():
     with TestClient(app) as client:
         assert client.post("/run", json={"queryId": "q", "mode": "read", "sql": "SELECT 1", "catalogToken": "t",
                                          "catalogUri": "u", "internalS3Endpoint": "s"}).status_code == 403
+
+
+@pytest.fixture
+def sql_worker(monkeypatch):
+    """A running worker, and every runner it started, with its arguments."""
+    from types import SimpleNamespace
+
+    from user_portal.sql_worker import app as worker
+
+    started = []
+    start = worker.Runner.start
+
+    async def recorded(*args):
+        runner = await start(*args)
+        started.append((args, runner))
+        return runner
+
+    monkeypatch.setattr(worker.Runner, "start", recorded)
+    monkeypatch.setattr(worker.Spare, "ANSWER_SECONDS", 2.0)
+    token = "w" * 32
+    app = worker.create_worker_app(worker_token=token)
+
+    def run(sql="SELECT 1", **fields):
+        job = {**JOB_LIMITS, "queryId": "q", "mode": "read", "sql": sql, "catalogToken": "t",
+               "catalogUri": "http://127.0.0.1:9/api/catalog", "internalS3Endpoint": "http://rustfs:9000", **fields}
+        return client.post("/run", json=job, headers={"X-Worker-Token": token}).json()
+
+    def spare_is_started(count):
+        """Wait until runner number `count` is the spare. Its answer to a query comes only when it is ready."""
+        _until(lambda: len(started) == count and app.state.spare._runner is started[-1][1])
+        return started[-1][1]
+
+    with TestClient(app) as client:
+        yield SimpleNamespace(run=run, started=started, spare_is_started=spare_is_started, client=client, token=token,
+                              Spare=worker.Spare)
+    assert all(runner.proc.returncode is not None for _, runner in started), "No runner outlives the worker."
+    assert not any(Path(runner.home.name).exists() for _, runner in started)
+
+
+def _until(condition, seconds=20):
+    deadline = time.monotonic() + seconds
+    while not condition():
+        assert time.monotonic() < deadline, "Timed out."
+        time.sleep(0.01)
+
+
+def test_each_query_gets_its_own_runner_and_the_spare_serves_only_the_next(sql_worker):
+    assert sql_worker.started == [], "Nothing is started before the first query."
+    for query in range(1, 4):
+        assert sql_worker.run(f"SELECT {query}")["rows"] == [[query]]
+        sql_worker.spare_is_started(query + 1)
+    # One cold runner, then one spare per query: the three that served a query ended with it.
+    assert [args for args, _ in sql_worker.started] == [(), ("--spare",), ("--spare",), ("--spare",)]
+    assert [runner.proc.returncode for _, runner in sql_worker.started] == [0, 0, 0, None]
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="Reads /proc.")
+def test_a_waiting_spare_holds_nothing_of_a_query_or_the_worker(sql_worker, monkeypatch):
+    monkeypatch.setenv("SOME_SECRET", "worker-only")
+    sql_worker.run("SELECT 'marker-sql'", catalogToken="marker-token")
+    spare = sql_worker.spare_is_started(2)
+    proc = Path(f"/proc/{spare.proc.pid}")
+    _until(lambda: b"--spare" in (proc / "cmdline").read_bytes())
+    environment = dict(line.split("=", 1) for line in (proc / "environ").read_text().split("\0") if line)
+    allowed = {"PATH", "HOME", "PYTHONPATH", "PYTHONDONTWRITEBYTECODE", "DUCKDB_EXTENSION_DIRECTORY"}
+    assert set(environment) <= allowed and environment["HOME"] == spare.home.name
+    assert (proc / "cwd").readlink() == Path(spare.home.name) and not list(Path(spare.home.name).iterdir())
+    assert "marker" not in (proc / "cmdline").read_text()
+
+
+def test_a_spare_runs_a_query_with_the_same_settings_as_a_new_runner(sql_worker):
+    # The secret directory is in the runner's own random home.
+    settings = "SELECT name, value FROM duckdb_settings() WHERE name <> 'secret_directory' ORDER BY name"
+    limits = {"memory": "300MB", "threads": 3}
+    new = sql_worker.run(settings, **limits)["rows"]
+    sql_worker.spare_is_started(2)
+    assert sql_worker.run(settings, **limits)["rows"] == new
+    assert {"lock_configuration": "true", "threads": "3"}.items() <= dict(new).items()
+    sql_worker.spare_is_started(3)
+    assert "LocalFileSystem" in sql_worker.run("SELECT * FROM read_text('/etc/passwd')")["error"]
+
+
+def test_a_spare_connection_serves_only_jobs_that_use_a_catalog():
+    job = {**JOB_LIMITS, "queryId": "q", "mode": "read", "sql": "SELECT 1", "catalogToken": "t", "memory": "300MB",
+           "catalogUri": "http://127.0.0.1:9/api/catalog", "internalS3Endpoint": "http://rustfs:9000"}
+    # Without a database: the connection that loaded httpfs is closed unused.
+    unused = Mock()
+    assert run_job(job, unused)["rows"] == [[1]]
+    assert [call[0] for call in unused.mock_calls] == ["close"]
+
+    used = Mock()
+    used.execute.return_value.description = None
+    assert run_job({**job, "ownedDatabases": [{"id": "db-1", "sqlName": "sales"}]}, used)["ok"]
+    ran = [call.args[0] for call in used.execute.call_args_list]
+    assert ran[:4] == ["SET threads = '2'", "SET async_threads = '8'", "SET memory_limit = '300MB'",
+                       "SET TimeZone = 'UTC'"]
+    assert ran[-3:] == ["SET disabled_filesystems = 'LocalFileSystem'", "SET lock_configuration = true", "SELECT 1"]
+    assert not any("LOAD" in sql for sql in ran) and used.close.call_count == 1
+
+
+def test_a_spare_that_ended_or_hangs_is_replaced_before_it_gets_the_job(sql_worker, monkeypatch):
+    sql_worker.run()
+    sql_worker.spare_is_started(2).proc.kill()
+    assert sql_worker.run("SELECT 'after a dead spare'")["rows"] == [["after a dead spare"]]
+    assert [args for args, _ in sql_worker.started[:3]] == [(), ("--spare",), ()]
+
+    hung = sql_worker.spare_is_started(4)
+    monkeypatch.setattr(sql_worker.Spare, "START_SECONDS", 0.0)
+    monkeypatch.setattr(sql_worker.Spare, "ANSWER_SECONDS", 0.2)
+    hung.proc.send_signal(signal.SIGSTOP)
+    assert sql_worker.run("SELECT 'after a hung spare'")["rows"] == [["after a hung spare"]]
+    assert hung.proc.returncode == -signal.SIGKILL
+
+
+def test_a_query_can_be_cancelled_or_time_out_while_it_waits_for_a_spare(sql_worker):
+    sql_worker.run()
+    sql_worker.spare_is_started(2).proc.send_signal(signal.SIGSTOP)
+    with ThreadPoolExecutor(1) as pool:
+        waiting = pool.submit(sql_worker.run, queryId="q-wait")
+        _until(lambda: sql_worker.client.post("/cancel/q-wait", headers={"X-Worker-Token": sql_worker.token})
+               .json()["cancelled"])
+        assert waiting.result()["errorCode"] == "cancelled"
+    # The job of a cancelled query is not given to another runner.
+    assert [args for args, _ in sql_worker.started if not args] == [()]
+
+    sql_worker.spare_is_started(3).proc.send_signal(signal.SIGSTOP)
+    assert sql_worker.run(timeout=1)["errorCode"] == "query_timeout"
+
+
+def test_concurrent_queries_never_share_the_spare(sql_worker):
+    sql_worker.run()
+    sql_worker.spare_is_started(2)
+    with ThreadPoolExecutor(4) as pool:
+        results = list(pool.map(lambda n: sql_worker.run(f"SELECT {n}", queryId=f"q-{n}")["rows"], range(4)))
+    assert results == [[[n]] for n in range(4)]
+    served = [runner for _, runner in sql_worker.started if runner.proc.returncode == 0]
+    assert len(served) == 5
+
+
+def test_an_unused_spare_is_stopped(sql_worker, monkeypatch):
+    monkeypatch.setattr(sql_worker.Spare, "IDLE_SECONDS", 0.1)
+    sql_worker.run()
+    _until(lambda: len(sql_worker.started) == 2 and sql_worker.started[1][1].proc.returncode is not None)
+    assert sql_worker.run("SELECT 5")["rows"] == [[5]], "The next query starts its own runner."
+
+
+def test_a_spare_ends_when_its_worker_is_gone():
+    ended = subprocess.run([sys.executable, "-m", "user_portal.sql_worker.runner", "--spare"], input=b"",
+                           capture_output=True, timeout=30, check=False)
+    assert (ended.returncode, ended.stdout) == (0, b"")
 
 
 def test_parser_reads_summarize_and_pivot_and_blocks_secrets():
