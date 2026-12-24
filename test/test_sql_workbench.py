@@ -157,7 +157,7 @@ def test_query_export_layout():
     assert parquet_layout(cols, [])["groups"] == []
 
 
-def test_parquet_export_inserts_once_and_keeps_values_and_order(monkeypatch, tmp_path):
+def test_parquet_export_inserts_in_batches_and_keeps_values_and_order(monkeypatch, tmp_path):
     import duckdb
 
     connect, calls = duckdb.connect, []
@@ -186,8 +186,8 @@ def test_parquet_export_inserts_once_and_keeps_values_and_order(monkeypatch, tmp
         result = connect().execute("SELECT * FROM read_parquet(?)", [str(path)])
         assert [d[0] for d in result.description] == ["n", "column_2", "N_1"]
         assert [list(r) for r in result.fetchall()] == rows[:size]
-    # The number of statements depends on the columns, never on the rows.
-    assert counts[0] == counts[1]
+    # One insert for each 1,000 rows, never one for each row.
+    assert counts[1] - counts[0] == 5
 
 
 def test_rustfs_saved_query_store_and_exports():
