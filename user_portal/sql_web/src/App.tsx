@@ -16,7 +16,7 @@ import {
   type SavedQuery,
   type SqlLimits,
 } from "./api";
-import { CatalogTree } from "./components/CatalogTree";
+import { CatalogTree, type CatalogActions } from "./components/CatalogTree";
 import { SourcePicker } from "./components/BuilderForms";
 import { QueryBuilder, revise, visualTab, type VisualTab } from "./components/QueryBuilder";
 import { Icon } from "./components/Icon";
@@ -534,6 +534,39 @@ export function App({
     else editorRef.current?.insertAtCursor(sql);
   };
 
+  // Every keystroke in the editor renders App. Handlers that never change let the catalog skip that render.
+  const latest = useRef<CatalogActions>(null!);
+  latest.current = {
+    onCloseMobile: () => setCatalogOpen(false),
+    onRefresh: () => void refreshCatalog(true),
+    onBuild: (table) => void buildFrom(table),
+    onPreview: (db, ns, name, kind) => {
+      setCatalogOpen(false);
+      handlePreview(db, ns, name, kind);
+    },
+    onInsert: (text) => {
+      setCatalogOpen(false);
+      insertSql(text);
+    },
+    onInspect: (db, ns, name, kind) => {
+      setCatalogOpen(false);
+      void handleInspect(db, ns, name, kind);
+    },
+    onTemplate: (sql, dbName) => {
+      setCatalogOpen(false);
+      handleTemplate(sql, dbName);
+    },
+  };
+  const [catalogActions] = useState<CatalogActions>(() => ({
+    onCloseMobile: () => latest.current.onCloseMobile(),
+    onRefresh: () => latest.current.onRefresh(),
+    onBuild: (...args) => latest.current.onBuild(...args),
+    onPreview: (...args) => latest.current.onPreview(...args),
+    onInsert: (...args) => latest.current.onInsert(...args),
+    onInspect: (...args) => latest.current.onInspect(...args),
+    onTemplate: (...args) => latest.current.onTemplate(...args),
+  }));
+
   return (
     <div className="sql-workbench-host">
       <div className="sql-subnav">
@@ -641,28 +674,10 @@ export function App({
         <div className="ide-layout">
           <CatalogTree
             databases={databases}
-            onBuild={buildFrom}
             loading={catalogLoading}
             canWrite={canWrite}
             mobileOpen={catalogOpen}
-            onCloseMobile={() => setCatalogOpen(false)}
-            onRefresh={() => void refreshCatalog(true)}
-            onPreview={(db, ns, name, kind) => {
-              setCatalogOpen(false);
-              handlePreview(db, ns, name, kind);
-            }}
-            onInsert={(text) => {
-              setCatalogOpen(false);
-              insertSql(text);
-            }}
-            onInspect={(db, ns, name, kind) => {
-              setCatalogOpen(false);
-              void handleInspect(db, ns, name, kind);
-            }}
-            onTemplate={(sql, dbName) => {
-              setCatalogOpen(false);
-              handleTemplate(sql, dbName);
-            }}
+            actions={catalogActions}
           />
 
           <section className={isExpanded ? "workspace-pane expanded" : "workspace-pane"}>

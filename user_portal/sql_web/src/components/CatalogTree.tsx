@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { memo, useCallback, useDeferredValue, useMemo, useState, type CSSProperties } from "react";
 import type { CatalogDatabase } from "../api";
 import type { Relation } from "../builder";
 import { Icon } from "./Icon";
@@ -12,38 +12,39 @@ export function qualifiedRef(dbName: string, namespace: string[], objectName: st
   return `${quoteIdent(dbName)}.${quoteIdent(namespace.join("."))}.${quoteIdent(objectName)}`;
 }
 
-export function CatalogTree({
-  databases,
-  loading,
-  canWrite,
-  mobileOpen,
-  onCloseMobile,
-  onRefresh,
-  onPreview,
-  onBuild,
-  onInsert,
-  onInspect,
-  onTemplate,
-}: {
-  databases: CatalogDatabase[];
-  loading: boolean;
-  canWrite: boolean;
-  mobileOpen?: boolean;
-  onCloseMobile?: () => void;
+export type CatalogActions = {
+  onCloseMobile: () => void;
   onRefresh: () => void;
   onPreview: (dbName: string, namespace: string[], name: string, kind: "table" | "view") => void;
   onBuild: (table: Relation) => void;
   onInsert: (qualified: string) => void;
   onInspect: (dbName: string, namespace: string[], name: string, kind: "table" | "view") => void;
   onTemplate: (sql: string, dbName?: string) => void;
+};
+
+export const CatalogTree = memo(function CatalogTree({
+  databases,
+  loading,
+  canWrite,
+  mobileOpen,
+  actions,
+}: {
+  databases: CatalogDatabase[];
+  loading: boolean;
+  canWrite: boolean;
+  mobileOpen?: boolean;
+  actions: CatalogActions;
 }) {
+  const { onCloseMobile, onRefresh, onTemplate } = actions;
   const [filter, setFilter] = useState("");
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
 
-  const toggle = (key: string) => setCollapsed((prev) => ({ ...prev, [key]: !prev[key] }));
+  const toggle = useCallback((key: string) => setCollapsed((prev) => ({ ...prev, [key]: !prev[key] })), []);
 
+  // The box shows what was typed first, then the tree catches up.
+  const query = useDeferredValue(filter);
   const filtered = useMemo(() => {
-    const q = filter.trim().toLowerCase();
+    const q = query.trim().toLowerCase();
     if (!q) return databases;
     return databases
       .map((db) => {
@@ -53,13 +54,15 @@ export function CatalogTree({
             const nsHit = dbHit || ns.label.toLowerCase().includes(q);
             const tables = nsHit ? ns.tables : ns.tables.filter((t) => t.toLowerCase().includes(q));
             const views = nsHit ? ns.views : ns.views.filter((v) => v.toLowerCase().includes(q));
+            // The same object lets a namespace with nothing filtered out skip its render.
+            if (tables.length === ns.tables.length && views.length === ns.views.length) return ns;
             return { ...ns, tables, views };
           })
           .filter((ns) => dbHit || ns.label.toLowerCase().includes(q) || ns.tables.length > 0 || ns.views.length > 0);
         return { ...db, namespaces };
       })
       .filter((db) => db.name.toLowerCase().includes(q) || db.namespaces.length > 0);
-  }, [databases, filter]);
+  }, [databases, query]);
 
   const owned = filtered.filter((d) => !d.shared);
   const shared = filtered.filter((d) => d.shared);
@@ -96,128 +99,17 @@ export function CatalogTree({
             {db.namespaces.length === 0 && <div className="tree-empty">No namespaces</div>}
             {db.namespaces.map((ns) => {
               const nsKey = `${db.id}:${ns.label}`;
-              const nsClosed = Boolean(collapsed[nsKey]);
               return (
-                <div className="tree-ns" key={nsKey}>
-                  <div className="tree-row ns-row">
-                    <button
-                      type="button"
-                      className="tree-expand"
-                      onClick={() => toggle(nsKey)}
-                      aria-expanded={!nsClosed}
-                    >
-                      <span className="tree-caret">{nsClosed ? "▸" : "▾"}</span>
-                      <span className="tree-ns-name">{ns.label}</span>
-                      <span className="tree-count">{ns.tables.length + ns.views.length}</span>
-                    </button>
-                    {canWrite && !db.shared && (
-                      <button
-                        type="button"
-                        className="tree-mini-btn"
-                        title={`Create table in ${db.name}.${ns.label}`}
-                        onClick={() =>
-                          onTemplate(
-                            `CREATE TABLE ${quoteIdent(db.name)}.${quoteIdent(ns.label)}.new_table (\n  id BIGINT,\n  name VARCHAR,\n  created_at TIMESTAMP\n);\n`,
-                            db.name,
-                          )
-                        }
-                      >
-                        + Table
-                      </button>
-                    )}
-                  </div>
-                  {!nsClosed && (
-                    <div className="tree-objects">
-                      {ns.tables.map((t) => {
-                        const qref = qualifiedRef(db.name, ns.name, t);
-                        return (
-                          <div className="tree-row obj-row" key={`t:${t}`}>
-                            <button
-                              type="button"
-                              className="tree-obj-btn"
-                              onClick={() => onInspect(db.name, ns.name, t, "table")}
-                              title={`Inspect ${qref}`}
-                            >
-                              <span className="obj-tag table">T</span>
-                              <span className="obj-name">{t}</span>
-                            </button>
-                            <div className="tree-obj-actions">
-                              <button
-                                type="button"
-                                className="tree-icon-btn"
-                                title={`Build query from ${qref}`}
-                                onClick={() => onBuild({ database: db.id, namespace: ns.name, name: t, kind: "table" })}
-                              >
-                                <Icon kind="builder" />
-                              </button>
-                              <button
-                                type="button"
-                                className="tree-icon-btn"
-                                title="Preview 100 rows"
-                                onClick={() => onPreview(db.name, ns.name, t, "table")}
-                              >
-                                ▶
-                              </button>
-                              <button
-                                type="button"
-                                className="tree-icon-btn"
-                                title="Insert name at cursor"
-                                onClick={() => onInsert(qref)}
-                              >
-                                +
-                              </button>
-                            </div>
-                          </div>
-                        );
-                      })}
-                      {ns.views.map((v) => {
-                        const qref = qualifiedRef(db.name, ns.name, v);
-                        return (
-                          <div className="tree-row obj-row" key={`v:${v}`}>
-                            <button
-                              type="button"
-                              className="tree-obj-btn"
-                              onClick={() => onInspect(db.name, ns.name, v, "view")}
-                              title={`Inspect view ${qref}`}
-                            >
-                              <span className="obj-tag view">V</span>
-                              <span className="obj-name">{v}</span>
-                            </button>
-                            <div className="tree-obj-actions">
-                              <button
-                                type="button"
-                                className="tree-icon-btn"
-                                title={`Build query from ${qref}`}
-                                onClick={() => onBuild({ database: db.id, namespace: ns.name, name: v, kind: "view" })}
-                              >
-                                <Icon kind="builder" />
-                              </button>
-                              <button
-                                type="button"
-                                className="tree-icon-btn"
-                                title="Preview 100 rows"
-                                onClick={() => onPreview(db.name, ns.name, v, "view")}
-                              >
-                                ▶
-                              </button>
-                              <button
-                                type="button"
-                                className="tree-icon-btn"
-                                title="Insert name at cursor"
-                                onClick={() => onInsert(qref)}
-                              >
-                                +
-                              </button>
-                            </div>
-                          </div>
-                        );
-                      })}
-                      {ns.tables.length === 0 && ns.views.length === 0 && (
-                        <div className="tree-empty">Empty namespace</div>
-                      )}
-                    </div>
-                  )}
-                </div>
+                <Namespace
+                  key={nsKey}
+                  dbId={db.id}
+                  dbName={db.name}
+                  ns={ns}
+                  closed={Boolean(collapsed[nsKey])}
+                  canCreate={canWrite && !db.shared}
+                  toggle={toggle}
+                  actions={actions}
+                />
               );
             })}
           </div>
@@ -236,16 +128,14 @@ export function CatalogTree({
             <button type="button" className="button quiet small" onClick={onRefresh} disabled={loading}>
               {loading ? "…" : "Refresh"}
             </button>
-            {onCloseMobile && (
-              <button
-                type="button"
-                className="button quiet small mobile-only-btn"
-                onClick={onCloseMobile}
-                aria-label="Close catalog"
-              >
-                Close
-              </button>
-            )}
+            <button
+              type="button"
+              className="button quiet small mobile-only-btn"
+              onClick={onCloseMobile}
+              aria-label="Close catalog"
+            >
+              Close
+            </button>
           </div>
         </div>
         <div className="catalog-search">
@@ -276,4 +166,146 @@ export function CatalogTree({
       </aside>
     </>
   );
-}
+});
+
+const Namespace = memo(function Namespace({
+  dbId,
+  dbName,
+  ns,
+  closed,
+  canCreate,
+  toggle,
+  actions: { onPreview, onBuild, onInsert, onInspect, onTemplate },
+}: {
+  dbId: string;
+  dbName: string;
+  ns: CatalogDatabase["namespaces"][number];
+  closed: boolean;
+  canCreate: boolean;
+  toggle: (key: string) => void;
+  actions: CatalogActions;
+}) {
+  const rows = closed ? 1 : 1 + Math.max(1, ns.tables.length + ns.views.length);
+  return (
+    <div className="tree-ns" style={{ "--rows": rows } as CSSProperties}>
+      <div className="tree-row ns-row">
+        <button
+          type="button"
+          className="tree-expand"
+          onClick={() => toggle(`${dbId}:${ns.label}`)}
+          aria-expanded={!closed}
+        >
+          <span className="tree-caret">{closed ? "▸" : "▾"}</span>
+          <span className="tree-ns-name">{ns.label}</span>
+          <span className="tree-count">{ns.tables.length + ns.views.length}</span>
+        </button>
+        {canCreate && (
+          <button
+            type="button"
+            className="tree-mini-btn"
+            title={`Create table in ${dbName}.${ns.label}`}
+            onClick={() =>
+              onTemplate(
+                `CREATE TABLE ${quoteIdent(dbName)}.${quoteIdent(ns.label)}.new_table (\n  id BIGINT,\n  name VARCHAR,\n  created_at TIMESTAMP\n);\n`,
+                dbName,
+              )
+            }
+          >
+            + Table
+          </button>
+        )}
+      </div>
+      {!closed && (
+        <div className="tree-objects">
+          {ns.tables.map((t) => {
+            const qref = qualifiedRef(dbName, ns.name, t);
+            return (
+              <div className="tree-row obj-row" key={`t:${t}`}>
+                <button
+                  type="button"
+                  className="tree-obj-btn"
+                  onClick={() => onInspect(dbName, ns.name, t, "table")}
+                  title={`Inspect ${qref}`}
+                >
+                  <span className="obj-tag table">T</span>
+                  <span className="obj-name">{t}</span>
+                </button>
+                <div className="tree-obj-actions">
+                  <button
+                    type="button"
+                    className="tree-icon-btn"
+                    title={`Build query from ${qref}`}
+                    onClick={() => onBuild({ database: dbId, namespace: ns.name, name: t, kind: "table" })}
+                  >
+                    <Icon kind="builder" />
+                  </button>
+                  <button
+                    type="button"
+                    className="tree-icon-btn"
+                    title="Preview 100 rows"
+                    onClick={() => onPreview(dbName, ns.name, t, "table")}
+                  >
+                    ▶
+                  </button>
+                  <button
+                    type="button"
+                    className="tree-icon-btn"
+                    title="Insert name at cursor"
+                    onClick={() => onInsert(qref)}
+                  >
+                    +
+                  </button>
+                </div>
+              </div>
+            );
+          })}
+          {ns.views.map((v) => {
+            const qref = qualifiedRef(dbName, ns.name, v);
+            return (
+              <div className="tree-row obj-row" key={`v:${v}`}>
+                <button
+                  type="button"
+                  className="tree-obj-btn"
+                  onClick={() => onInspect(dbName, ns.name, v, "view")}
+                  title={`Inspect view ${qref}`}
+                >
+                  <span className="obj-tag view">V</span>
+                  <span className="obj-name">{v}</span>
+                </button>
+                <div className="tree-obj-actions">
+                  <button
+                    type="button"
+                    className="tree-icon-btn"
+                    title={`Build query from ${qref}`}
+                    onClick={() => onBuild({ database: dbId, namespace: ns.name, name: v, kind: "view" })}
+                  >
+                    <Icon kind="builder" />
+                  </button>
+                  <button
+                    type="button"
+                    className="tree-icon-btn"
+                    title="Preview 100 rows"
+                    onClick={() => onPreview(dbName, ns.name, v, "view")}
+                  >
+                    ▶
+                  </button>
+                  <button
+                    type="button"
+                    className="tree-icon-btn"
+                    title="Insert name at cursor"
+                    onClick={() => onInsert(qref)}
+                  >
+                    +
+                  </button>
+                </div>
+              </div>
+            );
+          })}
+          {ns.tables.length === 0 && ns.views.length === 0 && (
+            <div className="tree-empty">Empty namespace</div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+});

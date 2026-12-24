@@ -219,6 +219,13 @@
   padding-left: 12px;
 }
 
+/* Skip the layout and paint of namespaces out of view. Find, focus and scrolling still reach them. */
+.tree-ns {
+  --tree-row: 31px;
+  content-visibility: auto;
+  contain-intrinsic-block-size: calc(var(--rows) * var(--tree-row));
+}
+
 .tree-objects {
   padding-left: 16px;
 }
@@ -973,6 +980,9 @@
   }
   .tree-row {
     min-height: 40px;
+  }
+  .tree-ns {
+    --tree-row: 42px;
   }
   .mode-btn,
   .subtab,
