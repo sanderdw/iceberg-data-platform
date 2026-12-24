@@ -279,24 +279,18 @@ def test_a_session_changes_only_between_its_own_reads(users, monkeypatch, change
 
 def test_a_session_that_ends_while_a_request_waits_is_refused(users, monkeypatch):  # noqa: F811
     administrator(users)
-    writer, revoked = sign_in(users, 2)
+    signed_in, original = [], users.directory.login
+    monkeypatch.setattr(users.directory, "login", lambda *args: signed_in.append(original(*args)) or signed_in[-1])
+    writer, ending = sign_in(users, 2)
     changing = Hold(monkeypatch, users.provider, "create_database")
-    profile = users.directory.profile
-
-    def refuse(session):
-        if session.id == revoked:
-            raise ServiceError(403, "No access.")
-        return profile(session)
 
     async def run():
-        async with client_for(users.app, writer) as a, client_for(users.app, revoked) as b:
+        async with client_for(users.app, writer) as a, client_for(users.app, ending) as b:
             change = asyncio.create_task(a.post("/api/databases", json={"name": "fresh"}))
             await until(lambda: changing.entered)
             waiting = asyncio.create_task(b.get("/api/share-teams"))
             await settle()
-            monkeypatch.setattr(users.directory, "profile", refuse)
-            await users.app.state.sweep_once()  # As the sweep does, while the change still holds the gate.
-            monkeypatch.setattr(users.directory, "profile", profile)
+            signed_in[1].expires = 0
             changing.release()
             assert (await waiting).status_code == 401
             await change
