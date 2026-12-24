@@ -51,7 +51,7 @@ export function temporalKey(value: unknown, type: string) {
   return BigInt(ms) * 1000n + BigInt(micros);
 }
 
-export function compareValues(a: unknown, b: unknown, type: string): number {
+export function compareValues(a: unknown, b: unknown, type: string, key = temporalKey): number {
   if (a === b) return 0;
   if (a == null || b == null) return a == null ? 1 : -1;
   if (numeric(type)) {
@@ -69,11 +69,22 @@ export function compareValues(a: unknown, b: unknown, type: string): number {
     return 0;
   }
   if (temporal(type)) {
-    const x = temporalKey(a, type),
-      y = temporalKey(b, type);
+    const x = key(a, type),
+      y = key(b, type);
     if (x != null && y != null) return x < y ? -1 : x > y ? 1 : 0;
   }
   return collator.compare(String(a), String(b));
+}
+
+// A sort compares each value many times. Parse its date once.
+export function comparator(type: string) {
+  const keys = new Map<unknown, bigint | null>();
+  const key = (value: unknown) => {
+    let found = keys.get(value);
+    if (found === undefined) keys.set(value, (found = temporalKey(value, type)));
+    return found;
+  };
+  return (a: unknown, b: unknown) => compareValues(a, b, type, key);
 }
 
 export function matches(row: unknown[], f: Filter, columns: QueryColumn[]) {
@@ -179,7 +190,7 @@ export function summarize(rows: unknown[][], column: number, type: string) {
   }
   const frequencies = [...counts].sort((a, b) => b[1] - a[1]);
   const ordered = numeric(type) || temporal(type);
-  const values = ordered ? [...counts.keys()].sort((a, b) => compareValues(a, b, type)) : [];
+  const values = ordered ? [...counts.keys()].sort(comparator(type)) : [];
   const count = rows.length - nulls;
   const stats = { nulls, blanks, frequencies, distinct: counts.size, min: values[0], max: values.at(-1), count };
   const buckets: { low: unknown; high: unknown; count: number }[] = [];
