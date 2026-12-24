@@ -69,6 +69,7 @@ class MemoryPolaris(PolarisProvider):
         self.resources = {"catalogs": {}, "principals": {}, "principal-roles": {}}
         # Each principal's current client secret, as Polaris keeps it.
         self.principal_secrets = {}
+        self.revoking = {}
         self.grants = set()
         # Catalog roles with their securable grants; `missing` are dropped tables and views.
         self.catalog_roles = {}

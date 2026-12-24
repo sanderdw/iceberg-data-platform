@@ -1,5 +1,6 @@
 """Trusted metadata directory plus catalog requests made as the actual user."""
 
+import asyncio
 import os
 import time
 from dataclasses import dataclass, field
@@ -58,6 +59,7 @@ class UserSession:
     oidc_session: object | None = field(default=None, repr=False)
     # MCP sessions have no active team: they see the shares received by every team of the user.
     all_teams: bool = False
+    lock: asyncio.Lock = field(default_factory=asyncio.Lock, repr=False, compare=False)
 
 
 class UserDirectory:

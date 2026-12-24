@@ -6,7 +6,7 @@ import os
 import re
 import secrets
 import time
-from contextlib import AsyncExitStack, asynccontextmanager, suppress
+from contextlib import AsyncExitStack, asynccontextmanager, nullcontext, suppress
 from pathlib import Path
 from typing import Annotated, Literal
 from urllib.parse import urlsplit
@@ -34,6 +34,7 @@ from server.validation import validation_message
 
 from . import workspace as workspace_files
 from .directory import UserDirectory, validate_namespace
+from .gate import Gate
 from .mcp_server import create_mcp
 from .preview import run_preview
 from .sql.builder import VisualQuery
@@ -48,6 +49,14 @@ SHARED = ("favicon.svg", "docs.js", "design-system.css", "apps-menu.js", "apps-m
 CONNECT_SCRIPT = Path(__file__).parent / "client" / "iceberg_connect.py"
 COOKIE = "iceberg_user_session"
 SWEEP_SECONDS = 30
+# Requests that may run beside those of other sessions. Everything else, a new route included, runs alone.
+# The team, environment and sign-out routes change only the caller's own session, which its lock guards.
+READERS = 16
+SHARED_ROUTES = {
+    ("GET", "/api/session"), ("DELETE", "/api/session"), ("PATCH", "/api/team"), ("PATCH", "/api/environment"),
+    ("GET", "/api/workspace"), ("GET", "/api/team"), ("GET", "/api/contents"), ("GET", "/api/details"),
+    ("GET", "/api/share-teams"), ("GET", "/api/received-shares"), ("GET", "/api/shares"),
+}
 LOG = logging.getLogger(__name__)
 
 
@@ -142,7 +151,7 @@ def create_app(
         sql_exec = sql_executor or SqlExecutor(os.environ)
         sql_service = SqlService(directory, sql_store, sql_exec, os.environ)
     sessions, attempts = {}, {}
-    lock = asyncio.Lock()
+    gate = Gate(READERS)
     # Previews and governed queries share these slots; MCP calls wait up to USER_QUERY_WAIT_SECONDS for one.
     previews = asyncio.Semaphore(max(1, int(os.environ.get("USER_QUERY_SLOTS") or 2)))
     query_wait = max(0.0, float(os.environ.get("USER_QUERY_WAIT_SECONDS") or 15))
@@ -154,6 +163,11 @@ def create_app(
         if not session or session.expires <= time.monotonic():
             raise ServiceError(401, "Sign in to open your workspace.")
         return session
+
+    def held(cookies):
+        """One request at a time per session, so a team switch or sign-out never lands inside another request."""
+        session = sessions.get(cookies.get(session_cookie))
+        return session.lock if session else nullcontext()
 
     async def renew_session(session):
         if not oidc or not session.oidc_session:
@@ -218,7 +232,7 @@ def create_app(
     async def sweep():
         while True:
             await asyncio.sleep(SWEEP_SECONDS)
-            async with lock:
+            async with gate.exclusive():
                 try:
                     await sweep_once()
                 except Exception:  # Expiry enforcement must outlive any one failed pass.
@@ -288,7 +302,7 @@ def create_app(
 
     if oidc:
         async def accept_oidc(request, claims, token, lifetime, grant):
-            async with lock:
+            async with held(request.cookies), gate.shared():
                 session = await run_in_threadpool(
                     directory.login_oidc, claims, token, lifetime, secrets.token_urlsafe(32)
                 )
@@ -369,20 +383,24 @@ def create_app(
                         raise ServiceError(413, "Request is too large.")
                 request._body = bytes(body)
         if path.startswith("/api/") and path not in ("/api/health", "/api/preview") and not path.startswith("/api/sql/"):
-            async with lock:
+            async with held(request.cookies):
                 if protected:
                     await renew_session(session_for(request.cookies))
-                response = await call_next(request)
+                async with gate.shared() if (request.method, path) in SHARED_ROUTES else gate.exclusive():
+                    if protected:
+                        # The session, or the token just renewed, may have ended while this request waited.
+                        await renew_session(session_for(request.cookies))
+                    response = await call_next(request)
         else:
             if protected:
-                async with lock:
+                async with held(request.cookies):
                     await renew_session(session_for(request.cookies))
             response = await call_next(request)
         return response
 
     if oidc:
         mcp = create_mcp(
-            directory, oidc, lock=lock, previews=previews, query_wait=query_wait, sql_service=sql_service
+            directory, oidc, gate=gate, previews=previews, query_wait=query_wait, sql_service=sql_service
         )
         mcp_running = mount_mcp(app, mcp, oidc, "Iceberg Workspaces")
 
@@ -502,7 +520,7 @@ def create_app(
         if previews.locked():
             raise ServiceError(429, "Preview slots are busy. Try again shortly.")
         async with previews:
-            async with lock:
+            async with held(request.cookies), gate.shared():
                 session = session_for(request.cookies)
                 context = (session.team, session.environment)
                 prepared = await run_in_threadpool(
@@ -515,7 +533,7 @@ def create_app(
                     data.limit,
                 )
             result = await run_in_threadpool(run_preview, prepared)
-            async with lock:
+            async with held(request.cookies), gate.shared():
                 # Sign-out, context switches and revocation while reading discard the result.
                 session = session_for(request.cookies)
                 if context != (session.team, session.environment):
