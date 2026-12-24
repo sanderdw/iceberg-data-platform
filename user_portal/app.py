@@ -170,10 +170,18 @@ def create_app(
         session.token = grant.access_token
         session.token_until = grant.access_until
 
+    def leave_lost_team(session, teams):
+        if session.team not in {t["id"] for t in teams}:
+            session.team = teams[0]["id"]
+
+    def check_access(session):
+        """What `workspace_state` checks of the user, without reading the databases and shares it lists."""
+        _, _, teams = directory.membership(session)
+        leave_lost_team(session, teams)
+
     def workspace_state(session):
         profile = directory.profile(session)
-        if session.team not in {t["id"] for t in profile["teams"]}:
-            session.team = profile["teams"][0]["id"]
+        leave_lost_team(session, profile["teams"])
         team_databases = [d for d in profile["databases"] if d["team"] == session.team]
         team_databases += profile.get("sharedDatabases", [])
         available = [d for d in team_databases if d["environment"] == session.environment]
@@ -199,7 +207,7 @@ def create_app(
         try:
             if session.expires <= time.monotonic():
                 raise ServiceError(401, "Session expired.")
-            await run_in_threadpool(workspace_state, session)
+            await run_in_threadpool(check_access, session)
         except ServiceError as exc:
             if exc.status < 500:
                 LOG.info("Closing user session after authorization check: %s", exc.status)

@@ -347,6 +347,10 @@ def test_user_link_identity_permissions_and_token_expiry(issuer):
             directory.request(session, "/api/catalog/v1/config")
         principal["properties"]["portal.oidc-subject"] = "different-subject"
         assert client.get("/api/workspace").status_code == 403
+        # The sweep ends the session of an account that is no longer linked, without a request from it.
+        assert client.get("/api/session").json()["authenticated"]
+        client.portal.call(client.app.state.sweep_once)
+        assert not client.get("/api/session").json()["authenticated"]
         assert client.get(start(client, state), follow_redirects=False).status_code == 403
 
 
