@@ -161,6 +161,17 @@ def test_me_combines_shares_received_by_several_teams(bridge):
     assert only["recipientTeams"] == [bridge.team] and only["sharedObjects"] == [orders]
 
 
+def test_me_reads_only_the_grants_of_received_shares(bridge):
+    third = bridge.provider.save_team(TeamInput(name="third-team"))["id"]
+    orders = {"kind": "table", "namespace": ["sales"], "name": "orders"}
+    received = share_to(bridge, bridge.team, [orders], name="to-data")
+    share_to(bridge, third, [orders], name="to-third")
+    bridge.provider.events.clear()
+    assert len(bridge.call("GET", "/me", "alice").json()["sharedDatabases"]) == 1
+    read = [path for path, method, _ in bridge.provider.events if method == "GET" and path.endswith("/grants")]
+    assert read == [f"/catalogs/{bridge.foreign}/catalog-roles/{received['id']}/grants"]
+
+
 def test_a_relinked_identity_is_refused(bridge):
     path = f"/principals/{bridge.admin['id']}"
     properties = bridge.provider.require(path)["properties"]
@@ -542,6 +553,15 @@ def test_a_listing_reads_only_its_own_share_grants(bridge):
     assert bridge.call("GET", f"/listings/{share['id']}", "other-service").status_code == 200
     read = {path for path, method, _ in bridge.provider.events if method == "GET" and path.endswith("/grants")}
     assert any(share["id"] in path for path in read) and not any(other["id"] in path for path in read)
+
+
+def test_listings_read_no_grants_of_unlisted_shares(bridge):
+    share = listed(bridge)
+    share_to(bridge, bridge.team, [ORDERS], name="team-only")
+    bridge.provider.events.clear()
+    assert [s["id"] for s in bridge.call("GET", "/listings", "other-service").json()["listings"]] == [share["id"]]
+    read = [path for path, method, _ in bridge.provider.events if method == "GET" and path.endswith("/grants")]
+    assert len(read) == 1 and share["id"] in read[0]
 
 
 def test_a_failed_listing_read_removes_its_temporary_role(bridge):
