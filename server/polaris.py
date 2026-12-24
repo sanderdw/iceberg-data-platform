@@ -1028,11 +1028,12 @@ class PolarisProvider:
     def expire_shares(self):
         self.share_principals()
 
-    def list_shares(self, database=None, *, id=None, where=None, drift=False):
+    def list_shares(self, database=None, *, id=None, where=None, teams=None, drift=False):
         """Live shares, of one database or with one id when given. `drift` reads each one's grants.
 
         That is one request per share, so a caller that needs only some of the shares passes
         `where`: it gets each share before its grants are read, and leaves out the ones it rejects.
+        `teams` is a team list the caller already read; it only names the recipients.
         """
         shares = []
         for principal in self.share_principals():
@@ -1045,10 +1046,10 @@ class PolarisProvider:
             actual = self.management(f"{self.share_role(principal)}/grants")["grants"] if drift else None
             shares.append(self.share(principal, actual))
         if any(s.get("recipientTeam") for s in shares):
-            teams = {t["id"]: t["name"] for t in self.list_teams()}
+            names = {t["id"]: t["name"] for t in (self.list_teams() if teams is None else teams)}
             for share in shares:
                 if share.get("recipientTeam"):
-                    share["recipientTeamName"] = teams.get(share["recipientTeam"], "Deleted team")
+                    share["recipientTeamName"] = names.get(share["recipientTeam"], "Deleted team")
         return sorted(shares, key=lambda s: (s["database"], s["name"]))
 
     def require_share(self, id):

@@ -513,7 +513,8 @@ def user_context(provider, principal):
     shared = {}
     received = {id for id, d in ready.items() if d["team"] not in roles}
     for share in provider.list_shares(
-        where=lambda s: s["recipientTeam"] in roles and s["database"] in received, drift=True,
+        where=lambda s: s["recipientTeam"] in roles and s["database"] in received,
+        teams=all_teams, drift=True,
     ):
         team = share["recipientTeam"]
         database = ready[share["database"]]

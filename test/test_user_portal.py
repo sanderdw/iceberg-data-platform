@@ -739,6 +739,55 @@ def test_internal_shares_are_visible_only_to_recipient_team_and_environment(user
     assert not any(id in grant for grant in users.provider.grants)
 
 
+def test_only_the_grants_of_shares_the_caller_receives_are_read(users):
+    from server.models import ShareInput
+
+    c, provider = users.client, users.provider
+    first, second, third = users.teams
+
+    def share(database, recipient, name):
+        body = share_body(database, name=name, external=False, recipientTeam=recipient)
+        return provider.create_share(ShareInput.model_validate(body), users.account)["share"]["id"]
+
+    received = share(users.databases[2], first, "received")
+    to_other_team = share(users.databases[2], second, "to-other-team")
+    unrelated = share(users.databases[1], third, "unrelated")
+
+    def read(path):
+        provider.events.clear()
+        response = c.get(path)
+        calls = [path for path, method, _ in provider.events if method == "GET"]
+        return response, calls, [path for path in calls if path.endswith("/grants")]
+
+    login(c)
+    role = f"/catalogs/{users.databases[2]}/catalog-roles/{received}"
+    for path in ("/api/workspace", "/api/received-shares"):
+        response, calls, grants = read(path)
+        assert response.status_code == 200 and grants == [f"{role}/grants"]
+        # The team list is read once: authorization and display names share it.
+        assert calls.count("/principal-roles") == 1
+    # A share of other teams that Polaris can't read doesn't fail this user's request.
+    provider.fail = lambda path, *_: path.endswith((f"{unrelated}/grants", f"{to_other_team}/grants"))
+    assert read("/api/workspace")[0].status_code == 200
+    # One they do receive fails it: missing access is never guessed.
+    provider.fail = lambda path, *_: path == f"{role}/grants"
+    assert read("/api/workspace")[0].status_code == 502
+    provider.fail = None
+
+    def shared_objects():
+        return {o["name"]: o.get("granted") for s in read("/api/received-shares")[0].json() for o in s["objects"]}
+
+    # Nothing is remembered between requests: a revoked grant, or a lost membership, counts at once.
+    assert shared_objects() == {"events": True, "report": True}
+    table = next(g for g in provider.catalog_roles[users.databases[2]][received] if g["type"] == "table")
+    provider.management(f"{role}/grants?cascade=false", "POST", {"grant": table})
+    assert shared_objects() == {"events": False, "report": True}
+    workspace = read("/api/workspace")[0].json()
+    assert [o["name"] for d in workspace["databases"] if d.get("shared") for o in d["sharedObjects"]] == ["report"]
+    promote(users, {second: "reader"})
+    assert read("/api/received-shares")[0].status_code == 403
+
+
 def test_shared_catalog_without_owned_databases(users):
     from server.models import ShareInput
 

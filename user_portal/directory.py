@@ -113,7 +113,8 @@ class UserDirectory:
             teams[0]["id"],
         )
 
-    def profile(self, session):
+    def membership(self, session):
+        """The session's user, every team, and the user's own teams with their role, read from Polaris now."""
         # Re-read metadata so deletion, team removal and moves affect active sessions.
         try:
             principal = self.metadata.require_user(f"/principals/{enc(session.user_id)}")
@@ -130,10 +131,15 @@ class UserDirectory:
         user = self.metadata.user(principal)
         roles = {m["team"]: m["role"] for m in user["memberships"]}
         all_teams = self.metadata.list_teams()
-        team_names = {t["id"]: t["name"] for t in all_teams}
         teams = [{**t, "role": roles[t["id"]]} for t in all_teams if t["id"] in roles]
         if not teams:
             raise ServiceError(403, "You no longer have any available teams.")
+        return user, all_teams, teams
+
+    def profile(self, session):
+        user, all_teams, teams = self.membership(session)
+        roles = {t["id"] for t in teams}
+        team_names = {t["id"]: t["name"] for t in all_teams}
         all_databases = self.metadata.list_databases()
         databases = [
             d
@@ -146,7 +152,8 @@ class UserDirectory:
         received, recipient = {}, {}
         if recipients:
             for share in self.metadata.list_shares(
-                where=lambda s: s["recipientTeam"] in recipients and s["database"] in foreign, drift=True,
+                where=lambda s: s["recipientTeam"] in recipients and s["database"] in foreign,
+                teams=all_teams, drift=True,
             ):
                 # Team-share grants sit on each member's own role, so shares received by
                 # several of the user's teams combine.
@@ -295,14 +302,14 @@ class UserDirectory:
 
     def received_shares(self, session):
         """Shares received by the active team, or by every team of an MCP session, in every environment."""
-        profile = self.profile(session)
-        teams = {t["id"] for t in profile["teams"]}
+        _, all_teams, own_teams = self.membership(session)
+        teams = {t["id"] for t in own_teams}
         if not session.all_teams and session.team not in teams:
             raise ServiceError(403, "You are not a member of this team.")
         recipients = teams if session.all_teams else {session.team}
         databases = {d["id"]: d for d in self.metadata.list_databases()
                      if d["status"] == "ready" and (session.all_teams or d["environment"] == session.environment)}
-        team_names = {t["id"]: t["name"] for t in self.metadata.list_teams()}
+        team_names = {t["id"]: t["name"] for t in all_teams}
         return [{"id": s["id"], "name": s["name"], "description": s["description"],
                  "database": s["database"], "databaseName": databases[s["database"]]["name"],
                  "environment": databases[s["database"]]["environment"], "recipientTeam": s["recipientTeam"],
@@ -310,7 +317,8 @@ class UserDirectory:
                  "ownerTeamName": team_names.get(databases[s["database"]]["team"], databases[s["database"]]["team"]),
                  "objects": s["objects"], "expiresAt": s["expiresAt"]}
                 for s in self.metadata.list_shares(
-                    where=lambda s: s["recipientTeam"] in recipients and s["database"] in databases, drift=True)]
+                    where=lambda s: s["recipientTeam"] in recipients and s["database"] in databases,
+                    teams=all_teams, drift=True)]
 
     def outgoing_shares(self, session, database):
         if self.database(session, database).get("shared"):
