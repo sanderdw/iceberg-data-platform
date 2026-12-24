@@ -6,6 +6,9 @@ ENV UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy PYTHONDONTWRITEBYTECODE=1
 RUN python -m pip uninstall --yes --disable-pip-version-check pip \
     && rm /usr/local/lib/python3.*/ensurepip/_bundled/pip-*.whl \
     && useradd --uid 10001 --create-home portal
+# The base image ships no bytecode and nothing is cached at run time, so without this step every process
+# compiles the standard library again. The skipped modules never run here.
+RUN python -m compileall -q -x '/(ensurepip|idlelib|pydoc_data|site-packages|tests?|tkinter|turtledemo)/' /usr/local/lib/python3.*
 WORKDIR /app
 COPY pyproject.toml uv.lock ./
 # uv is mounted for this step only, so the image carries no package manager of its own.
@@ -16,6 +19,8 @@ COPY server ./server
 COPY scripts/setup.py ./scripts/setup.py
 COPY public ./public
 COPY contracts/bridge ./contracts/bridge
+# After the last COPY of Python code: the same for the application.
+RUN python -m compileall -q server scripts
 USER 10001:10001
 ENV HOST=0.0.0.0 PORT=3000
 EXPOSE 3000
