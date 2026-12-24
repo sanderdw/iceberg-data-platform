@@ -15,7 +15,7 @@ from fastapi import Path as PathParam
 from fastapi.concurrency import run_in_threadpool
 from fastapi.exceptions import RequestValidationError
 from fastapi.openapi.utils import get_openapi
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse
 
 from scripts.setup import PLATFORM_ADMIN_ROLE
 
@@ -34,6 +34,7 @@ from .models import (
     UserInput,
 )
 from .polaris import PolarisProvider
+from .static_files import cache_control, static_response
 from .storage import RustFSStorage
 from .validation import validation_message
 
@@ -216,7 +217,7 @@ def create_app(provider=None, password=None, secure_cookie=None, *, oidc=None,
             {
                 "X-Content-Type-Options": "nosniff",
                 "Referrer-Policy": "no-referrer",
-                "Cache-Control": "no-store",
+                "Cache-Control": cache_control(request, response),
                 "Content-Security-Policy": "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; "
                 "connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
             }
@@ -482,11 +483,11 @@ def create_app(provider=None, password=None, secure_cookie=None, *, oidc=None,
 <script src="/docs.js" defer></script></head>
 <body><div id="swagger-ui"></div></body></html>"""
 
-    @app.get("/{path:path}", include_in_schema=False)
-    def static(path: str):
+    @app.api_route("/{path:path}", methods=["GET", "HEAD"], include_in_schema=False)
+    def static(path: str, request: Request):
         file = FILES.get("/" + path)
         if not file:
             raise ServiceError(404, "Not found.")
-        return FileResponse(PUBLIC / file)
+        return static_response(request, PUBLIC / file)
 
     return app
