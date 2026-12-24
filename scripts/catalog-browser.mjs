@@ -249,6 +249,31 @@ try {
   await page.getByRole('button', {name: 'Open table →', exact: true}).click();
   await expect(page.locator('#namespace-title')).toHaveText('readings');
   await expect(page.getByRole('tab', {name: 'Snapshots', exact: true})).toBeVisible();
+  // The SQL workbench loads with the SQL page: nothing before it waits, and a query opened meanwhile is kept.
+  const sqlRequests = []; let answerBundle = route => route.abort();
+  const workbench = `window.IcebergSql = {mount: host => { host.textContent = 'Workbench'; }, update() {}, unmount() {}, openQuery: (...query) => { (window.opened ??= []).push(query); }};`;
+  await page.route(/\/sql\/sql-workbench\.js/, route => { sqlRequests.push(route.request().url()); return answerBundle(route); });
+  await page.clock.install();
+  await page.reload();
+  await expect(page.locator('#namespace-title')).toHaveText('readings');
+  expect(sqlRequests).toHaveLength(0);
+  const failure = page.locator('#sql-root').getByRole('alert'), retry = failure.getByRole('button', {name: 'Try again', exact: true});
+  const toSql = page.getByRole('button', {name: 'Query in SQL →', exact: true});
+  await toSql.click();
+  await expect(failure).toContainText('The SQL workbench did not load.');
+  // A request that hangs says so after 30 seconds, and the rest of the portal keeps working.
+  let release; answerBundle = route => new Promise(resolve => { release = () => resolve(route.fulfill({body: workbench, contentType: 'text/javascript'})); });
+  await retry.click();
+  await expect(page.locator('#sql-root').getByRole('status')).toHaveText('Loading the SQL workbench…');
+  await page.clock.fastForward(30000);
+  await expect(failure).toBeVisible();
+  await page.locator('header').getByRole('button', {name: 'Catalog', exact: true}).click();
+  await expect(page.locator('#namespace-title')).toHaveText('readings');
+  await toSql.click();
+  release();
+  await expect(page.locator('#sql-root')).toHaveText('Workbench');
+  expect(await page.evaluate(() => window.opened)).toEqual([['SELECT *\nFROM Energy.analytics.readings\nLIMIT 100;\n', 'Energy', 'readings']]);
+  expect(new Set(sqlRequests).size).toBe(2);
   if (errors.length) throw new Error(errors.join('\n'));
-  console.log('PASS: byte sizes in binary units with the exact count as tooltip, no sideways scrolling at 1280×800 and 390×844, catalog navigation/filtering, connect panel only with OIDC, schema escaping, keyboard tabs, precise snapshot selection, bounded on-demand previews with types, sorting, nulls and full values, permission errors, refresh, views, dark/light/mobile layouts, semantic models listed, filtered, opened by URL, rendered as text and drawn as a diagram, linked to Conversational BI');
+  console.log('PASS: the SQL workbench loading on demand with a kept query and a retry, byte sizes in binary units with the exact count as tooltip, no sideways scrolling at 1280×800 and 390×844, catalog navigation/filtering, connect panel only with OIDC, schema escaping, keyboard tabs, precise snapshot selection, bounded on-demand previews with types, sorting, nulls and full values, permission errors, refresh, views, dark/light/mobile layouts, semantic models listed, filtered, opened by URL, rendered as text and drawn as a diagram, linked to Conversational BI');
 } finally { await browser.close(); }
