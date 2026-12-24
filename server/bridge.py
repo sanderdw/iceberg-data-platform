@@ -511,19 +511,21 @@ def user_context(provider, principal):
     fields = ("id", "name", "team", "environment", "status")
     order = [t["id"] for t in teams]
     shared = {}
-    for share in provider.list_shares(drift=True):
-        team = share.get("recipientTeam")
-        database = ready.get(share["database"])
-        if team in roles and database and database["team"] not in roles:
-            entry = shared.setdefault(
-                database["id"], {**{k: database[k] for k in fields}, "ownerTeamName": names.get(database["team"]),
-                                 "recipientTeams": [], "sharedObjects": {}}
-            )
-            if team not in entry["recipientTeams"]:
-                entry["recipientTeams"].append(team)
-            # Team-share grants sit on each member's own role, so shares of several teams combine.
-            for o in provider.received_objects(share):
-                entry["sharedObjects"][(o["kind"], tuple(o["namespace"]), o["name"])] = o
+    received = {id for id, d in ready.items() if d["team"] not in roles}
+    for share in provider.list_shares(
+        where=lambda s: s["recipientTeam"] in roles and s["database"] in received, drift=True,
+    ):
+        team = share["recipientTeam"]
+        database = ready[share["database"]]
+        entry = shared.setdefault(
+            database["id"], {**{k: database[k] for k in fields}, "ownerTeamName": names.get(database["team"]),
+                             "recipientTeams": [], "sharedObjects": {}}
+        )
+        if team not in entry["recipientTeams"]:
+            entry["recipientTeams"].append(team)
+        # Team-share grants sit on each member's own role, so shares of several teams combine.
+        for o in provider.received_objects(share):
+            entry["sharedObjects"][(o["kind"], tuple(o["namespace"]), o["name"])] = o
     for entry in shared.values():
         entry["recipientTeams"].sort(key=order.index)
         entry["sharedWithTeam"] = entry["recipientTeams"][0]

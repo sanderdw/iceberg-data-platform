@@ -141,11 +141,13 @@ class UserDirectory:
             if d["team"] in {t["id"] for t in teams}
         ]
         recipients = [t["id"] for t in teams] if session.all_teams else [session.team] if session.team in roles else []
+        owners = set(recipients) if session.all_teams else {session.team}
+        foreign = {d["id"]: d for d in all_databases if d["team"] not in owners and d["status"] == "ready"}
         received, recipient = {}, {}
         if recipients:
-            for share in self.metadata.list_shares(drift=True):
-                if share.get("recipientTeam") not in recipients:
-                    continue
+            for share in self.metadata.list_shares(
+                where=lambda s: s["recipientTeam"] in recipients and s["database"] in foreign, drift=True,
+            ):
                 # Team-share grants sit on each member's own role, so shares received by
                 # several of the user's teams combine.
                 received.setdefault(share["database"], []).extend(
@@ -155,14 +157,13 @@ class UserDirectory:
                     recipient.get(share["database"], share["recipientTeam"]), share["recipientTeam"],
                     key=recipients.index,
                 )
-        owners = set(recipients) if session.all_teams else {session.team}
         shared_databases = [
             {**d, "shared": True, "sharedWithTeam": recipient[d["id"]],
              "ownerTeamName": team_names.get(d["team"], d["team"]),
              "sharedObjects": list({(o["kind"], tuple(o["namespace"]), o["name"]): o
                                     for o in received[d["id"]]}.values())}
-            for d in all_databases
-            if d["id"] in received and d["team"] not in owners and d["status"] == "ready"
+            for d in foreign.values()
+            if d["id"] in received
         ]
         return {
             "sharedDatabases": shared_databases,
@@ -308,8 +309,8 @@ class UserDirectory:
                  "ownerTeam": databases[s["database"]]["team"],
                  "ownerTeamName": team_names.get(databases[s["database"]]["team"], databases[s["database"]]["team"]),
                  "objects": s["objects"], "expiresAt": s["expiresAt"]}
-                for s in self.metadata.list_shares(drift=True)
-                if s.get("recipientTeam") in recipients and s["database"] in databases]
+                for s in self.metadata.list_shares(
+                    where=lambda s: s["recipientTeam"] in recipients and s["database"] in databases, drift=True)]
 
     def outgoing_shares(self, session, database):
         if self.database(session, database).get("shared"):
