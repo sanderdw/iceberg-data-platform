@@ -2,6 +2,7 @@
 
 import asyncio
 import re
+import threading
 import time
 from pathlib import Path
 from types import SimpleNamespace
@@ -497,6 +498,89 @@ def test_sweep_task_survives_a_pass_that_fails_unexpectedly(users, monkeypatch):
         while len(passes) < 3 and time.monotonic() < deadline:
             time.sleep(0.01)
     assert len(passes) >= 3
+
+
+def during_sweep(users, monkeypatch, session, foreground):
+    """Sweep while `foreground(client)`, signed in as `session`, starts during the first session's check; returns the order of profile reads.
+
+    A read is the session id, or "expiry" for the share expiry that opens a pass.
+    """
+    reads, tasks = [], []
+    profile = users.directory.profile
+
+    async def run():
+        loop, queued = asyncio.get_running_loop(), threading.Event()
+
+        def check(session):
+            if not tasks:
+                loop.call_soon_threadsafe(start)
+                assert queued.wait(5)
+            reads.append(session.id)
+            return profile(session)
+
+        def start():
+            tasks.append(asyncio.ensure_future(foreground(client)))
+            loop.call_later(0.05, queued.set)  # Enough for the request to reach the lock.
+
+        monkeypatch.setattr(users.directory, "profile", check)
+        monkeypatch.setattr(users.directory.metadata, "expire_shares", lambda: reads.append("expiry"))
+        transport = httpx.ASGITransport(app=users.app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://testserver", headers=HEADERS) as client:
+            client.cookies.set(COOKIE, session)
+            await users.app.state.sweep_once()
+            await tasks[0]
+
+    asyncio.run(run())
+    return reads
+
+
+def signed_in(users, count):
+    clients = [TestClient(users.app) for _ in range(count)]
+    for client in clients:
+        login(client)
+    return [client.cookies.get(COOKIE) for client in clients]
+
+
+def test_sweep_lets_a_waiting_request_in_between_two_sessions(users, monkeypatch):
+    first, second, third = signed_in(users, 3)
+
+    async def foreground(client):
+        assert (await client.get("/api/workspace")).status_code == 200
+
+    # The request reads the third session's profile before the sweep reaches the second one.
+    assert during_sweep(users, monkeypatch, third, foreground) == ["expiry", first, third, second, third]
+
+
+def test_late_sweep_finishes_before_waiting_requests(users, monkeypatch):
+    first, second, third = signed_in(users, 3)
+    monkeypatch.setattr(user_app, "SWEEP_SECONDS", 0)
+
+    async def foreground(client):
+        assert (await client.get("/api/workspace")).status_code == 200
+
+    assert during_sweep(users, monkeypatch, third, foreground) == ["expiry", first, second, third, third]
+
+
+def test_sweep_skips_a_session_that_signed_out_during_the_pass(users, monkeypatch):
+    first, second, third = signed_in(users, 3)
+
+    async def foreground(client):
+        response = await client.request("DELETE", "/api/session", json={})
+        assert response.status_code == 200
+
+    assert during_sweep(users, monkeypatch, second, foreground) == ["expiry", first, third]
+
+
+def test_sweep_checks_the_team_a_session_switched_to_during_the_pass(users, monkeypatch):
+    _, second = signed_in(users, 2)
+
+    async def foreground(client):
+        response = await client.patch("/api/team", json={"team": users.teams[1]})
+        assert response.status_code == 200
+
+    during_sweep(users, monkeypatch, second, foreground)
+    users.client.cookies.set(COOKIE, second)
+    assert users.client.get("/api/workspace").json()["activeTeam"] == users.teams[1]
 
 
 def test_logout_removes_session_and_cookie(users):

@@ -193,36 +193,49 @@ def create_app(
             "sqlLimits": sql_service.limits(),
         }
 
-    async def sweep_once():
+    async def check_session(id, session):
+        if sessions.get(id) is not session:  # Signed out or replaced while the lock was free.
+            return
         try:
-            # Expiry is a real revocation in Polaris, not a hidden row.
-            await run_in_threadpool(directory.metadata.expire_shares)
+            if session.expires <= time.monotonic():
+                raise ServiceError(401, "Session expired.")
+            await run_in_threadpool(workspace_state, session)
         except ServiceError as exc:
-            LOG.error("Data share expiry failed; retrying on next sweep: %s", exc.status)
-        now = time.monotonic()
-        for key, (_, until) in list(attempts.items()):
-            if until < now:
-                attempts.pop(key, None)
-        for id, session in list(sessions.items()):
+            if exc.status < 500:
+                LOG.info("Closing user session after authorization check: %s", exc.status)
+                sessions.pop(id, None)
+        except Exception:  # One malformed record must not skip every later session.
+            LOG.exception("Authorization check failed unexpectedly")
+
+    async def sweep_once():
+        started = time.monotonic()
+        async with lock:
             try:
-                if session.expires <= now:
-                    raise ServiceError(401, "Session expired.")
-                await run_in_threadpool(workspace_state, session)
+                # Expiry is a real revocation in Polaris, not a hidden row.
+                await run_in_threadpool(directory.metadata.expire_shares)
             except ServiceError as exc:
-                if exc.status < 500:
-                    LOG.info("Closing user session after authorization check: %s", exc.status)
-                    sessions.pop(id, None)
-            except Exception:  # One malformed record must not skip every later session.
-                LOG.exception("Authorization check failed unexpectedly")
+                LOG.error("Data share expiry failed; retrying on next sweep: %s", exc.status)
+            now = time.monotonic()
+            for key, (_, until) in list(attempts.items()):
+                if until < now:
+                    attempts.pop(key, None)
+            pending = list(sessions.items())
+        while pending:
+            async with lock:
+                while pending:
+                    await check_session(*pending.pop(0))
+                    # The lock is fair: releasing it lets every waiting request go before the next session.
+                    # A late pass keeps it instead, so that steady traffic can't put off a revocation.
+                    if time.monotonic() - started < SWEEP_SECONDS:
+                        break
 
     async def sweep():
         while True:
             await asyncio.sleep(SWEEP_SECONDS)
-            async with lock:
-                try:
-                    await sweep_once()
-                except Exception:  # Expiry enforcement must outlive any one failed pass.
-                    LOG.exception("Session sweep failed; retrying on next sweep")
+            try:
+                await sweep_once()
+            except Exception:  # Expiry enforcement must outlive any one failed pass.
+                LOG.exception("Session sweep failed; retrying on next sweep")
 
     mcp_running = None
 
