@@ -2,7 +2,9 @@
 
 import http.client
 import json
+import socket
 import threading
+from contextlib import suppress
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlsplit
 
@@ -52,6 +54,8 @@ class CatalogProxy:
 
         class ProxyHandler(BaseHTTPRequestHandler):
             protocol_version = "HTTP/1.1"
+            # Headers and body are two writes: with Nagle the body waits for the client's delayed ACK, about 40 ms.
+            disable_nagle_algorithm = True
 
             def log_message(self, *args):
                 pass
@@ -118,7 +122,12 @@ class CatalogProxy:
         return f"http://{host}:{port}{self.base_path}"
 
     def close(self):
+        # A connection that is still open gets no token anymore.
+        self.token_map = {}
         if self._server is not None:
+            # Wakes serve_forever, which otherwise notices a shutdown only at its next 0.5 s poll.
+            with suppress(OSError):
+                self._server.socket.shutdown(socket.SHUT_RDWR)
             self._server.shutdown()
             self._server.server_close()
             self._server = None
