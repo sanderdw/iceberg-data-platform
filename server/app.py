@@ -34,7 +34,7 @@ from .models import (
     UserInput,
 )
 from .polaris import PolarisProvider
-from .static_files import cache_control, static_response
+from .static_files import cache_control, page_response, static_response
 from .storage import RustFSStorage
 from .validation import validation_message
 
@@ -488,6 +488,8 @@ def create_app(provider=None, password=None, secure_cookie=None, *, oidc=None,
         file = FILES.get("/" + path)
         if not file:
             raise ServiceError(404, "Not found.")
+        if not path:
+            return page_response(request, PUBLIC / file, lambda name: PUBLIC / FILES["/" + name])
         return static_response(request, PUBLIC / file)
 
     return app

@@ -10,7 +10,7 @@ from starlette.testclient import TestClient
 
 from server import static_files
 from server.app import create_app
-from server.static_files import static_response
+from server.static_files import page_response, static_response
 from test.conftest import HEADERS, PASSWORD, MemoryPolaris
 from user_portal.app import create_app as create_user_app
 from user_portal.directory import UserDirectory
@@ -29,8 +29,7 @@ def portal(request):
 
 def test_every_file_a_page_loads_is_kept_and_revalidated_without_a_body(portal):
     page = portal.get("/").text
-    assets = ["/", "/fonts/space-grotesk.ttf", *re.findall(r'(?:src|href)="(/[^"]+\.(?:js|css|svg|ttf))"', page)]
-    assert len(assets) > 8
+    assets = ["/", "/fonts/space-grotesk.ttf", *re.findall(r'(?:src|href)="(/[^"]+\.(?:svg|ttf))"', page), "/app.js", "/style.css"]
     for asset in assets:
         for encoding in (GZIP, PLAIN):
             first = portal.get(asset, headers=encoding)
@@ -40,6 +39,32 @@ def test_every_file_a_page_loads_is_kept_and_revalidated_without_a_body(portal):
             assert {k: again.headers.get(k) for k in ("etag", "vary", "cache-control", *SECURITY)} == {
                 k: first.headers.get(k) for k in ("etag", "vary", "cache-control", *SECURITY)}
             assert all(again.headers.get(k) for k in SECURITY)
+
+
+def test_the_page_names_each_version_of_a_script_or_style_and_browsers_keep_that_for_good(portal):
+    page = portal.get("/").text
+    assets = re.findall(r'(?:src|href)="(/[^"]+\.(?:js|css)[^"]*)"', page)
+    assert len(assets) > 8
+    for asset in assets:
+        response = portal.get(asset)
+        assert response.status_code == 200 and response.headers["cache-control"] == "max-age=31536000, immutable", asset
+        assert all(response.headers.get(k) for k in SECURITY)
+    # A server that has other content for the address, as during a deploy, does not let it be kept for good.
+    assert portal.get("/app.js?v=another").headers["cache-control"] == "no-cache"
+    # The design system names the fonts without a version: a preload with one would load them twice.
+    assert 'href="/fonts/doto.ttf"' in page
+
+
+def test_a_changed_script_changes_the_page(tmp_path):
+    (tmp_path / "index.html").write_text('<script src="/app.js" defer></script>')
+    script = tmp_path / "app.js"
+    request = Request({"type": "http", "method": "GET", "headers": []})
+    pages = []
+    for content in ("old();", "new();"):
+        script.write_text(content)
+        os.utime(script, (1, len(pages) + 1))
+        pages.append(page_response(request, tmp_path / "index.html", lambda name: tmp_path / name))
+    assert pages[0].body != pages[1].body and pages[0].headers["etag"] != pages[1].headers["etag"]
 
 
 def test_a_file_is_sent_compressed_only_to_a_browser_that_accepts_it(portal):
@@ -83,7 +108,7 @@ def test_a_file_is_compressed_once_and_again_after_it_changes(tmp_path, monkeypa
     file = tmp_path / "app.js"
 
     def get(**headers):
-        return static_response(Request({"type": "http", "method": "GET", "headers": [
+        return static_response(Request({"type": "http", "method": "GET", "query_string": b"", "headers": [
             (k.replace("_", "-").encode(), v.encode()) for k, v in {"accept_encoding": "gzip", **headers}.items()]}), file)
 
     file.write_text("old();" * 100)
