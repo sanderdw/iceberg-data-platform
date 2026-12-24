@@ -48,6 +48,8 @@ CSP = (
 WORKSPACE_CSP = "frame-ancestors 'self'"
 # Characters a proxied path keeps as they are; everything else is percent-encoded.
 PATH_SAFE = "/!$&'()*+,;=:@-._~"
+# marimo's own build files, named after a hash of their content (`assets/index-B7hhvZxj.js`).
+HASHED_ASSET = re.compile(r"assets/[\w.-]*-[\w-]{8}\.[a-z0-9]+", re.ASCII)
 
 
 def validation_text(errors):
@@ -103,6 +105,22 @@ def proxy_headers(headers, workspace) -> dict[str, str]:
     result["authorization"] = f"Bearer {workspace.token}"
     result["origin"] = workspace.upstream
     return result
+
+
+def cache_control(method: str, path: str, result) -> str:
+    """Let the browser keep marimo's content-hashed build files; everything else can hold a person's data.
+
+    marimo serves `assets/` from its installed package, never from the team's folder. It must also have marked
+    the file immutable itself, so an error, a redirect or an unknown name under `assets/` is never kept.
+    """
+    if (
+        method == "GET"
+        and result.status_code in (200, 304)
+        and HASHED_ASSET.fullmatch(path)
+        and "immutable" in result.headers.get("cache-control", "")
+    ):
+        return "private, max-age=31536000, immutable"
+    return "no-store"
 
 
 def create_app(
@@ -221,7 +239,7 @@ def create_app(
             response.headers.append("Content-Security-Policy", WORKSPACE_CSP)
             response.headers["X-Content-Type-Options"] = "nosniff"
             response.headers["Referrer-Policy"] = "no-referrer"
-            response.headers["Cache-Control"] = "no-store"
+            response.headers.setdefault("Cache-Control", "no-store")  # The proxy sets its own.
             return response
         response.headers.setdefault("Content-Security-Policy", CSP)
         response.headers["X-Content-Type-Options"] = "nosniff"
@@ -368,10 +386,15 @@ def create_app(
         url = workspace.upstream + target
         if request.url.query:
             url += "?" + request.url.query
+        sent = proxy_headers(request.headers, workspace)
+        # The body goes back as marimo encoded it, so ask only for what this browser can decode.
+        sent["accept-encoding"] = request.headers.get("accept-encoding", "identity")
         try:
-            result = await app.state.proxy_client.request(
-                request.method, url, content=bytes(body), headers=proxy_headers(request.headers, workspace)
-            )
+            # Read it whole before answering: a response cut off halfway must become a 503, not a cached file.
+            async with app.state.proxy_client.stream(
+                request.method, url, content=bytes(body), headers=sent
+            ) as result:
+                content = b"".join([chunk async for chunk in result.aiter_raw()])
         except httpx.HTTPError as exc:
             raise NotebooksError(
                 503, "This session has stopped or is unavailable. Start it again.", "unavailable"
@@ -383,13 +406,13 @@ def create_app(
             not in {
                 "set-cookie",
                 "content-length",
-                "content-encoding",
                 "transfer-encoding",
                 "connection",
                 "x-frame-options",
             }
         }
-        return Response(result.content, status_code=result.status_code, headers=out_headers)
+        out_headers["cache-control"] = cache_control(request.method, path, result)
+        return Response(content, status_code=result.status_code, headers=out_headers)
 
     @app.websocket("/workspaces/{session}/{path:path}")
     async def session_socket(websocket: WebSocket, session: str, path: str):

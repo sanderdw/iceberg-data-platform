@@ -2,6 +2,7 @@
 sessions and owner credentials, the marimo proxy, internal token renewal, the launcher client and both launchers."""
 
 import asyncio
+import gzip
 import json
 import threading
 import time
@@ -783,7 +784,7 @@ def test_http_proxy_strips_credentials_checks_origin_and_limits_framing():
         seen.append(request)
         return httpx.Response(
             200,
-            text="ok",
+            stream=httpx.ByteStream(b"ok"),
             headers={"set-cookie": "marimo=1", "x-frame-options": "DENY", "content-security-policy": "script-src x"},
         )
 
@@ -824,6 +825,114 @@ def test_http_proxy_strips_credentials_checks_origin_and_limits_framing():
         # Someone else's session, or no sign-in, is not proxied.
         client.cookies.clear()
         assert client.get(f"/workspaces/{NB_ID}/").status_code == 401
+
+
+def proxied(marimo, bridge=None):
+    launcher = FakeLauncher()
+    launcher.workspaces[NB_ID] = workspace()
+    client = TestClient(browser_app(launcher=launcher, bridge=bridge, proxy_transport=httpx.MockTransport(marimo)))
+    client.cookies.set(COOKIE, "sid-1")
+    return client
+
+
+IMMUTABLE = "public, max-age=31536000, immutable"
+KEPT = "private, max-age=31536000, immutable"
+
+
+def test_proxy_passes_marimos_compressed_build_files_through_unchanged():
+    packed = gzip.compress(b"export const a = 1;" * 100)
+    seen = []
+
+    def marimo(request: httpx.Request):
+        seen.append(request.headers["accept-encoding"])
+        headers = {"cache-control": IMMUTABLE, "content-encoding": "gzip", "vary": "Accept-Encoding", "etag": '"1"'}
+        return httpx.Response(200, stream=httpx.ByteStream(packed), headers=headers)
+
+    with proxied(marimo) as client:
+        url = f"/workspaces/{NB_ID}/assets/index-B7hhvZxj.js"
+        with client.stream("GET", url, headers={"accept-encoding": "gzip, br"}) as res:
+            assert b"".join(res.iter_raw()) == packed
+        assert res.headers["content-encoding"] == "gzip" and res.headers["content-length"] == str(len(packed))
+        assert res.headers["vary"] == "Accept-Encoding" and res.headers["etag"] == '"1"'
+        assert res.headers["cache-control"] == KEPT
+        assert "frame-ancestors 'self'" in res.headers["content-security-policy"]
+        # A client that names no encoding is never sent one it did not ask for.
+        del client.headers["accept-encoding"]
+        client.get(url)
+        assert seen == ["gzip, br", "identity"]
+
+
+@pytest.mark.parametrize(
+    ("method", "path", "status", "upstream", "expected"),
+    [
+        ("GET", "assets/index-B7hhvZxj.js", 200, IMMUTABLE, KEPT),
+        ("GET", "assets/KaTeX_AMS-Regular-BQhdFMY1.woff2", 304, IMMUTABLE, KEPT),
+        # Only a whole, successful read of a file marimo itself marked immutable.
+        ("GET", "assets/index-B7hhvZxj.js", 200, "max-age=86400", "no-store"),
+        ("GET", "assets/index-B7hhvZxj.js", 206, IMMUTABLE, "no-store"),
+        ("GET", "assets/index-B7hhvZxj.js", 303, IMMUTABLE, "no-store"),
+        ("GET", "assets/index-B7hhvZxj.js", 404, IMMUTABLE, "no-store"),
+        ("HEAD", "assets/index-B7hhvZxj.js", 200, IMMUTABLE, "no-store"),
+        ("POST", "assets/index-B7hhvZxj.js", 200, IMMUTABLE, "no-store"),
+        # Pages, notebook output, team files and names that only resemble a build file.
+        ("GET", "", 200, IMMUTABLE, "no-store"),
+        ("GET", "@file/12-sales-B7hhvZxj.csv", 200, IMMUTABLE, "no-store"),
+        ("GET", "public/assets/sales-B7hhvZxj.csv", 200, IMMUTABLE, "no-store"),
+        ("GET", "assets/index.js", 200, IMMUTABLE, "no-store"),
+        ("GET", "assets/team/sales-B7hhvZxj.csv", 200, IMMUTABLE, "no-store"),
+        ("GET", "assets/..%5csales-B7hhvZxj.csv", 404, IMMUTABLE, "no-store"),
+        ("GET", "assets%2f..%2fsales-B7hhvZxj.csv", 404, IMMUTABLE, "no-store"),
+        ("GET", "Assets/index-B7hhvZxj.js", 200, IMMUTABLE, "no-store"),
+    ],
+)
+def test_browser_keeps_only_marimos_hashed_build_files(method, path, status, upstream, expected):
+    def marimo(request: httpx.Request):
+        return httpx.Response(status, stream=httpx.ByteStream(b""), headers={"cache-control": upstream})
+
+    with proxied(marimo) as client:
+        res = client.request(method, f"/workspaces/{NB_ID}/{path}", follow_redirects=False)
+        assert (res.status_code, res.headers["cache-control"]) == (status, expected)
+
+
+def test_a_build_file_cut_off_halfway_is_an_error_and_is_not_kept():
+    async def half():
+        yield b"export const"
+        raise httpx.ReadError("marimo is gone")
+
+    def marimo(request: httpx.Request):
+        return httpx.Response(200, content=half(), headers={"cache-control": IMMUTABLE})
+
+    with proxied(marimo) as client:
+        res = client.get(f"/workspaces/{NB_ID}/assets/index-B7hhvZxj.js")
+        assert (res.status_code, res.json()["code"]) == (503, "unavailable")
+        assert res.headers["cache-control"] == "no-store"
+
+
+def test_every_build_file_request_is_authorized():
+    seen = []
+
+    def marimo(request: httpx.Request):
+        seen.append(request)
+        return httpx.Response(200, stream=httpx.ByteStream(b"ok"), headers={"cache-control": IMMUTABLE})
+
+    class Bridge(FakeBridge):
+        member = True
+
+        async def me(self, token, *, fresh=False):
+            me = await super().me(token, fresh=fresh)
+            return me if self.member else {**me, "memberships": []}
+
+    bridge = Bridge()
+    with proxied(marimo, bridge) as client:
+        url = f"/workspaces/{NB_ID}/assets/index-B7hhvZxj.js"
+        assert client.get(url).status_code == 200 and len(seen) == 1
+        bridge.member = False  # Removed from the team.
+        res = client.get(url)
+        assert res.status_code in (403, 404) and res.headers["cache-control"] == "no-store"
+        client.cookies.clear()  # Signed out.
+        res = client.get(url)
+        assert res.status_code == 401 and res.headers["cache-control"] == "no-store"
+        assert len(seen) == 1
 
 
 class Upstream:
