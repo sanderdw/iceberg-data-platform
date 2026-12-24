@@ -413,6 +413,69 @@ def test_user_portal_sql_api_end_to_end():
         ).status_code == 200
 
 
+def test_the_catalog_tree_authorizes_once_and_lists_with_the_users_token(monkeypatch):
+    p = MemoryPolaris()
+    p.http = Mock()
+    p.storage = FakeS3Storage()
+    team, other = (p.save_team(TeamInput(name=name))["id"] for name in ("energy", "other"))
+    p.create_database(DatabaseInput(name="grid_assets", team=team, environment="development"))
+    reader = p.create_user(UserInput(name="bob", memberships=members([team, other], "reader")))
+    p.resources["principals"][reader["user"]["id"]]["clientId"] = reader["user"]["id"]
+    directory = UserDirectory({})
+    directory.metadata.http.close()
+    directory.metadata = p
+    children = {"": [["raw"], ["gone"], ["busy"], ["mart"]], "mart": [["mart", "daily"]]}
+    listed, broken = [], {"gone": 404, "busy": 503}
+
+    def wire(request):
+        if request.url.path.endswith("/oauth/tokens"):
+            return httpx.Response(200, json={"access_token": "user-polaris-token", "expires_in": 3600})
+        assert request.headers["authorization"] == "Bearer user-polaris-token"
+        listed.append(request.url.path)
+        if request.url.path.endswith("/namespaces"):
+            parent = request.url.params.get("parent", "")
+            return httpx.Response(200, json={"namespaces": children.get(parent, [])})
+        namespace, kind = request.url.path.split("/")[-2:]
+        if namespace in broken:
+            return httpx.Response(broken[namespace])
+        names = [f"{kind}_of_{namespace.split(chr(31))[-1]}"]
+        return httpx.Response(200, json={"identifiers": [{"namespace": [namespace], "name": n} for n in names]})
+
+    directory.http.close()
+    directory.http = httpx.Client(transport=httpx.MockTransport(wire))
+    profile = Mock(side_effect=directory.profile)
+    monkeypatch.setattr(directory, "profile", profile)
+
+    with TestClient(create_app(directory, sql_executor=FakeSqlExecutor())) as client:
+        assert client.post(
+            "/api/session",
+            json={"username": "bob", "secret": reader["credentials"]["clientSecret"]},
+            headers=HEADERS,
+        ).status_code == 200
+        assert client.patch("/api/team", json={"team": team}, headers=HEADERS).status_code == 200
+        profile.reset_mock()
+        tree = client.get("/api/sql/catalog/tree")
+        # A namespace that disappears or fails midway is left out; the rest of the tree stays.
+        assert [(n["label"], n["tables"], n["views"]) for n in tree.json()["databases"][0]["namespaces"]] == [
+            ("mart", ["tables_of_mart"], ["views_of_mart"]),
+            ("mart.daily", ["tables_of_daily"], ["views_of_daily"]),
+            ("raw", ["tables_of_raw"], ["views_of_raw"]),
+        ]
+        # One authorization check for the whole tree, however many namespaces, and only the listings it shows.
+        assert profile.call_count == 1
+        assert len(listed) == len(set(listed)) + 5  # /namespaces: the root and one per namespace
+        assert not any("semantic-models" in path for path in listed)
+
+        # A cached tree is authorized again on every request.
+        assert client.get("/api/sql/catalog/tree").status_code == 200
+        assert profile.call_count == 2
+        p.update_memberships(reader["user"]["id"], {other: "reader"})
+        listed.clear()
+        for refresh in ("false", "true"):
+            assert client.get("/api/sql/catalog/tree", params={"refresh": refresh}).status_code == 403
+        assert listed == []
+
+
 def test_sql_worker_preserves_decimal_row_identity_in_json():
     import duckdb
 
