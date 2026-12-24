@@ -363,7 +363,24 @@ def resolve_view_warehouse(
     return warehouse, spec_namespace
 
 
-def run_job(job: WorkerJob | dict) -> dict:
+def fixed_settings() -> dict:
+    """The DuckDB settings that are the same for every job."""
+    settings = {
+        "autoinstall_known_extensions": False,
+        "autoload_known_extensions": False,
+        "allow_community_extensions": False,
+    }
+    if directory := os.environ.get("DUCKDB_EXTENSION_DIRECTORY"):
+        settings["extension_directory"] = directory
+    return settings
+
+
+def load_extensions(conn):
+    conn.execute("LOAD httpfs; LOAD avro; LOAD iceberg;")
+
+
+def run_job(job: WorkerJob | dict, catalog_conn=None) -> dict:
+    """Run one job. `catalog_conn` is a spare's connection, with the extensions loaded and nothing else done."""
     import duckdb
 
     started = time.perf_counter()
@@ -400,26 +417,27 @@ def run_job(job: WorkerJob | dict) -> dict:
     proxy = CatalogProxy(catalog_uri, {proxy_secret: catalog_token}, public_s3, internal_s3)
     proxy_uri = proxy.start()
 
-    settings = {
-        "threads": threads,
-        "async_threads": max(4, 4 * threads),
-        "memory_limit": memory,
-        "autoinstall_known_extensions": False,
-        "autoload_known_extensions": False,
-        "allow_community_extensions": False,
-    }
-    if directory := os.environ.get("DUCKDB_EXTENSION_DIRECTORY"):
-        settings["extension_directory"] = directory
-
+    limits = {"threads": threads, "async_threads": max(4, 4 * threads), "memory_limit": memory}
     secrets_to_scrub = [t for t in (catalog_token, proxy_secret) if t]
-    conn = duckdb.connect(config=settings)
+    conn = None
     try:
-        conn.execute("SET TimeZone = 'UTC'")
         # Loading a share reads each of its tables, so only the shares this SQL names are bound.
         named = referenced_names(statements) | {(default_db or "").lower()}
         bound_shares = [db for db in shared_dbs if db["sqlName"].lower() in named]
-        if owned_dbs or bound_shares:
-            conn.execute("LOAD httpfs; LOAD avro; LOAD iceberg;")
+        uses_catalog = bool(owned_dbs or bound_shares)
+        if catalog_conn is not None and uses_catalog:
+            conn = catalog_conn
+            for name, value in limits.items():
+                conn.execute(f"SET {name} = {sql_literal(value)}")
+        else:
+            # A query without databases gets a connection that never loaded the extensions, so it has no httpfs.
+            if catalog_conn is not None:
+                catalog_conn.close()
+            conn = duckdb.connect(config={**limits, **fixed_settings()})
+            if uses_catalog:
+                load_extensions(conn)
+        conn.execute("SET TimeZone = 'UTC'")
+        if uses_catalog:
             conn.execute("SET iceberg_use_metadata_log = false")
             conn.execute(f"CREATE SECRET polaris_proxy (TYPE iceberg, TOKEN {sql_literal(proxy_secret)})")
 
@@ -550,8 +568,27 @@ def run_job(job: WorkerJob | dict) -> dict:
             "durationMs": int((time.perf_counter() - started) * 1000),
         }
     finally:
-        conn.close()
+        if conn is not None:
+            conn.close()
         proxy.close()
+
+
+def wait_for_job():
+    """Do the start-up that is the same for every job, then answer the worker once it has one."""
+    import duckdb
+
+    conn = duckdb.connect(config=fixed_settings())
+    try:
+        load_extensions(conn)
+    except duckdb.Error:
+        # The job then loads them itself and reports the error, as in a runner started for it.
+        conn.close()
+        conn = None
+    # An empty line announces the job. The end of the input means that the worker is gone.
+    if not sys.stdin.readline():
+        sys.exit(0)
+    print("ready", flush=True)
+    return conn
 
 
 if __name__ == "__main__":
@@ -562,12 +599,13 @@ if __name__ == "__main__":
     except OSError:
         pass
     try:
+        resource.setrlimit(resource.RLIMIT_AS, (8 * 1024**3, 8 * 1024**3))
+        warm = wait_for_job() if sys.argv[1:] == ["--spare"] else None
         payload = WorkerJob.model_validate_json(sys.stdin.read())
         # CPU seconds: every thread busy for the whole timeout, plus start-up.
         cpu = payload.timeout * payload.threads + 30
-        resource.setrlimit(resource.RLIMIT_AS, (8 * 1024**3, 8 * 1024**3))
         resource.setrlimit(resource.RLIMIT_CPU, (cpu, cpu))
-        result = run_job(payload)
+        result = run_job(payload, warm)
         print(json.dumps(result, separators=(",", ":")))
     except Exception as exc:  # noqa: BLE001
         err = {"ok": False, "error": f"Worker startup error ({type(exc).__name__}).", "errorCode": "worker_error"}
