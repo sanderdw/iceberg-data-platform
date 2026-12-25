@@ -298,24 +298,27 @@ def test_a_session_that_ends_while_a_request_waits_is_refused(users, monkeypatch
     asyncio.run(run())
 
 
+def hold_the_sweep(users, monkeypatch, after=False):  # noqa: F811 - pytest fixture
+    """Hold the sweep's membership reads: only the sweep reads one outside a profile."""
+    here, profile = threading.local(), users.directory.profile
+
+    def reading(session):
+        here.profile = True
+        try:
+            return profile(session)
+        finally:
+            here.profile = False
+
+    monkeypatch.setattr(users.directory, "profile", reading)
+    return Hold(monkeypatch, users.directory, "membership", lambda *_: not getattr(here, "profile", False), after)
+
+
 @pytest.mark.parametrize("late", [False, True])
 def test_reads_run_beside_the_sweep(users, monkeypatch, late):  # noqa: F811 - pytest fixture
     first, other = sign_in(users, 2)
     if late:
         monkeypatch.setattr(user_app, "SWEEP_SECONDS", 0)
-    profile_reads = threading.local()
-    profile = users.directory.profile
-
-    def reading(session):
-        profile_reads.here = True
-        try:
-            return profile(session)
-        finally:
-            profile_reads.here = False
-
-    monkeypatch.setattr(users.directory, "profile", reading)
-    # Only the sweep reads a membership outside a profile.
-    checking = Hold(monkeypatch, users.directory, "membership", lambda *_: not getattr(profile_reads, "here", False))
+    checking = hold_the_sweep(users, monkeypatch)
 
     async def run():
         async with client_for(users.app, first) as a, client_for(users.app, other) as b:
@@ -327,6 +330,23 @@ def test_reads_run_beside_the_sweep(users, monkeypatch, late):  # noqa: F811 - p
             assert not sweep.done()
             checking.release()
             await sweep
+
+    asyncio.run(run())
+
+
+def test_the_sweep_keeps_a_switch_made_during_its_check(users, monkeypatch):  # noqa: F811 - pytest fixture
+    cookie, = sign_in(users)
+    checked = hold_the_sweep(users, monkeypatch, after=True)
+
+    async def run():
+        async with client_for(users.app, cookie) as c:
+            sweep = asyncio.create_task(users.app.state.sweep_once())
+            await until(lambda: checked.entered)  # The sweep has read the memberships from before this one.
+            users.provider.update_memberships(users.account["id"], dict.fromkeys(users.teams, "reader"))
+            assert (await c.patch("/api/team", json={"team": users.teams[2]})).status_code == 200
+            checked.release()
+            await sweep
+            assert (await c.get("/api/workspace")).json()["activeTeam"] == users.teams[2]
 
     asyncio.run(run())
 
