@@ -65,7 +65,7 @@ function loadSqlWorkbench() {
   host.replaceChildren(loading);
   const failed = () => {
     if (sqlWorkbench || attempt !== sqlAttempt) return;
-    const retry = element('button', 'Try again', 'button quiet'), alert = element('div', undefined, 'alert error');
+    const retry = element('button', 'Try again', 'button quiet alert-action'), alert = element('div', undefined, 'alert error');
     retry.addEventListener('click', loadSqlWorkbench);
     alert.setAttribute('role', 'alert');
     alert.append(element('p', 'The SQL workbench did not load. Check your connection, then try again.'), retry);

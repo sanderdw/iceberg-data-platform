@@ -261,6 +261,7 @@ try {
   const toSql = page.getByRole('button', {name: 'Query in SQL →', exact: true});
   await toSql.click();
   await expect(failure).toContainText('The SQL workbench did not load.');
+  await page.screenshot({path: 'test-results/catalog/sql-not-loaded.png'});
   // A request that hangs says so after 30 seconds, and the rest of the portal keeps working.
   let release; answerBundle = route => new Promise(resolve => { release = () => resolve(route.fulfill({body: workbench, contentType: 'text/javascript'})); });
   await retry.click();
