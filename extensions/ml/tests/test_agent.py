@@ -6,6 +6,7 @@ show_* components with "shown") and send the whole conversation back, as Copilot
 
 import json
 import time
+from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
@@ -141,12 +142,10 @@ def test_the_narration_check_retries_once(chat):
         prompts.append(messages[-1])
         return ModelResponse(parts=[TextPart(next(answers))])
 
-    class Services:
-        async def enabled(self, caller, teams):
-            return {}
-
-    agent = create_agent(app.state.services.settings, model=FunctionModel(model))
-    result = agent.run_sync("How good is it?", deps=MlDeps(state=MlState(), caller=None, services=Services(), me={}))
+    services = app.state.services
+    agent = create_agent(services.settings, model=FunctionModel(model))
+    result = agent.run_sync("How good is it?", deps=MlDeps(state=MlState(), caller=SimpleNamespace(token="bob"),
+                                                           services=services, me={}))
     assert result.output == "It finds most of the leavers."
     assert "73%" in str(prompts[-1]) and "citation rule" in str(prompts[-1])
 

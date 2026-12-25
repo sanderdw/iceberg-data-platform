@@ -7,6 +7,8 @@ from types import SimpleNamespace
 import httpx
 import pytest
 
+from ml.agent.capability import Teaching
+from ml.agent.deps import MlDeps, MlState
 from ml.bridge_client import BridgeClient
 from tests.conftest import ToolRefused
 
@@ -167,3 +169,16 @@ def test_the_callers_own_refusal_comes_before_a_failed_service_call(real):
     real.platform.broken = {ALL: real.platform.refuse(503, "unavailable"),
                             "/me": real.platform.refuse(401, "unauthorized")}
     assert real.call().status_code == 401
+
+
+def test_the_chat_learns_where_it_is_enabled_the_same_way(real, stack):
+    real.platform.teams = TEAMS[:3]
+    me = asyncio.run(real.client.me("alice"))
+    real.platform.counted()
+    # Left the third team after the chat's turn began.
+    real.platform.teams = TEAMS[:2]
+    deps = MlDeps(state=MlState(), caller=SimpleNamespace(token="alice"), services=stack.services, me=me)
+    prompt = asyncio.run(Teaching().get_instructions()(SimpleNamespace(deps=deps)))
+    assert real.platform.counted() == [ALL, "/me"]
+    assert prompt.count("enabled in development") == 2 and prompt.count("no environment yet") == 1
+    assert not [s for s in SECRETS if s in prompt]
