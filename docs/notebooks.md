@@ -88,6 +88,7 @@ Each example runs from top to bottom.
 | 09 · Write an AI-ready grid forecast with Polars | Generating a synthetic MV load forecast and congestion outlook as lazy Polars queries, checking it with Polars SQL, writing it with Polars' Iceberg sink, and its semantic model in Polaris | Yes |
 | 10 · Read an AI-ready grid forecast with Polars | Reading the semantic model from Polaris, scanning the tables lazily with Polars, and analysing congestion in an area of substations with the stored joins and metrics; no local files | No |
 | 11 · How Apache Iceberg works | Creating a table from the Rick and Morty API with DuckDB, looking at its snapshots and files, deleting a row, and making that delete permanent: rewrite, expire snapshots, remove unused files with PyIceberg | Yes |
+| 12 · Partition evolution with PyIceberg | Changing a table from unpartitioned to daily to hourly partitions without rewriting its files, seeing which file uses which partition spec, and what that means for a filtered query | Yes |
 
 Run the write notebook before its reader.
 

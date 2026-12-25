@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Example notebook 12** shows partition evolution: changing how a table is partitioned without rewriting its files.
+
 ## 0.1.1 - 2026-12-16
 
 - Updated marimo to 0.26.1 and dlt to 1.33.0. Sessions use dlt’s `simplejson` fallback while the
