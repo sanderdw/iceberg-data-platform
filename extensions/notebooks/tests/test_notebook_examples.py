@@ -21,6 +21,8 @@ def test_the_examples_run_against_the_lakehouse_and_need_no_input():
     # Replaces only its own table on a rerun, and runs from top to bottom without input.
     assert "drop_example_table(" in explained and "EXAMPLE_PROPERTY" in explained
     assert "mo.ui." not in explained and "mo.stop(" not in explained
+    evolution = read("12_pyiceberg_partition_evolution.py")
+    assert "mo.ui." not in evolution and "mo.stop(" not in evolution
 
 
 def test_sensor_events_are_reproducible_and_need_iceberg_v3_types():
@@ -225,3 +227,42 @@ def test_dlt_notebook_loads_and_merges_without_duplicates(monkeypatch, tmp_path)
     # The bookkeeping stayed in the run's local folder.
     assert SqlCatalog("default", **config).list_tables("raw_dlt_demo") == [
         ("raw_dlt_demo", "stations"), ("raw_dlt_demo", "stations__sensors")]
+
+
+def test_partition_evolution_keeps_old_files_and_replaces_only_its_own_table(monkeypatch, tmp_path):
+    pytest.importorskip("marimo")
+    pytest.importorskip("pyiceberg")
+    import importlib.util
+
+    from notebook.duckdb_connection import EXAMPLE_PROPERTY
+    from pyiceberg.catalog.sql import SqlCatalog
+
+    # A local SQL catalog in place of Polaris.
+    catalog = SqlCatalog("default", uri=f"sqlite:///{tmp_path}/catalog.db", warehouse=f"file://{tmp_path}/warehouse")
+    monkeypatch.setattr("notebook.connection.connect", lambda: catalog)
+    spec = importlib.util.spec_from_file_location(
+        "partition_evolution", EXAMPLES / "12_pyiceberg_partition_evolution.py")
+    notebook = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(notebook)
+    for _ in range(2):  # A rerun starts over with a new table.
+        definitions = notebook.app.run()[1]
+        table = catalog.load_table(definitions["IDENTIFIER"])
+        assert definitions["specs"](table) == [
+            {"spec": 0, "partitioned by": "-", "used for new files": ""},
+            {"spec": 1, "partitioned by": "day(measured_at)", "used for new files": ""},
+            {"spec": 2, "partitioned by": "hour(measured_at)", "used for new files": "yes"},
+        ]
+        assert definitions["files"](table) == [
+            {"spec": 0, "data files": 2, "rows": 144},
+            {"spec": 1, "data files": 1, "rows": 72},
+            {"spec": 2, "data files": 24, "rows": 72},
+        ]
+        assert [(row["rows"], row["data files read"], row["rows in those files"]) for row in definitions["morning"]] \
+            == [(6, 1, 72), (6, 1, 72), (6, 1, 72), (6, 2, 6)]
+
+    # Somebody else's table of the same name stays.
+    with table.transaction() as transaction:
+        transaction.set_properties({EXAMPLE_PROPERTY: "another example"})
+    with pytest.raises(Exception, match="this example did not create it"):
+        notebook.app.run()
+    assert catalog.load_table(definitions["IDENTIFIER"]).scan().count() == 288

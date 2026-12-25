@@ -30,6 +30,7 @@ EXAMPLE_TITLES = {
     "09_polars_grid_forecast_write.py": "09 · Write an AI-ready grid forecast with Polars",
     "10_polars_grid_forecast_read.py": "10 · Read an AI-ready grid forecast with Polars",
     "11_duckdb_iceberg_explained.py": "11 · How Apache Iceberg works",
+    "12_pyiceberg_partition_evolution.py": "12 · Partition evolution with PyIceberg",
 }
 COMPANIONS = (".yaml", ".txt")
 NAME = re.compile(r"^[a-z0-9][a-z0-9_-]{0,62}$")
