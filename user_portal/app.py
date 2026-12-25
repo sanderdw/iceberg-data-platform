@@ -49,9 +49,9 @@ SHARED = ("favicon.svg", "docs.js", "design-system.css", "apps-menu.js", "apps-m
 CONNECT_SCRIPT = Path(__file__).parent / "client" / "iceberg_connect.py"
 COOKIE = "iceberg_user_session"
 SWEEP_SECONDS = 30
+READERS = 8  # More reads at once only made each Polaris call slower.
 # Requests that may run beside those of other sessions. Everything else, a new route included, runs alone.
 # The team, environment and sign-out routes change only the caller's own session, which its lock guards.
-READERS = 16
 SHARED_ROUTES = {
     ("GET", "/api/session"), ("DELETE", "/api/session"), ("PATCH", "/api/team"), ("PATCH", "/api/environment"),
     ("GET", "/api/workspace"), ("GET", "/api/team"), ("GET", "/api/contents"), ("GET", "/api/details"),
