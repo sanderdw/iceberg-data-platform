@@ -11,6 +11,7 @@ import hmac
 import json
 import logging
 import secrets
+import threading
 import time
 from contextlib import contextmanager
 from datetime import UTC, datetime
@@ -123,7 +124,7 @@ class PolarisProvider:
         self.http = httpx.Client(timeout=15)
         self.token = None
         self.token_until = 0
-        self.revoking = {}
+        self.revoking = threading.RLock()  # A share's revocation can finish an automation principal's.
 
     def close(self):
         self.http.close()
@@ -1004,17 +1005,16 @@ class PolarisProvider:
         return f"/catalogs/{enc(database)}/catalog-roles/{enc(principal['name'])}"
 
     def finish_revoking(self, id, delete):
-        """Revoke what a read found expired or half revoked, unless a parallel read is already at it."""
-        mine = object()
-        if self.revoking.setdefault(id, mine) is not mine:  # Atomic: one thread wins.
-            return
-        try:
-            delete(id)
-        except ServiceError as exc:
-            if exc.status != 404:  # Another read finished after this one listed it.
-                raise
-        finally:
-            del self.revoking[id]
+        """Revoke what a read found expired or half revoked.
+
+        Parallel reads take turns: they find the same items, and Polaris fails parallel changes to one role's grants.
+        """
+        with self.revoking:
+            try:
+                delete(id)
+            except ServiceError as exc:
+                if exc.status != 404:  # Another read revoked it after this one listed it.
+                    raise
 
     def share_principals(self):
         """Live shares. Expired, orphaned and half-revoked shares are revoked first.

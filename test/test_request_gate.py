@@ -434,15 +434,18 @@ def synchronise(monkeypatch, provider, path, count):
 
 
 @pytest.mark.parametrize("kind", ["share", "automation"])
-def test_parallel_reads_revoke_an_expired_item_once(users, monkeypatch, kind):  # noqa: F811 - pytest fixture
+def test_parallel_reads_revoke_expired_items_one_at_a_time(users, monkeypatch, kind):  # noqa: F811 - pytest fixture
     p = users.provider
     if kind == "share":
-        id, = shares(users)
-        expire(users, id)
+        ids = shares(users, 2)
+        for id in ids:
+            expire(users, id)
         read, delete = (lambda: p.list_shares(drift=True)), "delete_share"
     else:
-        id = p.create_automation(users.teams[0], "development", "dbt", {"id": "x", "name": "x"})[0]["id"]
-        p.resources["principals"][id]["properties"]["portal.deleting"] = "true"
+        ids = [p.create_automation(users.teams[0], environment, "dbt", {"id": "x", "name": "x"})[0]["id"]
+               for environment in ("development", "production")]
+        for id in ids:
+            p.resources["principals"][id]["properties"]["portal.deleting"] = "true"
         read, delete = p.list_automation, "delete_automation"
     synchronise(monkeypatch, p, "/principals", 6)
     running, overlap, original = [], [], getattr(p, delete)
@@ -450,7 +453,7 @@ def test_parallel_reads_revoke_an_expired_item_once(users, monkeypatch, kind):  
     def counted(id):
         running.append(id)
         overlap.append(len(running))
-        time.sleep(0.02)
+        time.sleep(0.01)
         try:
             return original(id)
         finally:
@@ -458,7 +461,7 @@ def test_parallel_reads_revoke_an_expired_item_once(users, monkeypatch, kind):  
 
     monkeypatch.setattr(p, delete, counted)
     assert in_threads(read, 6) == [[]] * 6
-    assert max(overlap) == 1 and id not in p.resources["principals"] and p.revoking == {}
+    assert max(overlap) == 1 and not set(ids) & set(p.resources["principals"])
 
 
 def test_parallel_requests_survive_an_expiring_share_and_stay_signed_in(users, monkeypatch):  # noqa: F811
@@ -507,7 +510,7 @@ def test_a_failed_revocation_fails_the_read_and_is_retried(users):  # noqa: F811
     with pytest.raises(ServiceError):
         p.list_shares()
     p.fail = None
-    assert p.revoking == {} and p.list_shares() == [] and id not in p.resources["principals"]
+    assert p.list_shares() == [] and id not in p.resources["principals"]
 
 
 def test_a_token_cleared_by_a_parallel_request_is_not_sent():
