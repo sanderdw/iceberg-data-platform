@@ -194,35 +194,47 @@ def create_app(
         }
 
     async def sweep_once():
-        try:
-            # Expiry is a real revocation in Polaris, not a hidden row.
-            await run_in_threadpool(directory.metadata.expire_shares)
-        except ServiceError as exc:
-            LOG.error("Data share expiry failed; retrying on next sweep: %s", exc.status)
-        now = time.monotonic()
-        for key, (_, until) in list(attempts.items()):
-            if until < now:
-                attempts.pop(key, None)
-        for id, session in list(sessions.items()):
+        async with lock:
             try:
-                if session.expires <= now:
+                # Expiry is a real revocation in Polaris, not a hidden row.
+                await run_in_threadpool(directory.metadata.expire_shares)
+            except ServiceError as exc:
+                LOG.error("Data share expiry failed; retrying on next sweep: %s", exc.status)
+            now = time.monotonic()
+            for key, (_, until) in list(attempts.items()):
+                if until < now:
+                    attempts.pop(key, None)
+            pending = list(sessions.items())
+        moved = []
+        # Without the lock: a session's user and link never change, so requests and the pass can't affect
+        # each other's checks, and traffic can't put off a revocation.
+        for id, session in pending:
+            team = session.team
+            try:
+                if session.expires <= time.monotonic():
                     raise ServiceError(401, "Session expired.")
-                await run_in_threadpool(workspace_state, session)
+                _, _, teams = await run_in_threadpool(directory.membership, session)
+                if team not in {t["id"] for t in teams}:
+                    moved.append((session, team, teams[0]["id"]))
             except ServiceError as exc:
                 if exc.status < 500:
                     LOG.info("Closing user session after authorization check: %s", exc.status)
                     sessions.pop(id, None)
             except Exception:  # One malformed record must not skip every later session.
                 LOG.exception("Authorization check failed unexpectedly")
+        if moved:
+            async with lock:  # Never change the active team halfway through a request.
+                for session, lost, team in moved:
+                    if session.team == lost:
+                        session.team = team
 
     async def sweep():
         while True:
             await asyncio.sleep(SWEEP_SECONDS)
-            async with lock:
-                try:
-                    await sweep_once()
-                except Exception:  # Expiry enforcement must outlive any one failed pass.
-                    LOG.exception("Session sweep failed; retrying on next sweep")
+            try:
+                await sweep_once()
+            except Exception:  # Expiry enforcement must outlive any one failed pass.
+                LOG.exception("Session sweep failed; retrying on next sweep")
 
     mcp_running = None
 

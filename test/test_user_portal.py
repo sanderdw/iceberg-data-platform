@@ -1,8 +1,12 @@
 """Authorization boundaries of the standalone user gateway."""
 
 import asyncio
+import json
+import random
 import re
+import threading
 import time
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock
@@ -13,6 +17,7 @@ from fastapi.testclient import TestClient
 
 from server import extensions
 from server.models import DatabaseInput, ServiceError, TeamInput, UserInput
+from server.polaris import PolarisProvider
 from test.conftest import SEMANTIC_MODEL, MemoryPolaris, members
 from user_portal import app as user_app
 from user_portal.app import COOKIE, create_app
@@ -449,17 +454,17 @@ def test_sweep_keeps_sessions_through_an_outage(users, monkeypatch):
     def outage(session):
         raise ServiceError(503, "Polaris is unavailable.")
 
-    profile = users.directory.profile
-    monkeypatch.setattr(users.directory, "profile", outage)
+    membership = users.directory.membership
+    monkeypatch.setattr(users.directory, "membership", outage)
     sweep(users)
-    monkeypatch.setattr(users.directory, "profile", profile)
+    monkeypatch.setattr(users.directory, "membership", membership)
     assert c.get("/api/workspace").status_code == 200
 
 
 def test_sweep_closes_a_revoked_session_at_once(users, monkeypatch):
     c = users.client
     login(c)
-    monkeypatch.setattr(users.directory, "profile", Mock(side_effect=ServiceError(403, "No access.")))
+    monkeypatch.setattr(users.directory, "membership", Mock(side_effect=ServiceError(403, "No access.")))
     sweep(users)
     assert c.get("/api/workspace").status_code == 401
 
@@ -469,16 +474,16 @@ def test_one_sessions_unexpected_error_does_not_skip_the_others(users, monkeypat
     login(first)
     login(second)
     broken = first.cookies.get(COOKIE)
-    profile = users.directory.profile
+    membership = users.directory.membership
 
     def check(session):
         if session.id == broken:
-            raise KeyError("portal.team")  # a catalog left without its portal properties
+            raise KeyError("portal.name")  # a principal left without its portal properties
         raise ServiceError(403, "No access.")
 
-    monkeypatch.setattr(users.directory, "profile", check)
+    monkeypatch.setattr(users.directory, "membership", check)
     sweep(users)
-    monkeypatch.setattr(users.directory, "profile", profile)
+    monkeypatch.setattr(users.directory, "membership", membership)
     assert second.get("/api/workspace").status_code == 401
     assert first.get("/api/workspace").status_code == 200
 
@@ -497,6 +502,181 @@ def test_sweep_task_survives_a_pass_that_fails_unexpectedly(users, monkeypatch):
         while len(passes) < 3 and time.monotonic() < deadline:
             time.sleep(0.01)
     assert len(passes) >= 3
+
+
+def test_sweep_checks_the_user_without_reading_shared_data(users, monkeypatch):
+    from server.models import ShareInput
+
+    c, provider = users.client, users.provider
+    body = share_body(users.databases[2], external=False, recipientTeam=users.teams[0])
+    share = provider.create_share(ShareInput.model_validate(body), users.account)["share"]["id"]
+    login(c)
+    read, management = [], provider.management
+
+    def revoked(path, method="GET", body=None):
+        read.append(path)
+        if share in path:  # The other portal process revokes the share during the pass.
+            raise ServiceError(404, "Not found.")
+        return management(path, method, body)
+
+    monkeypatch.setattr(provider, "management", revoked)
+    sweep(users)
+    # Share expiry, then the user and their teams.
+    assert read == ["/catalogs", "/principals", f"/principals/{users.account['id']}", "/principal-roles"]
+    assert c.get("/api/session").json()["authenticated"]
+
+
+def test_sweep_moves_a_session_out_of_a_team_the_user_left(users, monkeypatch):
+    login(users.client)
+    checked, membership = [], users.directory.membership
+    monkeypatch.setattr(users.directory, "membership", lambda session: checked.append(session) or membership(session))
+    users.provider.update_memberships(users.account["id"], {users.teams[1]: "reader"})
+    sweep(users)
+    assert [session.team for session in checked] == [users.teams[1]]
+
+
+def sweep_with(users, monkeypatch, foreground):
+    """Sweep, and run `foreground(client, session)` as the first session, just after the sweep read its membership."""
+    seen, membership = [], users.directory.membership
+
+    async def run():
+        loop = asyncio.get_running_loop()
+        transport = httpx.ASGITransport(app=users.app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://testserver", headers=HEADERS) as client:
+
+            def check(session):
+                result = membership(session)
+                if not seen:
+                    seen.append(session)
+                    client.cookies.set(COOKIE, session.id)
+                    asyncio.run_coroutine_threadsafe(foreground(client, session), loop).result(5)
+                    seen.append("done")
+                return result
+
+            monkeypatch.setattr(users.directory, "membership", check)
+            await users.app.state.sweep_once()
+
+    asyncio.run(run())
+    session, _done = seen  # `foreground` fails here if the sweep kept it waiting.
+    return session
+
+
+def test_a_request_in_progress_keeps_its_team_and_does_not_hold_up_a_revocation(users, monkeypatch):
+    first, second = TestClient(users.app), TestClient(users.app)
+    login(first)
+    login(second)
+    revoked, membership = second.cookies.get(COOKIE), users.directory.membership
+    users.provider.update_memberships(users.account["id"], {users.teams[1]: "reader"})
+    release, started, teams, requests = threading.Event(), threading.Event(), [], []
+
+    def check(session):
+        if session.id == revoked:
+            raise ServiceError(403, "No access.")
+        return membership(session)
+
+    def slow(session):
+        teams.append(session.team)
+        started.set()
+        assert release.wait(5)
+        teams.append(session.team)
+        return {}
+
+    monkeypatch.setattr(users.directory, "membership", check)
+    monkeypatch.setattr(users.directory, "team_members", slow)
+
+    def close(*args):
+        # The sweep closes the second session while the first one's request still runs.
+        if "Closing user session" in args[0]:
+            release.set()
+
+    monkeypatch.setattr(user_app.LOG, "info", close)
+
+    async def foreground(client, session):
+        other = httpx.AsyncClient(transport=httpx.ASGITransport(app=users.app), base_url="http://testserver")
+        other.cookies.set(COOKIE, session.id)
+        requests.append(asyncio.create_task(other.get("/api/team")))
+        assert await asyncio.to_thread(started.wait, 5)
+
+    session = sweep_with(users, monkeypatch, foreground)
+    assert teams == [users.teams[0]] * 2
+    assert session.team == users.teams[1]
+    assert second.get("/api/session").json() == {"authenticated": False}
+
+
+def test_sweep_keeps_a_team_the_user_switches_to_during_the_pass(users, monkeypatch):
+    login(users.client)
+    users.provider.update_memberships(users.account["id"], {users.teams[1]: "reader", users.teams[2]: "reader"})
+
+    async def foreground(client, session):
+        assert (await client.patch("/api/team", json={"team": users.teams[2]})).status_code == 200
+
+    assert sweep_with(users, monkeypatch, foreground).team == users.teams[2]
+
+
+def test_sweep_decides_as_a_workspace_request_does(users, monkeypatch):
+    """Random users, teams, links and Polaris failures: a session ends exactly when its workspace is refused."""
+    provider, directory, sessions, fail = users.provider, users.directory, [], {}
+    path, rng = f"/principals/{users.account['id']}", random.Random(1)
+    memory, original = provider.management, provider.management(f"/principals/{users.account['id']}")["properties"]
+
+    def wire(request):
+        target = request.url.path.removeprefix("/api/management/v1")
+        failure = fail.get("/grants" if target.endswith("/grants") else target)
+        if failure == "timeout":
+            raise httpx.ReadTimeout("slow", request=request)
+        if failure:
+            return httpx.Response(failure, json={})
+        try:
+            return httpx.Response(200, json=memory(target))
+        except ServiceError as exc:
+            return httpx.Response(exc.status, json={})
+
+    # The provider's own HTTP code translates each failure, as with a real Polaris.
+    provider.url, provider.access_token = "http://polaris", lambda: "token"
+    provider.http = httpx.Client(transport=httpx.MockTransport(wire))
+    for name in ("management", "request"):
+        monkeypatch.setattr(provider, name, getattr(PolarisProvider, name).__get__(provider))
+    signin = directory.login
+    monkeypatch.setattr(directory, "login", lambda *args: sessions.append(signin(*args)) or sessions[-1])
+
+    def workspace(session):
+        """The team a workspace request would leave this session in; None when it is refused."""
+        try:
+            teams = [t["id"] for t in directory.profile(replace(session))["teams"]]
+        except ServiceError as exc:
+            return None if exc.status < 500 else session.team
+        return session.team if session.team in teams else teams[0]
+
+    outcomes, principals = set(), provider.resources["principals"]
+    for _ in range(150):
+        principals[users.account["id"]] = {**memory("/principals")["principals"][0], "properties": original}
+        login(users.client)
+        session = sessions[-1]
+        session.team = rng.choice(users.teams)
+        if rng.random() < 0.5:
+            session.oidc_subject, session.oidc_issuer = "subject", "issuer"
+        properties = {
+            **original,
+            "portal.memberships": json.dumps(dict.fromkeys(rng.sample([*users.teams, "gone"], rng.randrange(4)), "reader")),
+            "portal.oidc-subject": rng.choice(["subject", "subject", "subject", "other"]),
+            "portal.oidc-issuer": rng.choice(["issuer", "issuer", "issuer", "other"]),
+            "portal.identity-status": rng.choice(["linked", "linked", "linked", "pending", "revoking"]),
+        }
+        principals[users.account["id"]]["properties"] = properties
+        if rng.random() < 0.1:
+            principals[users.account["id"]]["properties"] = {}  # Someone else's principal now.
+        if rng.random() < 0.4:
+            fail[rng.choice([path, "/principal-roles"])] = rng.choice([401, 403, 404, 500, 503, "timeout"])
+        expected = workspace(session)
+        # Reads of shared data say nothing about this user, so their failures must not change the outcome.
+        fail.update({p: rng.choice([404, 503]) for p in ("/catalogs", "/grants") if rng.random() < 0.2})
+        before = session.team
+        sweep(users)
+        fail.clear()
+        kept = users.client.get("/api/session").json()["authenticated"]
+        assert (session.team if kept else None) == expected
+        outcomes.add("closed" if not kept else "moved" if session.team != before else "kept")
+    assert outcomes == {"closed", "moved", "kept"}
 
 
 def test_logout_removes_session_and_cookie(users):
