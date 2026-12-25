@@ -66,7 +66,7 @@ class Spare:
     """At most one runner started ahead of the next query, to save that query the start-up time.
 
     It is started when the last running query ends and knows nothing about any query or user until `take` gives it
-    away, once. So it never exists beside a query: it takes no memory or CPU from one, and none can reach it.
+    away, once. So it never exists beside a query and takes no memory or CPU from one.
     Without a spare, or when it does not answer, the caller starts a runner for the query.
     """
 
