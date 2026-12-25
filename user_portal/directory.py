@@ -726,24 +726,35 @@ class UserDirectory:
                 "s3Endpoint": self.s3_endpoint, "bindings": compiled.bindings, "sql": compiled.sql,
                 "params": compiled.params, "limit": compiled.limit}
 
+    def semantic_plan(self, session, fresh_profile, database, model, fields, compile):
+        """The compiled query and its job, after reading every table it binds as the user, and no other table.
+
+        Only the types of the `fields` it selects or filters shape the SQL, so those tables are read first.
+        The rest, the metric's own and those a join passes through, are known once the SQL is compiled.
+        """
+        def tables(names):
+            return self.semantic_tables(session, fresh_profile, database, [
+                (d.name, d.namespace, d.table) for d in model.datasets if d.name in names])
+
+        named = {d.name for f in fields if (d := model.dataset(f.partition(".")[0]))}
+        schemas, unreadable = tables(named)
+        compiled = compile(schemas)
+        _, others = tables({b["view"] for b in compiled.bindings} - named)
+        return compiled, self.semantic_job(session, database, compiled, [*unreadable, *others])
+
     def semantic_query_job(self, session, fresh_profile, database, namespace, name, spec, max_rows=200):
         """Compile a governed query from the stored model, to run as the user in a worker process."""
-        loaded = self.load_semantic_model(session, database, namespace, name, fresh_profile)
-        model = ossie.parse(loaded)
-        schemas, unreadable = self.semantic_tables(
-            session, fresh_profile, database, [(d.name, d.namespace, d.table) for d in model.datasets])
-        compiled = compiler.compile_query(model, schemas, spec, max_rows)
-        return model, compiled, self.semantic_job(session, database, compiled, unreadable)
+        model = ossie.parse(self.load_semantic_model(session, database, namespace, name, fresh_profile))
+        fields = [f.field for f in [*spec.dimensions, *spec.filters] if f.field]
+        compiled, job = self.semantic_plan(session, fresh_profile, database, model, fields,
+                                           lambda schemas: compiler.compile_query(model, schemas, spec, max_rows))
+        return model, compiled, job
 
     def semantic_values_job(self, session, fresh_profile, database, namespace, name, field, search=None, limit=50):
         """Compile a lookup of one dimension's distinct values, to run as the user in a worker process."""
         model = ossie.parse(self.load_semantic_model(session, database, namespace, name, fresh_profile))
-        wanted = field.partition(".")[0]
-        schemas, unreadable = self.semantic_tables(
-            session, fresh_profile, database,
-            [(d.name, d.namespace, d.table) for d in model.datasets if d.name == wanted])
-        compiled = compiler.compile_values(model, schemas, field, search, limit)
-        return compiled, self.semantic_job(session, database, compiled, unreadable)
+        return self.semantic_plan(session, fresh_profile, database, model, [field],
+                                  lambda schemas: compiler.compile_values(model, schemas, field, search, limit))
 
     def preview_request(self, session, database, namespace, name, snapshot_id, limit, fresh_profile=None):
         details = self.details(session, database, namespace, "table", name, fresh_profile)

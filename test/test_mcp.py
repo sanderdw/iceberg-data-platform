@@ -552,8 +552,10 @@ STAR_MODEL = {
     "datasets": [{"name": t.upper(), "source": f"analytics.{t}", "primary_key": ["id"], "fields": [
         {"name": n, "expression": {"sql": n}, "dimension": {"is_time": False}} for n in ("id", "event")]}
         for t in STAR_TABLES],
-    "relationships": [{"name": f"events_{t}", "from": "EVENTS", "to": t.upper(), "from_columns": ["id"],
-                       "to_columns": ["id"]} for t in STAR_TABLES[1:]],
+    # DIM4 is only reachable through DIM3.
+    "relationships": [{"name": f"{a}_{b}", "from": a.upper(), "to": b.upper(), "from_columns": ["id"],
+                       "to_columns": ["id"]}
+                      for a, b in [("events", "dim1"), ("events", "dim2"), ("events", "dim3"), ("dim3", "dim4")]],
     "metrics": [{"name": "total", "expression": {"sql": "count(EVENTS.id)"}}],
 }
 STAR_QUERY = {"model": "star", "metrics": ["total"], "dimensions": [{"field": "DIM1.event"}]}
@@ -564,11 +566,13 @@ AFTER_A_WORKER = [("preview_rows", {"table": "events"}), ("query_semantic_model"
 @pytest.fixture
 def star(stack, monkeypatch):
     """Serves STAR_MODEL. `log` lists each read of the caller's profile, catalog request and worker run, in
-    order; `during` runs while the worker does."""
-    log, during = [], []
+    order; `during` runs while the worker does; `broken` gives a table's requests an error status."""
+    log, during, broken = [], [], {}
 
     def wire(request):
         log.append(name := request.url.path.rsplit("/", 1)[1])
+        if name in broken:
+            return httpx.Response(broken[name])
         if name in STAR_TABLES:
             return httpx.Response(200, json={"metadata": TABLE_METADATA, "config": {}})
         if name == "star":
@@ -590,7 +594,7 @@ def star(stack, monkeypatch):
     monkeypatch.setattr(stack.directory, "profile", counted)
     monkeypatch.setattr("user_portal.mcp_server.run_preview", run)
     stack.directory.http = httpx.Client(transport=httpx.MockTransport(wire))
-    return SimpleNamespace(log=log, during=during)
+    return SimpleNamespace(log=log, during=during, broken=broken)
 
 
 def share_star(stack, tables=STAR_TABLES):
@@ -660,6 +664,43 @@ def test_a_received_model_reads_only_the_tables_its_share_names(stack, star):
     refused = call(stack, stack.token, "query_semantic_model", {
         **where, **STAR_QUERY, "dimensions": [{"field": "DIM2.event"}]})
     assert refused.is_error and "analytics.dim2" in text(refused) and "worker" not in star.log
+
+
+def test_a_governed_query_reads_every_table_it_binds_and_no_other(stack, star):
+    where = {"database": stack.databases[0], "namespace": ["analytics"], **STAR_QUERY}
+    for field, tables in [("DIM1.event", ["dim1", "events"]), ("dim1.event", ["dim1", "events"]),
+                          # No field names DIM3, but the join to DIM4 passes through it.
+                          ("DIM4.event", ["dim4", "events", "dim3"])]:
+        star.log.clear()
+        result = call(stack, stack.token, "query_semantic_model", {**where, "dimensions": [{"field": field}]})
+        assert not result.is_error, text(result)
+        assert star.log[:star.log.index("worker")] == ["profile", "star", *tables]
+    star.log.clear()
+    result = call(stack, stack.token, "query_semantic_model", {
+        **where, "dimensions": [], "filters": [{"field": "DIM2.id", "op": ">", "value": 1}]})
+    assert not result.is_error and star.log[2:4] == ["dim2", "events"] and "BIGINT" in result.structured_content["sql"]
+
+
+@pytest.mark.parametrize("status", [403, 404])
+@pytest.mark.parametrize("table", ["dim4", "events", "dim3"])  # selected, counted, and only joined through
+def test_a_query_that_binds_an_unreadable_table_never_starts(stack, star, table, status):
+    star.broken[table] = status
+    where = {"database": stack.databases[0], "namespace": ["analytics"], **STAR_QUERY}
+    result = call(stack, stack.token, "query_semantic_model", {**where, "dimensions": [{"field": "DIM4.event"}]})
+    assert result.is_error and f"analytics.{table}." in text(result) and "worker" not in star.log
+
+
+def test_an_outage_of_a_table_fails_only_the_queries_that_bind_it(stack, star):
+    where = {"database": stack.databases[0], "namespace": ["analytics"], **STAR_QUERY}
+    star.broken["dim3"] = 503
+    assert not call(stack, stack.token, "query_semantic_model", where).is_error
+    star.log.clear()
+    result = call(stack, stack.token, "query_semantic_model", {**where, "dimensions": [{"field": "DIM4.event"}]})
+    assert result.is_error and "temporarily unavailable" in text(result) and "worker" not in star.log
+    # A mistake in the query is reported before a table it would only join through.
+    result = call(stack, stack.token, "query_semantic_model", {
+        **where, "dimensions": [{"field": "DIM4.event", "grain": "day"}]})
+    assert result.is_error and "no day grain" in text(result)
 
 
 def test_owned_and_received_databases_combine_over_all_teams_of_the_caller(stack, star):
