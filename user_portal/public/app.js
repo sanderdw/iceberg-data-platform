@@ -33,6 +33,7 @@ async function restoreRoute() {
     } else clearBrowser();
     showPage(Object.hasOwn(workspacePages, page) ? page : 'catalog');
   } finally { restoringRoute = false; saveRoute(true); }
+  fetchSqlWorkbench();
 }
 window.addEventListener('hashchange', () => restoreRoute().catch(error => notice(error.message, true)));
 const workspacePages = {
@@ -57,30 +58,43 @@ function sqlProps() {
     visible: workspacePage === 'sql',
   };
 }
-// The SQL workbench is 1 MB of script. It loads when the SQL page first opens, so no other page waits for it.
-let sqlWorkbench = null, sqlAttempt = 0, sqlQuery = null;
+// The SQL workbench is 1 MB of script. No other page waits for it: it is fetched once the first page is idle, and runs
+// when the SQL page first opens.
+let sqlWorkbench = null, sqlAttempt = 0, sqlFailures = 0, sqlQuery = null, sqlFetched = false;
+// A browser may remember that a module failed, so the address changes after each failure.
+const sqlFile = type => `/sql/sql-workbench.${type}${sqlFailures ? `?attempt=${sqlFailures + 1}` : ''}`;
+// Adds a <link> or <script> to the page and waits for its file.
+const loadTag = (tag, attributes) => new Promise((resolve, reject) => {
+  const node = Object.assign(element(tag), attributes);
+  node.addEventListener('load', resolve); node.addEventListener('error', reject);
+  document.head.append(node);
+});
+function fetchSqlWorkbench() {
+  const connection = navigator.connection;
+  if (sqlFetched || sqlAttempt || connection?.saveData || /[23]g/.test(connection?.effectiveType)) return;
+  sqlFetched = true;
+  (window.requestIdleCallback || setTimeout)(() => {
+    if (sqlAttempt) return;
+    Promise.all([loadTag('link', {rel: 'preload', as: 'style', fetchPriority: 'low', href: sqlFile('css')}), loadTag('link', {rel: 'modulepreload', fetchPriority: 'low', href: sqlFile('js')})])
+      .catch(() => { if (!sqlAttempt) sqlFailures++; });
+  });
+}
 function loadSqlWorkbench() {
   const host = $('#sql-root'), attempt = ++sqlAttempt, loading = element('p', 'Loading the SQL workbench…', 'loading');
   loading.setAttribute('role', 'status');
   host.replaceChildren(loading);
   const failed = () => {
-    if (sqlWorkbench || attempt !== sqlAttempt) return;
+    if (sqlWorkbench || attempt !== sqlAttempt || host.querySelector('[role=alert]')) return;
+    sqlFailures++;
     const retry = element('button', 'Try again', 'button quiet alert-action'), alert = element('div', undefined, 'alert error');
     retry.addEventListener('click', loadSqlWorkbench);
     alert.setAttribute('role', 'alert');
     alert.append(element('p', 'The SQL workbench did not load. Check your connection, then try again.'), retry);
     host.replaceChildren(alert);
   };
-  // A browser may remember that a module failed, so each new attempt has its own address.
-  const load = (tag, attributes) => new Promise((resolve, reject) => {
-    const node = Object.assign(element(tag), attributes);
-    node.addEventListener('load', resolve); node.addEventListener('error', reject);
-    document.head.append(node);
-  });
-  const query = attempt > 1 ? `?attempt=${attempt}` : '';
   // A request that hangs shows the error too, and the workbench still opens if the file arrives later.
   setTimeout(failed, 30000);
-  Promise.all([load('link', {rel: 'stylesheet', href: `/sql/sql-workbench.css${query}`}), load('script', {type: 'module', src: `/sql/sql-workbench.js${query}`})])
+  Promise.all([loadTag('link', {rel: 'stylesheet', href: sqlFile('css')}), loadTag('script', {type: 'module', src: sqlFile('js')})])
     .then(() => { if (sqlWorkbench) return; if (!window.IcebergSql) throw new Error(); sqlWorkbench = window.IcebergSql; host.replaceChildren(); syncSqlWorkbench(); })
     .catch(failed);
 }
