@@ -158,6 +158,29 @@ def test_a_health_check_uses_a_read_token_and_stores_each_tables_health(stack):
         "GET", f"/tables?database={DEV}", "carol").json()
 
 
+def test_listing_policies_asks_for_the_principals_once(stack, monkeypatch):
+    stack.bridge.automation.append({"id": "svc-" + "0" * 32, "team": TEAM, "environment": "development",
+                                    "status": "active"})
+    asked, answer = [], stack.bridge.principals_for
+
+    async def principals_for(environments):
+        asked.append(environments)
+        return await answer(environments)
+
+    monkeypatch.setattr(stack.bridge, "principals_for", principals_for)
+    listed = stack.call("GET", "/policies").json()["policies"]
+    assert asked == [{(TEAM, "development"), (TEAM, "production")}]
+    # Enabled without a policy, and not enabled.
+    assert {p["environment"]: p["exists"] for p in listed} == {"development": False, "production": None}
+
+    async def unavailable(environments):
+        raise MaintenanceError(503, "The platform bridge is unavailable.", "bridge_unavailable")
+
+    monkeypatch.setattr(stack.bridge, "principals_for", unavailable)
+    listed = stack.call("GET", "/policies")
+    assert listed.status_code == 200 and {p["exists"] for p in listed.json()["policies"]} == {None}
+
+
 def test_table_health_is_limited_and_counts_what_matches(stack):
     enable(stack)
     stack.run()
@@ -564,6 +587,31 @@ def test_a_run_has_one_shape_when_started_read_and_listed(stack):
         stack.tool("list_runs", database=DEV, limit=201)
     unknown = stack.call("GET", "/runs/run-" + "0" * 24)
     assert unknown.status_code == 404 and unknown.json()["code"] == "unknown_run"
+
+
+def test_run_lists_never_load_the_results_of_each_table(stack, monkeypatch):
+    enable(stack)
+    first, second = stack.run().json(), stack.run("dry-run").json()
+    assert first["results"] and second["results"]
+    store, loaded = stack.services.store, []
+    query = store.query
+
+    def recording(sql, *args):
+        rows = query(sql, *args)
+        loaded.extend(json.loads(row["summary"]) for row in rows if "summary" in row)
+        return rows
+
+    monkeypatch.setattr(store, "query", recording)
+    listed = stack.call("GET", f"/databases/{DEV}/runs").json()["runs"]
+    table = stack.call("GET", f"/databases/{DEV}/tables/{READINGS}").json()["recentRuns"]
+    last = next(p["lastRun"] for p in stack.call("GET", "/policies").json()["policies"] if p["database"] == DEV)
+    assert len(loaded) == 5 and not any("tables" in summary for summary in loaded)
+    # What a list shows is otherwise the run as it is read on its own, in the same order.
+    shown = [{key: run[key] for key in listed[0]} for run in (second, first)]
+    assert json.dumps(listed) == json.dumps(table) == json.dumps(shown) and json.dumps(last) == json.dumps(shown[0])
+    assert listed[0]["summary"]["totals"]["tables"] == len(TABLES)
+    # The run itself keeps its results.
+    assert stack.call("GET", f"/runs/{first['id']}").json()["results"] == first["results"]
 
 
 def test_a_run_log_returns_its_last_lines(stack):

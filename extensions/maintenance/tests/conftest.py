@@ -107,6 +107,9 @@ class FakeBridge:
         self.automation = [a for a in self.automation if a["id"] != id]
         return {"deleted": True, "automationPrincipal": id}
 
+    async def principals_for(self, environments):
+        return {(item["team"], item["environment"]): item for item in self.automation}
+
     async def principal_for(self, team, environment):
         for item in self.automation:
             if item["team"] == team and item["environment"] == environment:
