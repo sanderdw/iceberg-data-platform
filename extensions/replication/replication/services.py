@@ -193,17 +193,15 @@ class Services:
 
     # Discovery
 
-    async def enabled(self, caller, teams):
-        found = {}
-        for team in teams:
-            envs = {p["environment"] for p in await self.bridge.team_automation(caller.token, team)}
-            found[team] = [env for env in ENVIRONMENTS if env in envs]
-        return found
+    @staticmethod
+    def enabled(me, principals):
+        found = {(p["team"], p["environment"]) for p in principals}
+        return {m["team"]: [env for env in ENVIRONMENTS if (m["team"], env) in found] for m in me["memberships"]}
 
     async def whoami(self, caller):
-        me = await self.me(caller)
+        me, principals = await self.bridge.me_with_automation(caller.token)
         discovery = await self.bridge.discovery()
-        enabled = await self.enabled(caller, [m["team"] for m in me["memberships"]])
+        enabled = self.enabled(me, principals)
         return {**self.public_me(me, discovery, enabled), "sourceTypes": list(validate.SOURCE_TYPES),
                 "allowPrivateSources": self.settings.allow_private,
                 "allowedSourceNetworks": [str(n) for n in self.settings.allowed_networks]}

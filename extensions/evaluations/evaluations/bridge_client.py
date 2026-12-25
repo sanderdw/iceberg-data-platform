@@ -115,13 +115,17 @@ class BridgeClient:
 
     # User context
 
-    async def me(self, token):
-        """The caller's teams, roles and databases; cached for 30 seconds per token."""
+    def cached_me(self, token):
+        cached = self._me.get(hashlib.sha256(token.encode()).hexdigest())
+        return cached[1] if cached and cached[0] > time.monotonic() else None
+
+    async def me(self, token, *, fresh=False):
+        """The caller's teams, roles and databases; cached for 30 seconds per token unless `fresh`."""
+        cached = None if fresh else self.cached_me(token)
+        if cached:
+            return cached
         key = hashlib.sha256(token.encode()).hexdigest()
         now = time.monotonic()
-        cached = self._me.get(key)
-        if cached and cached[0] > now:
-            return cached[1]
         result = await self.request("GET", "/me", token)
         self._me = {k: v for k, v in self._me.items() if v[0] > now}
         self._me[key] = (now + 30, result)
@@ -129,6 +133,25 @@ class BridgeClient:
 
     async def team_automation(self, token, team):
         return (await self.request("GET", f"/teams/{team}/automation-principals", token))["automationPrincipals"]
+
+    async def me_with_automation(self, token):
+        """The caller's context and this extension's automation principals in the caller's own teams.
+
+        The Bridge checks the token, the account link and the memberships on every call: in one team's operation
+        when a cached context names that team, else for all teams at once in a fresh `/me`. The service call beside
+        it knows no caller and lists every team, so only what `/me` names now leaves this method.
+        """
+        me = self.cached_me(token)
+        if me and len(me["memberships"]) == 1:
+            return me, await self.team_automation(token, me["memberships"][0]["team"])
+        # Both always finish, and the caller's own refusal goes first: a 401 has to reach the page as one.
+        me, principals = await asyncio.gather(self.me(token, fresh=True), self.automation(),
+                                              return_exceptions=True)
+        for answer in (me, principals):
+            if isinstance(answer, BaseException):
+                raise answer
+        teams = {m["team"] for m in me["memberships"]}
+        return me, [p for p in principals if p["team"] in teams]
 
     async def enable(self, token, team, environment):
         return await self.request("POST", f"/teams/{team}/automation-principals", token,

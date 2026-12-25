@@ -72,6 +72,10 @@ class FakeBridge:
     async def team_automation(self, token, team):
         return [a for a in self.automation if a["team"] == team]
 
+    async def me_with_automation(self, token):
+        me = await self.me(token)
+        return me, [p for m in me["memberships"] for p in await self.team_automation(token, m["team"])]
+
     async def enable(self, token, team, environment):
         if self.roles[token].get(team) not in ("admin", "bucket-admin"):
             raise DbtError(403, "Only team administrators can enable an extension.", "forbidden_role")
