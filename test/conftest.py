@@ -1,5 +1,6 @@
 import copy
 import json
+import threading
 from types import SimpleNamespace
 from unittest.mock import Mock
 
@@ -69,6 +70,7 @@ class MemoryPolaris(PolarisProvider):
         self.resources = {"catalogs": {}, "principals": {}, "principal-roles": {}}
         # Each principal's current client secret, as Polaris keeps it.
         self.principal_secrets = {}
+        self.revoking = threading.RLock()
         self.grants = set()
         # Catalog roles with their securable grants; `missing` are dropped tables and views.
         self.catalog_roles = {}

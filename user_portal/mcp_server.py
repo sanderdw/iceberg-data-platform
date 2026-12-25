@@ -3,6 +3,7 @@
 import asyncio
 import re
 import time
+import weakref
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from typing import Annotated, Any, Literal
@@ -11,7 +12,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 from pydantic import Field, ValidationError
 
-from server.mcp_auth import USER_MCP_CLIENT_ID, call, current_access, mcp_server, run_locked
+from server.mcp_auth import USER_MCP_CLIENT_ID, call, current_access, mcp_server
 from server.models import (
     DatabaseId,
     DatabaseInput,
@@ -39,6 +40,12 @@ UPDATE = ToolAnnotations(read_only_hint=False, destructive_hint=False, idempoten
 # Replaces what was there: a repeat changes nothing further, but what the call leaves out is gone.
 REPLACE = ToolAnnotations(read_only_hint=False, destructive_hint=True, idempotent_hint=True, open_world_hint=False)
 DESTRUCTIVE = ToolAnnotations(read_only_hint=False, destructive_hint=True, idempotent_hint=False, open_world_hint=False)
+# Directory methods that only read, so different users may run them at once. Any other call runs alone.
+READS = {
+    "contents", "details", "lineage_namespace", "lineage_table", "list_semantic_models", "load_semantic_model",
+    "outgoing_shares", "preview_request", "profile", "received_shares", "semantic_query_guide", "semantic_query_job",
+    "semantic_values_job", "share", "share_teams",
+}
 INSTRUCTIONS = """Iceberg Workspaces exposes the signed-in user's Apache Iceberg databases.
 Start with list_databases: it returns the user's teams with their role per team and the
 databases available through them, each with an opaque id (db-...), a display name, an
@@ -210,11 +217,13 @@ def session_for(access):
     )
 
 
-def create_mcp(directory, oidc, *, lock, previews, query_wait=15.0, sql_service=None):
+def create_mcp(directory, oidc, *, gate, previews, query_wait=15.0, sql_service=None):
     mcp = mcp_server(
         "iceberg-workspaces", oidc, USER_MCP_CLIENT_ID, title="Iceberg Workspaces",
         instructions=INSTRUCTIONS, server_class=QualityMCPServer,
     )
+
+    turns: weakref.WeakValueDictionary[str, asyncio.Lock] = weakref.WeakValueDictionary()
 
     @asynccontextmanager
     async def slot(kind):
@@ -229,8 +238,11 @@ def create_mcp(directory, oidc, *, lock, previews, query_wait=15.0, sql_service=
             previews.release()
 
     async def query(fn, *args):
-        # Directory reads share the gateway lock like every /api request.
-        return await run_locked(lock, fn, *args)
+        # Directory calls share the gateway's gate with every /api request. A user's own calls take turns, so
+        # an agent that asks many things at once uses one of the gate's slots.
+        turn = turns.setdefault(current_access().subject, asyncio.Lock())
+        async with turn, gate.shared() if fn.__name__ in READS else gate.exclusive():
+            return await call(fn, *args)
 
     async def resolve(database=None, *, allow_deleting=False, shared=False):
         access = current_access()

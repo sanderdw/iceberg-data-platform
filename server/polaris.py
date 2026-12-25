@@ -11,6 +11,7 @@ import hmac
 import json
 import logging
 import secrets
+import threading
 import time
 from contextlib import contextmanager
 from datetime import UTC, datetime
@@ -123,14 +124,16 @@ class PolarisProvider:
         self.http = httpx.Client(timeout=15)
         self.token = None
         self.token_until = 0
+        self.revoking = threading.RLock()  # A share's revocation can finish an automation principal's.
 
     def close(self):
         self.http.close()
         self.storage.close()
 
     def access_token(self):
-        if self.token and self.token_until > time.monotonic():
-            return self.token
+        token = self.token  # A parallel request may clear it after a 401.
+        if token and self.token_until > time.monotonic():
+            return token
         response = self.http.post(
             f"{self.url}/api/catalog/v1/oauth/tokens",
             data={
@@ -148,7 +151,7 @@ class PolarisProvider:
         data = response.json()
         self.token = data["access_token"]
         self.token_until = time.monotonic() + max(0, data["expires_in"] - 30)
-        return self.token
+        return data["access_token"]
 
     def request(self, path, method="GET", body=None, retry=True):
         try:
@@ -1001,6 +1004,18 @@ class PolarisProvider:
         database = principal["properties"]["portal.database"]
         return f"/catalogs/{enc(database)}/catalog-roles/{enc(principal['name'])}"
 
+    def finish_revoking(self, id, delete):
+        """Revoke what a read found expired or half revoked.
+
+        Parallel reads take turns: they find the same items, and Polaris fails parallel changes to one role's grants.
+        """
+        with self.revoking:
+            try:
+                delete(id)
+            except ServiceError as exc:
+                if exc.status != 404:  # Another read revoked it after this one listed it.
+                    raise
+
     def share_principals(self):
         """Live shares. Expired, orphaned and half-revoked shares are revoked first.
 
@@ -1020,7 +1035,7 @@ class PolarisProvider:
                 or p["portal.database"] not in databases
                 or (expires and datetime.fromisoformat(expires) <= now)
             ):
-                self.delete_share(principal["name"])
+                self.finish_revoking(principal["name"], self.delete_share)
             else:
                 live.append(principal)
         return live
@@ -1043,7 +1058,12 @@ class PolarisProvider:
                 continue
             if where and not where(self.share(principal)):
                 continue
-            actual = self.management(f"{self.share_role(principal)}/grants")["grants"] if drift else None
+            try:
+                actual = self.management(f"{self.share_role(principal)}/grants")["grants"] if drift else None
+            except ServiceError as exc:
+                if exc.status == 404 and principal["name"] not in {p["name"] for p in self.share_principals()}:
+                    continue  # Revoked since it was listed.
+                raise
             shares.append(self.share(principal, actual))
         if any(s.get("recipientTeam") for s in shares):
             names = {t["id"]: t["name"] for t in (self.list_teams() if teams is None else teams)}
@@ -1393,7 +1413,7 @@ class PolarisProvider:
             if teams is None:
                 teams = {t["id"] for t in self.list_teams()}
             if item["status"] == "revoking" or item["team"] not in teams:
-                self.delete_automation(item["id"])
+                self.finish_revoking(item["id"], self.delete_automation)
                 continue
             if (team is None or item["team"] == team) and (extension is None or item["extension"] == extension):
                 items.append(item)

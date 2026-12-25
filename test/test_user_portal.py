@@ -599,6 +599,7 @@ def test_a_request_in_progress_keeps_its_team_and_does_not_hold_up_a_revocation(
 
     session = sweep_with(users, monkeypatch, foreground)
     assert teams == [users.teams[0]] * 2
+    sweep(users)  # At the latest the next pass moves it, now that the request is done.
     assert session.team == users.teams[1]
     assert second.get("/api/session").json() == {"authenticated": False}
 
