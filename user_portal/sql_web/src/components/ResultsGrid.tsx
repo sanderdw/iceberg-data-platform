@@ -10,7 +10,7 @@ import { useVirtualizer } from "@tanstack/react-virtual";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { exportQueryUrl, type QueryRun } from "../api";
 import {
-  compareValues,
+  comparator,
   display,
   filterRows,
   numeric,
@@ -136,14 +136,15 @@ function ResultPane({
   const data = useMemo(() => ids.map((i) => rows[i]), [rows, ids]);
   const defs = useMemo(() => {
     const helper = createColumnHelper<typeof features, unknown[]>();
-    return columns.map((col, c) =>
-      helper.accessor((row): unknown => row[c] ?? undefined, {
+    return columns.map((col, c) => {
+      const compare = comparator(col.type);
+      return helper.accessor((row): unknown => row[c] ?? undefined, {
         id: String(c),
         sortDescFirst: false,
         sortUndefined: "last",
-        sortFn: (a, b) => compareValues(a.original[c], b.original[c], col.type),
-      }),
-    );
+        sortFn: (a, b) => compare(a.original[c], b.original[c]),
+      });
+    });
   }, [columns]);
   const table = useTable<typeof features, unknown[]>({
     features,

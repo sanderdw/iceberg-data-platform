@@ -1,6 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { updateDraft } from "./components/ResultTools";
 import {
+  comparator,
   compareRuns,
   compareValues,
   duplicates,
@@ -101,6 +102,44 @@ describe("Loaded result analysis", () => {
     expect(compareValues("2026-03-01T10:00:00+01:00", "2026-03-01T09:00:00Z", "TIMESTAMP WITH TIME ZONE")).toBe(0);
     expect(compareValues("2026-03-01 10:00:00.123001", "2026-03-01T10:00:00.123002", "TIMESTAMP")).toBe(-1);
     expect(compareValues("16:00", "16:00:00", "TIME")).toBe(0);
+  });
+
+  it("sorts mixed columns as compareValues does, parsing each date once", () => {
+    const pool = [
+      "2026-03-01T10:00:00+01:00",
+      "2026-03-01T09:00:00Z",
+      "2026-03-01 09:00:00.000001",
+      "2026-03-01 09:00:00",
+      "1969-12-31 23:59:59.999999",
+      "2026-03-01",
+      "16:00",
+      "16:00:00",
+      "infinity",
+      "not a date",
+      "",
+      null,
+      undefined,
+      0,
+      "10",
+      "9.50",
+      9.5,
+      NaN,
+      true,
+    ];
+    // Repeat every value in a scattered order, so equal keys show whether the sort is stable.
+    const rows = Array.from({ length: 500 }, (_, i) => ({ i, value: pool[(i * 7 + (i >> 3)) % pool.length] }));
+    for (const type of ["TIMESTAMP", "TIMESTAMP WITH TIME ZONE", "DATE", "TIME", "DECIMAL(18,2)", "DOUBLE", "VARCHAR"]) {
+      const compare = comparator(type);
+      const cached = rows.toSorted((a, b) => compare(a.value, b.value));
+      const direct = rows.toSorted((a, b) => compareValues(a.value, b.value, type));
+      expect(cached.map((r) => r.i)).toEqual(direct.map((r) => r.i));
+    }
+
+    const parse = vi.spyOn(Date, "parse");
+    const times = Array.from({ length: 200 }, (_, i) => `2026-03-01 09:00:00.${String((i * 37) % 200).padStart(6, "0")}`);
+    expect(times.sort(comparator("TIMESTAMP"))[0]).toBe("2026-03-01 09:00:00.000000");
+    expect(parse).toHaveBeenCalledTimes(200);
+    parse.mockRestore();
   });
 
   it("exports only visible columns in view order, with CSV quoting", async () => {

@@ -219,6 +219,14 @@
   padding-left: 12px;
 }
 
+/* Lets the browser skip painting namespaces out of view. Unlike content-visibility, this keeps them
+   available to screen readers. */
+.tree-ns {
+  contain: content;
+  /* Room for the focus ring of the first and last row. */
+  overflow-clip-margin: 4px;
+}
+
 .tree-objects {
   padding-left: 16px;
 }
