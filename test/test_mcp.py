@@ -3,6 +3,7 @@
 import asyncio
 import json
 import time
+from dataclasses import replace
 from types import SimpleNamespace
 from unittest.mock import Mock
 
@@ -20,12 +21,12 @@ from mcp.server.auth.middleware.auth_context import auth_context_var
 from mcp.server.auth.middleware.bearer_auth import AuthenticatedUser
 
 from server.mcp_auth import MCP_MAX_BODY, KeycloakVerifier, protected_resource
-from server.models import DatabaseInput, TeamInput, UserInput
+from server.models import DatabaseInput, ServiceError, TeamInput, UserInput
 from test.conftest import SEMANTIC_MODEL, MemoryPolaris, members
 from test.test_oidc import ISSUER, issuer  # noqa: F401 - fixture
 from test.test_user_portal import SNAPSHOT, TABLE_METADATA
 from user_portal.app import create_app
-from user_portal.directory import UserDirectory
+from user_portal.directory import UserDirectory, UserSession
 
 ORIGIN = "http://localhost:13000"
 METADATA = {
@@ -542,6 +543,154 @@ def test_publish_checks_fields_against_the_table_columns(stack, stored_models):
     missing = {**typo, "datasets": [{**typo["datasets"][0], "source": "analytics.later"}]}
     result = call(stack, stack.token, "publish_semantic_model", {**where, "definition": missing})
     assert result.is_error and "There is no table analytics.later" in text(result)
+
+
+# A fact table with four dimension tables: five datasets, all in one database, as every model's are.
+STAR_TABLES = ["events", "dim1", "dim2", "dim3", "dim4"]
+STAR_MODEL = {
+    "version": "0.3.0.dev0", "name": "star", "description": "Star.",
+    "datasets": [{"name": t.upper(), "source": f"analytics.{t}", "primary_key": ["id"], "fields": [
+        {"name": n, "expression": {"sql": n}, "dimension": {"is_time": False}} for n in ("id", "event")]}
+        for t in STAR_TABLES],
+    "relationships": [{"name": f"events_{t}", "from": "EVENTS", "to": t.upper(), "from_columns": ["id"],
+                       "to_columns": ["id"]} for t in STAR_TABLES[1:]],
+    "metrics": [{"name": "total", "expression": {"sql": "count(EVENTS.id)"}}],
+}
+STAR_QUERY = {"model": "star", "metrics": ["total"], "dimensions": [{"field": "DIM1.event"}]}
+AFTER_A_WORKER = [("preview_rows", {"table": "events"}), ("query_semantic_model", STAR_QUERY),
+                  ("list_dimension_values", {"model": "star", "field": "DIM1.event"})]
+
+
+@pytest.fixture
+def star(stack, monkeypatch):
+    """Serves STAR_MODEL. `log` lists each read of the caller's profile, catalog request and worker run, in
+    order; `during` runs while the worker does."""
+    log, during = [], []
+
+    def wire(request):
+        log.append(name := request.url.path.rsplit("/", 1)[1])
+        if name in STAR_TABLES:
+            return httpx.Response(200, json={"metadata": TABLE_METADATA, "config": {}})
+        if name == "star":
+            return httpx.Response(200, json={"document": {"semantic_model": json.dumps(STAR_MODEL)}, "entity-version": 1})
+        return httpx.Response(200, json={"namespaces": [], "identifiers": []})
+
+    def run(*args):
+        log.append("worker")
+        for change in during:
+            change()
+        return {"columns": [], "rows": [["door", 7]], "truncated": False, "snapshots": {}}
+
+    profile = stack.directory.profile
+
+    def counted(session):
+        log.append("profile")
+        return profile(session)
+
+    monkeypatch.setattr(stack.directory, "profile", counted)
+    monkeypatch.setattr("user_portal.mcp_server.run_preview", run)
+    stack.directory.http = httpx.Client(transport=httpx.MockTransport(wire))
+    return SimpleNamespace(log=log, during=during)
+
+
+def share_star(stack, tables=STAR_TABLES):
+    """Share the model and `tables` of the other team's database with alice's team."""
+    from test.test_shares import CREATOR, share_input
+
+    objects = [{"kind": "semantic-model", "namespace": ["analytics"], "name": "star"},
+               *({"kind": "table", "namespace": ["analytics"], "name": t} for t in tables)]
+    database = stack.databases[1]
+    share = stack.provider.create_share(share_input(database, objects=objects, recipientTeam=stack.teams[0]), CREATOR)
+    return database, share["share"]["id"]
+
+
+@pytest.mark.parametrize("received", [False, True])
+@pytest.mark.parametrize(("tool", "arguments"), [
+    ("list_namespaces", {}), ("list_tables", {}), ("list_semantic_models", {}),
+    ("describe_table", {"table": "events"}), ("describe_semantic_model", {"model": "star"}), *AFTER_A_WORKER,
+])
+def test_a_tool_reads_the_profile_once_and_again_after_a_worker(stack, star, tool, arguments, received):
+    database = share_star(stack)[0] if received else stack.databases[0]
+    for _ in range(2):  # Every call reads access itself; nothing is kept from the call before.
+        star.log.clear()
+        result = call(stack, stack.token, tool, {"database": database, "namespace": ["analytics"], **arguments})
+        assert not result.is_error, text(result)
+        before, _, after = " ".join(star.log).partition("worker")
+        assert before.split()[0] == "profile" and before.split().count("profile") == 1
+        # The second read comes first after the worker, before anything else is asked or returned.
+        assert after.split()[:1] == (["profile"] if "worker" in star.log else [])
+        assert after.split().count("profile") == ("worker" in star.log)
+
+
+def test_publishing_a_model_reads_the_profile_once_for_all_its_tables(stack, star):
+    # The checks before a write read access again, once instead of once per dataset.
+    result = call(stack, stack.token, "publish_semantic_model", {
+        "database": stack.databases[0], "namespace": ["analytics"], "model": "star", "definition": STAR_MODEL})
+    assert result.is_error and "not valid" in text(result)
+    assert star.log == ["profile", "profile", *STAR_TABLES]
+
+
+@pytest.mark.parametrize(("tool", "arguments"), AFTER_A_WORKER)
+@pytest.mark.parametrize("change", ["share revoked", "removed from the team", "identity unlinked", "outage"])
+def test_access_lost_while_a_worker_runs_discards_its_result(stack, star, monkeypatch, tool, arguments, change):
+    database, share = share_star(stack)
+    other = stack.provider.save_team(TeamInput(name="elsewhere"))["id"]
+
+    def outage(*args, **kwargs):
+        raise ServiceError(503, "The data provider is unavailable.")
+
+    star.during.append({
+        "share revoked": lambda: stack.provider.delete_share(share),
+        "removed from the team": lambda: stack.provider.update_memberships(stack.account["id"], {other: "reader"}),
+        "identity unlinked": lambda: stack.principal["properties"].update({"portal.oidc-subject": "someone-else"}),
+        "outage": lambda: monkeypatch.setattr(stack.provider, "list_databases", outage),
+    }[change])
+    result = call(stack, stack.token, tool, {"database": database, "namespace": ["analytics"], **arguments})
+    assert "worker" in star.log and result.is_error and "door" not in text(result)
+    # The refusal comes from the access check itself, not from a later catalog request.
+    assert star.log[-2:] == ["worker", "profile"]
+
+
+def test_a_received_model_reads_only_the_tables_its_share_names(stack, star):
+    database, _ = share_star(stack, ["events", "dim1"])
+    where = {"database": database, "namespace": ["analytics"]}
+    assert not call(stack, stack.token, "query_semantic_model", {**where, **STAR_QUERY}).is_error
+    assert not {"dim2", "dim3", "dim4"} & set(star.log), "a table outside the share is never asked for"
+    star.log.clear()
+    refused = call(stack, stack.token, "query_semantic_model", {
+        **where, **STAR_QUERY, "dimensions": [{"field": "DIM2.event"}]})
+    assert refused.is_error and "analytics.dim2" in text(refused) and "worker" not in star.log
+
+
+def test_owned_and_received_databases_combine_over_all_teams_of_the_caller(stack, star):
+    third = stack.provider.save_team(TeamInput(name="team-2"))["id"]
+    stack.provider.update_memberships(stack.account["id"], {stack.teams[0]: "reader", third: "reader"})
+    database, share = share_star(stack)
+    for db in (stack.databases[0], database):
+        result = call(stack, stack.token, "query_semantic_model", {"database": db, "namespace": ["analytics"], **STAR_QUERY})
+        assert not result.is_error, text(result)
+    # A member of the owning team keeps the database when the share between their own teams ends.
+    stack.provider.update_memberships(stack.account["id"], {t: "reader" for t in (*stack.teams, third)})
+    star.during.append(lambda: stack.provider.delete_share(share))
+    result = call(stack, stack.token, "query_semantic_model", {
+        "database": database, "namespace": ["analytics"], **STAR_QUERY})
+    assert not result.is_error, text(result)
+
+
+def test_a_profile_answers_only_for_its_own_user_and_team(stack):
+    profile = stack.directory.profile
+    own, other = stack.databases
+    share_star(stack)
+    until = time.monotonic() + 60
+    alice = UserSession("a", stack.account["id"], "alice", "", "", stack.token, until, until, stack.teams[0])
+    bob = stack.provider.create_user(UserInput(name="bob", memberships=members(stack.teams)))["user"]
+    with pytest.raises(ValueError, match="another user"):
+        stack.directory.database(alice, own, profile(replace(alice, user_id=bob["id"])))
+    # After a team switch the earlier team's profile refuses what only that team received.
+    before = profile(alice)
+    assert stack.directory.database(alice, other, before)["shared"]
+    with pytest.raises(ServiceError, match="active team"):
+        stack.directory.database(replace(alice, team="team-elsewhere"), other, before)
 
 
 def test_query_slots_wait_briefly_before_reporting_busy(stack, monkeypatch):

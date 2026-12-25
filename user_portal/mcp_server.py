@@ -237,7 +237,8 @@ def create_mcp(directory, oidc, *, lock, previews, query_wait=15.0, sql_service=
         if not access.claims["polaris"]["principal_name"]:
             raise ToolError("Your Keycloak account is not linked to a platform user. Ask an administrator.")
         session = session_for(access)
-        # Re-read the identity link, memberships and databases from Polaris on every call.
+        # Re-read the identity link, memberships and databases from Polaris on every call. A tool may use this
+        # profile until it starts a worker; what it checks after that reads access again.
         profile = await query(directory.profile, session)
         if database is not None:
             available = profile["databases"] + (profile["deletingDatabases"] if allow_deleting else [])
@@ -307,8 +308,8 @@ def create_mcp(directory, oidc, *, lock, previews, query_wait=15.0, sql_service=
     async def list_namespaces(database: DatabaseId, namespace: Namespace = []) -> dict[str, Any]:  # noqa: B006
         """Child namespaces of a database or of one namespace; omit namespace for the top level."""
         parts = namespace_parts(namespace)
-        session, _ = await resolve(database, shared=True)
-        result = await query(directory.contents, session, database, parts)
+        session, profile = await resolve(database, shared=True)
+        result = await query(directory.contents, session, database, parts, profile)
         return {"database": database, "namespace": parts, "namespaces": result["namespaces"]}
 
     @mcp.tool(annotations=READ_ONLY)
@@ -317,8 +318,8 @@ def create_mcp(directory, oidc, *, lock, previews, query_wait=15.0, sql_service=
         parts = namespace_parts(namespace)
         if not parts:
             raise ToolError("Select a namespace.")
-        session, _ = await resolve(database, shared=True)
-        result = await query(directory.contents, session, database, parts)
+        session, profile = await resolve(database, shared=True)
+        result = await query(directory.contents, session, database, parts, profile)
         return {"database": database, "namespace": parts, "tables": result["tables"], "views": result["views"]}
 
     @mcp.tool(annotations=READ_ONLY)
@@ -328,8 +329,8 @@ def create_mcp(directory, oidc, *, lock, previews, query_wait=15.0, sql_service=
         parts = namespace_parts(namespace, table)
         if not parts:
             raise ToolError("Select a namespace.")
-        session, _ = await resolve(database, shared=True)
-        details = await query(directory.details, session, database, parts, "table", table)
+        session, profile = await resolve(database, shared=True)
+        details = await query(directory.details, session, database, parts, "table", table, profile)
         keep = (
             "name", "namespace", "uuid", "formatVersion", "location", "comment", "producer", "columns", "properties",
             "rowCount", "currentSnapshotId", "updatedAt", "refs", "partitionSpecs", "defaultSpecId",
@@ -348,8 +349,8 @@ def create_mcp(directory, oidc, *, lock, previews, query_wait=15.0, sql_service=
         parts = namespace_parts(namespace, view)
         if not parts:
             raise ToolError("Select a namespace.")
-        session, _ = await resolve(database, shared=True)
-        details = await query(directory.details, session, database, parts, "view", view)
+        session, profile = await resolve(database, shared=True)
+        details = await query(directory.details, session, database, parts, "view", view, profile)
         keep = ("name", "namespace", "uuid", "formatVersion", "location", "comment", "columns", "properties",
                 "currentVersionId")
         return {**{k: details[k] for k in keep}, "versions": details["versions"][:5]}
@@ -395,8 +396,8 @@ def create_mcp(directory, oidc, *, lock, previews, query_wait=15.0, sql_service=
         parts = namespace_parts(namespace)
         if not parts:
             raise ToolError("Select a namespace.")
-        session, _ = await resolve(database, shared=True)
-        models = await query(directory.list_semantic_models, session, database, parts)
+        session, profile = await resolve(database, shared=True)
+        models = await query(directory.list_semantic_models, session, database, parts, profile)
         return {"database": database, "namespace": parts, "semanticModels": models}
 
     @mcp.tool(annotations=READ_ONLY)
@@ -421,10 +422,10 @@ def create_mcp(directory, oidc, *, lock, previews, query_wait=15.0, sql_service=
         parts = namespace_parts(namespace, model)
         if not parts:
             raise ToolError("Select a namespace.")
-        session, _ = await resolve(database, shared=True)
-        details = await query(directory.details, session, database, parts, "semantic-model", model)
+        session, profile = await resolve(database, shared=True)
+        details = await query(directory.details, session, database, parts, "semantic-model", model, profile)
         keep = ("name", "namespace", "specVersion", "entityVersion") + (("definition",) if include_definition else ())
-        guide = await query(directory.semantic_query_guide, session, database, parts, model)
+        guide = await query(directory.semantic_query_guide, session, profile, database, parts, model)
         return {**{k: details[k] for k in keep}, **model_digest(details, guide, detail, search, dataset)}
 
     @mcp.tool(annotations=READ_ONLY)
@@ -436,11 +437,13 @@ def create_mcp(directory, oidc, *, lock, previews, query_wait=15.0, sql_service=
         if not parts:
             raise ToolError("Select a namespace.")
         async with slot("Preview"):
-            session, _ = await resolve(database, shared=True)
-            prepared = await query(directory.preview_request, session, database, parts, table, snapshot_id, limit)
+            session, profile = await resolve(database, shared=True)
+            prepared = await query(directory.preview_request, session, database, parts, table, snapshot_id, limit,
+                                   profile)
             # The sandboxed subprocess runs without the lock, like the portal preview.
             result = await call(run_preview, prepared)
-            # Revocation while reading discards the result, as in the portal preview.
+            # Revocation while reading discards the result, as in the portal preview: this reads access again,
+            # so it never gets the profile from before the read.
             await query(directory.details, session, database, parts, "table", table)
             return result
 
@@ -463,9 +466,9 @@ def create_mcp(directory, oidc, *, lock, previews, query_wait=15.0, sql_service=
         except ValidationError as exc:
             raise ToolError(validation_message(exc.errors(), "query")) from None
         async with slot("Query"):
-            session, _ = await resolve(database, shared=True)
-            _, compiled, job = await query(directory.semantic_query_job, session, database, parts, model, spec,
-                                           QUERY_ROWS)
+            session, profile = await resolve(database, shared=True)
+            _, compiled, job = await query(directory.semantic_query_job, session, profile, database, parts, model,
+                                           spec, QUERY_ROWS)
             out = await call(run_preview, job, "user_portal.semantic.worker", "Query")
             # Revocation while reading discards the result, as for previews.
             await query(directory.load_semantic_model, session, database, parts, model)
@@ -489,9 +492,9 @@ def create_mcp(directory, oidc, *, lock, previews, query_wait=15.0, sql_service=
         if not parts:
             raise ToolError("Select a namespace.")
         async with slot("Query"):
-            session, _ = await resolve(database, shared=True)
-            compiled, job = await query(directory.semantic_values_job, session, database, parts, model, field,
-                                        search, limit)
+            session, profile = await resolve(database, shared=True)
+            compiled, job = await query(directory.semantic_values_job, session, profile, database, parts, model,
+                                        field, search, limit)
             out = await call(run_preview, job, "user_portal.semantic.worker", "Query")
             # Revocation while reading discards the result, as for previews.
             await query(directory.load_semantic_model, session, database, parts, model)
