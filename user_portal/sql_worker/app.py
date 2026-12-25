@@ -114,7 +114,7 @@ class Spare:
         try:
             runner.proc.stdin.write(b"\n")
             return await asyncio.wait_for(runner.proc.stdout.readline(), wait) == b"ready\n"
-        except (TimeoutError, OSError):
+        except (TimeoutError, OSError, RuntimeError):  # uvloop raises a RuntimeError for a process that has ended.
             return False
 
     async def close(self):
@@ -152,19 +152,21 @@ def create_worker_app(worker_token: str | None = None) -> FastAPI:
 
     @app.post("/run", dependencies=[Depends(check_auth)])
     async def run_query(req: WorkerJob):
-        runner = spare.take()
+        runner, stdout = spare.take(), b""
         try:
             async with asyncio.timeout(req.timeout):
                 if runner:
                     active[req.queryId] = runner.proc
-                    if not await spare.answers(runner) and req.queryId not in cancelled:
+                    if not await spare.answers(runner):
                         active.pop(req.queryId, None)
                         await runner.stop()
                         runner = None
-                if runner is None:
-                    runner = await Runner.start()
-                    active[req.queryId] = runner.proc
-                stdout, _stderr = await runner.proc.communicate(json.dumps(req.model_dump()).encode("utf-8"))
+                # A query cancelled while it waited for the spare has no process to run in and needs none.
+                if req.queryId not in cancelled:
+                    if runner is None:
+                        runner = await Runner.start()
+                        active[req.queryId] = runner.proc
+                    stdout, _stderr = await runner.proc.communicate(json.dumps(req.model_dump()).encode("utf-8"))
         except TimeoutError:
             return {
                 "ok": False,

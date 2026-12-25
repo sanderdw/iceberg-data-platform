@@ -669,7 +669,8 @@ def sql_worker(monkeypatch):
         _until(lambda: len(started) == count and app.state.spare._runner is started[-1][1])
         return started[-1][1]
 
-    with TestClient(app) as client:
+    # The event loop uvicorn uses in the image; it reports a dead process in its own way.
+    with TestClient(app, backend_options={"use_uvloop": True}) as client:
         yield SimpleNamespace(run=run, started=started, spare_is_started=spare_is_started, client=client, token=token,
                               spare=app.state.spare, Spare=worker.Spare)
     assert all(runner.proc.returncode is not None for _, runner in started), "No runner outlives the worker."
@@ -818,9 +819,12 @@ if job:
 """
 
 
+@pytest.mark.parametrize("event_loop", ["asyncio", "uvloop"])
 @pytest.mark.parametrize("spare_state", ["none", "ready", "dead", "hung"])
 @pytest.mark.parametrize("fault", ["cancel", "cancel twice", "timeout", "no process"])
-def test_a_fault_at_any_await_leaves_no_process_directory_or_count_behind(tmp_path, monkeypatch, spare_state, fault):
+def test_a_fault_at_any_await_leaves_no_process_directory_or_count_behind(
+    tmp_path, monkeypatch, event_loop, spare_state, fault
+):
     """Break a query at its first suspension, then at its second, and so on until it finishes unbroken."""
     import asyncio
     import tempfile
@@ -935,7 +939,8 @@ def test_a_fault_at_any_await_leaves_no_process_directory_or_count_behind(tmp_pa
             step += 1
         return step
 
-    assert asyncio.run(sweep()) > 2, "The query has several suspensions."
+    loop_factory = pytest.importorskip("uvloop").new_event_loop if event_loop == "uvloop" else None
+    assert asyncio.run(sweep(), loop_factory=loop_factory) > 2, "The query has several suspensions."
     ran = (package / "ran").read_text().split()
     assert all(ran.count(query) == 1 for query in set(ran) - {"warm-up"}), "A job runs once at most."
 
