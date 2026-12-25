@@ -168,18 +168,16 @@ class Services:
 
     # Discovery
 
-    async def enabled(self, caller, teams):
+    @staticmethod
+    def enabled(me, principals):
         """{team: [environment, ...]} where dbt is enabled, as list_environments sees it."""
-        found = {}
-        for team in teams:
-            envs = {p["environment"] for p in await self.bridge.team_automation(caller.token, team)}
-            found[team] = [env for env in ENVIRONMENTS if env in envs]
-        return found
+        found = {(p["team"], p["environment"]) for p in principals}
+        return {m["team"]: [env for env in ENVIRONMENTS if (m["team"], env) in found] for m in me["memberships"]}
 
     async def whoami(self, caller):
-        me = await self.me(caller)
+        me, principals = await self.bridge.me_with_automation(caller.token)
         discovery = await self.bridge.discovery()
-        enabled = await self.enabled(caller, [m["team"] for m in me["memberships"]])
+        enabled = self.enabled(me, principals)
         return self.public_me(me, discovery, enabled)
 
     async def environments(self, caller, team):
@@ -236,7 +234,8 @@ class Services:
             self.store.delete_project(project["id"])
             raise
         result = self.public_project(project, self.role(me, team))
-        if "development" not in (await self.enabled(caller, [team]))[team]:
+        principals = await self.bridge.team_automation(caller.token, team)
+        if not any(p["environment"] == "development" for p in principals):
             result["hint"] = ("dbt is not enabled for development in this team yet, so the project cannot compile "
                               "or build. A team administrator enables it with enable_environment.")
         return result

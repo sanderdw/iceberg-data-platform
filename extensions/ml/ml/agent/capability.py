@@ -275,8 +275,8 @@ class Teaching(AbstractCapability[MlDeps]):
             me, state = ctx.deps.me or {}, ctx.deps.state
             enabled = {}
             try:
-                enabled = await ctx.deps.services.enabled(ctx.deps.caller, [m["team"] for m in me.get("memberships",
-                                                                                                        [])])
+                services = ctx.deps.services
+                enabled = services.enabled(*await services.bridge.me_with_automation(ctx.deps.caller.token))
             except MlError:
                 pass
             lines = [f"Today is {datetime.datetime.now(datetime.UTC).date().isoformat()} (UTC).",
