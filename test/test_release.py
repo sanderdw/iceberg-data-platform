@@ -637,11 +637,12 @@ def test_image_compiles_the_standard_library_and_all_application_code(name):
     compiled = [i for i, line in enumerate(lines) if line.startswith("RUN python -m compileall ")]
     assert len(compiled) == 2
     stdlib, application = (shlex.split(lines[i])[1:] for i in compiled)
+    assert all("--invalidation-mode checked-hash" in lines[i] for i in compiled)
     assert stdlib[-1] == "/usr/local/lib/python3.*"
     copied = {shlex.split(line)[-1].removeprefix("./").split("/")[0]: i for i, line in enumerate(lines)
               if line.startswith("COPY ") and not line.startswith("COPY --from=")
               and any(source.endswith(".py") or any((ROOT / source).glob("*.py")) for source in shlex.split(line)[1:-1])}
-    assert copied and copied.keys() == set(application[4:])
+    assert copied and copied.keys() == set(application[6:])
     assert max(copied.values()) < compiled[1] < lines.index("USER 10001:10001")
     # A failed compilation must fail the build, not ship a slow image.
     assert not any("||" in lines[i] for i in compiled)

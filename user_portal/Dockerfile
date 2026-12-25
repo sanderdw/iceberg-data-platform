@@ -14,8 +14,9 @@ RUN python -m pip uninstall --yes --disable-pip-version-check pip \
     && rm /usr/local/lib/python3.*/ensurepip/_bundled/pip-*.whl \
     && useradd --uid 10001 --no-create-home worker
 # The base image ships no bytecode and nothing is cached at run time, so without this step every process
-# compiles the standard library again. The skipped modules never run here.
-RUN python -m compileall -q -x '/(ensurepip|idlelib|pydoc_data|site-packages|tests?|tkinter|turtledemo)/' /usr/local/lib/python3.*
+# compiles the standard library again. The skipped modules never run here. Checked by source hash, not
+# modification time: a rebuilt or copied layer can't turn it off and an edited file can't run stale.
+RUN python -m compileall -q --invalidation-mode checked-hash -x '/(ensurepip|idlelib|pydoc_data|site-packages|tests?|tkinter|turtledemo)/' /usr/local/lib/python3.*
 RUN install -d -m 700 -o 10001 -g 10001 /data/mcp-quality
 WORKDIR /app
 COPY pyproject.toml uv.lock ./
@@ -43,7 +44,7 @@ COPY public/favicon.svg ./user_portal/public/favicon.svg
 COPY public/docs.js ./user_portal/public/docs.js
 COPY public/design-system.css public/apps-menu.js public/apps-menu.css public/account-menu.js public/account-menu.css public/sign-in.css ./user_portal/public/
 # After the last COPY of Python code: the same for the application.
-RUN python -m compileall -q server scripts user_portal
+RUN python -m compileall -q --invalidation-mode checked-hash server scripts user_portal
 USER 10001:10001
 EXPOSE 3002
 CMD ["/app/.venv/bin/python", "-m", "user_portal"]
