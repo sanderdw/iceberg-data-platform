@@ -102,7 +102,7 @@ test('central teams, memberships, move and deletion through FastAPI', async ({ p
     await page.getByRole('dialog').getByRole('button', { name: 'Save name' }).click();
     await expect(page.getByRole('dialog')).not.toBeVisible();
     await page.getByRole('textbox', { name: 'Search' }).fill(renamedDatabase);
-    await expect(page.locator('tbody tr')).toContainText(renamedDatabase);
+    await expect(page.locator('tbody tr:visible')).toContainText(renamedDatabase);
     await page.getByRole('button', { name: 'Move', exact: true }).click();
     await page.getByRole('combobox', { name: 'Team', exact: true }).selectOption({ label: second });
     await page.getByRole('dialog').getByRole('button', { name: 'Move' }).click();
