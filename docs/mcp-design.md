@@ -84,7 +84,9 @@ read still appears, without details, so you see that the chain goes on and whom 
 The trade-offs:
 - **Downstream is a search.** A table names its inputs, not its readers. Finding the tables that read
   one means reading the tables you can read in that environment. The tool bounds that search (500
-  tables, 200 namespaces) and says when it stopped, rather than taking minutes on a large catalog.
+  tables, 200 namespaces) and says when it stopped, rather than taking minutes on a large catalog. The
+  portal remembers the lineage each user has read, in memory, and asks Polaris for each table with its ETag:
+  Polaris checks your permissions on every call and sends only the tables that changed.
 - **Only what producers record.** A table written by a tool that sets no properties, such as an ad-hoc
   `CREATE TABLE AS` in the SQL workbench, has no inputs: its lineage starts there.
 - **Properties are written by anyone with write access.** They are display data, capped and typed,

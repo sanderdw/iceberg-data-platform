@@ -1,8 +1,11 @@
 """Trusted metadata directory plus catalog requests made as the actual user."""
 
+import json
 import os
 import time
+from collections import OrderedDict
 from dataclasses import dataclass, field
+from threading import Lock
 
 import httpx
 from pydantic import ValidationError
@@ -60,12 +63,51 @@ class UserSession:
     all_teams: bool = False
 
 
+class LineageCache:
+    """The parsed lineage each user has read, by user and catalog path, with the ETag of the metadata it came from.
+
+    An entry is not permission to read: use one only after Polaris answered 304 to the caller's own request.
+    A user is only ever given what they read themselves. Entries hold what `get_table_lineage` shows, never a token
+    or credential, as text so that nobody can change them. The least recently used go once all take over `LIMIT`
+    characters.
+    """
+
+    LIMIT = 40_000_000
+    # What Python needs for one entry besides its text, roughly.
+    OVERHEAD = 500
+
+    def __init__(self):
+        self._entries, self._size, self._lock = OrderedDict(), 0, Lock()
+
+    def get(self, user, path):
+        """(ETag, lineage as JSON), or (None, None)."""
+        with self._lock:
+            if (user, path) not in self._entries:
+                return None, None
+            self._entries.move_to_end((user, path))
+            return self._entries[user, path]
+
+    def put(self, user, path, etag, text):
+        with self._lock:
+            self._drop((user, path))
+            if etag:
+                self._entries[user, path] = etag, text
+                self._size += len(path) + len(text) + self.OVERHEAD
+            while self._size > self.LIMIT:
+                self._drop(next(iter(self._entries)))
+
+    def _drop(self, key):
+        if key in self._entries:
+            self._size -= len(key[1]) + len(self._entries.pop(key)[1]) + self.OVERHEAD
+
+
 class UserDirectory:
     def __init__(self, env):
         # This client stays in the trusted gateway, never in a notebook runtime.
         self.metadata = PolarisProvider(env, RustFSStorage(env))
         self.http = httpx.Client(timeout=15)
         self.url = env.get("POLARIS_URL", "http://polaris:8181").rstrip("/")
+        self.lineages = LineageCache()
         self.s3_endpoint = env.get("S3_INTERNAL_ENDPOINT", "http://rustfs:9000")
 
     def close(self):
@@ -402,12 +444,21 @@ class UserDirectory:
         return self.send(session, "GET", path)
 
     def send(self, session, method, path, body=None):
-        """One catalog request as the user. Polaris's own messages are never passed on: they can echo input."""
+        response = self.respond(session, method, path, body)
+        return response.json() if response.content else {}
+
+    def respond(self, session, method, path, body=None, etag=None):
+        """One catalog request as the user. Polaris's own messages are never passed on: they can echo input.
+
+        With `etag`, a GET answers 304 without content when the user may read the object and it did not change.
+        """
         if session.token_until <= time.monotonic():
             if session.oidc_subject:
                 raise ServiceError(401, "Your Keycloak session expired. Sign in again.")
             session.token, session.token_until = self.authenticate(session.client_id, session.secret)
         headers = {"Authorization": f"Bearer {session.token}", "Polaris-Realm": "POLARIS"}
+        if etag:
+            headers["If-None-Match"] = etag
         try:
             if method == "GET":
                 response = self.http.get(self.url + path, headers=headers)
@@ -431,7 +482,7 @@ class UserDirectory:
             if status == 403 and method != "GET":
                 raise ServiceError(403, "Your role may not change this. Changing semantic models needs the Writer role.")
             raise ServiceError(status, "This content is unavailable with your permissions.")
-        return response.json() if response.content else {}
+        return response
 
     def login_oidc(self, claims, token, lifetime, session_id):
         principal = self.metadata.linked_user(claims)
@@ -560,6 +611,10 @@ class UserDirectory:
         The database must be one of the caller's, or a received share that names the table, as in
         `resolve`; Polaris then applies the caller's own grants. The details never leave this method
         for a table the caller cannot read.
+
+        Polaris checks those grants before it compares the ETag (RFC 9110, 13.2.1), so a 304 says that this
+        caller may read the table and that the lineage they read before still holds. It costs Polaris no storage
+        credentials and no read of the metadata file, which make up most of a load.
         """
         info = next((d for d in [*profile["databases"], *profile["sharedDatabases"]] if d["id"] == database), None)
         if info is None or (info.get("shared") and not any(
@@ -568,20 +623,23 @@ class UserDirectory:
             return None
         try:
             validate_namespace([*namespace, name])
-            loaded = self.request(session, f"/api/catalog/v1/{enc(database)}/namespaces/"
-                                           f"{enc(chr(31).join(namespace))}/tables/{enc(name)}")
+            path = f"/api/catalog/v1/{enc(database)}/namespaces/{enc(chr(31).join(namespace))}/tables/{enc(name)}"
+            etag, known = self.lineages.get(session.user_id, path)
+            response = self.respond(session, "GET", path, etag=etag)
         except ServiceError as exc:
             if exc.status in (403, 404, 422):
                 return None
             raise
-        values = loaded.get("metadata", {}).get("properties", {})
-        found = producer(values, {})
-        return {
-            "databaseName": info["name"], "environment": info["environment"],
-            "producer": {"name": found["name"], "node": found["node"], "runId": found["runId"],
-                         "runAt": utc_time(found["runAt"])} if found else None,
-            **lineage(values),
-        }
+        if response.status_code != 304:
+            values = response.json().get("metadata", {}).get("properties", {})
+            found = producer(values, {})
+            known = json.dumps({
+                "producer": {"name": found["name"], "node": found["node"], "runId": found["runId"],
+                             "runAt": utc_time(found["runAt"])} if found else None,
+                **lineage(values),
+            })
+            self.lineages.put(session.user_id, path, response.headers.get("ETag"), known)
+        return {"databaseName": info["name"], "environment": info["environment"], **json.loads(known)}
 
     def lineage_namespace(self, session, database, parent):
         """The child namespaces and tables of one namespace of a database the caller has: ([], []) when unreadable."""
