@@ -219,11 +219,10 @@
   padding-left: 12px;
 }
 
-/* Skip the layout and paint of namespaces out of view. Find, focus and scrolling still reach them. */
+/* Lets the browser skip painting namespaces out of view. Unlike content-visibility, this keeps them
+   available to screen readers. */
 .tree-ns {
-  --tree-row: 31px;
-  content-visibility: auto;
-  contain-intrinsic-block-size: calc(var(--rows) * var(--tree-row));
+  contain: content;
 }
 
 .tree-objects {
@@ -980,9 +979,6 @@
   }
   .tree-row {
     min-height: 40px;
-  }
-  .tree-ns {
-    --tree-row: 42px;
   }
   .mode-btn,
   .subtab,

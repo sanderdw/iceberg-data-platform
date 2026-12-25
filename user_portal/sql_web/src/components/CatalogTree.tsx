@@ -1,4 +1,4 @@
-import { memo, useCallback, useDeferredValue, useMemo, useState, type CSSProperties } from "react";
+import { memo, useCallback, useDeferredValue, useMemo, useState } from "react";
 import type { CatalogDatabase } from "../api";
 import type { Relation } from "../builder";
 import { Icon } from "./Icon";
@@ -185,9 +185,8 @@ const Namespace = memo(function Namespace({
   toggle: (key: string) => void;
   actions: CatalogActions;
 }) {
-  const rows = closed ? 1 : 1 + Math.max(1, ns.tables.length + ns.views.length);
   return (
-    <div className="tree-ns" style={{ "--rows": rows } as CSSProperties}>
+    <div className="tree-ns">
       <div className="tree-row ns-row">
         <button
           type="button"

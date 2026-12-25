@@ -85,15 +85,6 @@ it("only draws the namespaces that a filter or a toggle changes", () => {
   expect(drawn.icons).toBe(0);
 });
 
-it("reserves the height of each namespace from its number of rows", () => {
-  render(<CatalogTree databases={databases} loading={false} canWrite actions={spies()} />);
-  const rows = () =>
-    [...document.querySelectorAll<HTMLElement>(".tree-ns")].map((e) => e.style.getPropertyValue("--rows"));
-  expect(rows()).toEqual(["4", "3", "2", "2"]);
-  fireEvent.click(ops());
-  expect(rows()).toEqual(["1", "3", "2", "2"]);
-});
-
 it("passes the database, namespace and name to every action", () => {
   const actions = spies();
   render(<CatalogTree databases={databases} loading={false} canWrite actions={actions} />);
