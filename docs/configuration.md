@@ -44,6 +44,7 @@ These limits protect the user portal and `sql-worker` from large queries and res
 | `SQL_MAX_PER_USER` | `2` | Queries one user runs at once | `sql.maxPerUser` |
 | `SQL_DUCKDB_MEMORY_MB` | `512` | DuckDB's memory limit per query, in megabytes (128 to 65,536) | `sql.duckdbMemoryMb` |
 | `SQL_RESULT_CACHE_MB` | `128` | Megabytes of recent results the user portal keeps in memory for paging and export, at least 16. The oldest results are dropped first | `sql.resultCacheMb` |
+| `SQL_SPARE_SECONDS` | `900` | Seconds `sql-worker` keeps a process ready after the last query, so the next one starts sooner (about 50 MB). `0` starts every process when its query arrives | `sql.spareSeconds` |
 
 On Kubernetes, keep `sql.maxConcurrent` × `sql.duckdbMemoryMb` well below the `sql-worker` memory limit (`sqlWorker.resources`, 3 GiB), and `sql.resultCacheMb` + `sql.maxConcurrent` × `sql.maxResultMb` below the user portal's.
 

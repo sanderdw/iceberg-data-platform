@@ -150,6 +150,7 @@ sql:
   maxPerUser: 2
   duckdbMemoryMb: 512
   resultCacheMb: 128
+  spareSeconds: 900
 
 sqlWorker:
   resources:

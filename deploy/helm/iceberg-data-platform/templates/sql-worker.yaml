@@ -38,6 +38,7 @@ spec:
             - {name: SQL_WORKER_PORT, value: "3021"}
             - {name: SQL_WORKER_HOST, value: 0.0.0.0}
             {{- include "idp.secretEnv" (list . "SQL_WORKER_TOKEN") | nindent 12 }}
+            - {name: SQL_SPARE_SECONDS, value: {{ .Values.sql.spareSeconds | quote }}}
             - {name: HOME, value: /tmp}
           ports:
             - {name: http, containerPort: 3021}

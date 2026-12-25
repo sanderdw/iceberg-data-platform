@@ -70,6 +70,24 @@ async def tools_as(url, token, calls):
         return getattr(listed, "tools", listed), results
 
 
+def check_sql(url, writer, reader, team, namespace):
+    """Queries of two users in turn. The pauses let the worker start its next process ahead, as it does for people."""
+    scope = {"team": team, "environment": "development"}
+    table = f'"demo-demo".{namespace}.events'
+
+    def run(token, tool, sql):
+        _, (result,) = asyncio.run(tools_as(url, token, [(tool, {**scope, "sql": sql})]))
+        assert not result.is_error, text(result)
+        return result.structured_content["rows"]
+
+    for count in range(4, 8):
+        run(writer, "execute_sql", f"INSERT INTO {table} VALUES ({count}, 'sql')")
+        time.sleep(2)
+        assert run(reader, "query_sql", f"SELECT count(*), max(id) FROM {table}") == [[count, count]]
+        time.sleep(2)
+    print("PASS: a writer's SQL changes are in the reader's next SQL query")
+
+
 def main():
     load_dotenv()
     issuer, users_url = os.environ["OIDC_ISSUER"].rstrip("/"), os.environ["USER_ORIGIN"].rstrip("/")
@@ -90,6 +108,7 @@ def main():
     listed, (databases,) = asyncio.run(tools_as(users_url + "/mcp", writer, [("list_databases", {})]))
     assert not databases.is_error, text(databases)
     database = next(d["id"] for d in databases.structured_content["databases"] if d["name"] == "demo-demo")
+    team = next(d["team"] for d in databases.structured_content["databases"] if d["id"] == database)
     catalog = load_catalog(
         database, type="rest", uri=f"{os.environ['POLARIS_PUBLIC_URL']}/api/catalog", warehouse=database,
         token=writer, **{"header.X-Iceberg-Access-Delegation": "vended-credentials"},
@@ -135,6 +154,8 @@ def main():
         assert denied.is_error and "not available" in text(denied)
         assert all(reader not in text(r) and writer not in text(r) for r in results)
         print("PASS: reader lists, describes and previews with the MCP tools; other databases are refused")
+
+        check_sql(users_url + "/mcp", writer, reader, team, namespace)
 
         outsider = sign_in(issuer, "iceberg-user-mcp", redirect, "demo-outsider", passwords["outsider"])
         _, (result,) = asyncio.run(tools_as(users_url + "/mcp", outsider, [("list_databases", {})]))

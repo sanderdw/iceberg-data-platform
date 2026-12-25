@@ -85,6 +85,7 @@ services:
       SQL_WORKER_PORT: 3021
       SQL_WORKER_HOST: 0.0.0.0
       SQL_WORKER_TOKEN: ${SQL_WORKER_TOKEN:?Run scripts.setup first}
+      SQL_SPARE_SECONDS: ${SQL_SPARE_SECONDS:-900}
       HOME: /tmp
     read_only: true
     tmpfs:
