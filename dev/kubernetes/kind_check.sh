@@ -58,6 +58,6 @@ for smoke in smoke catalog_smoke data_smoke share_smoke bridge_smoke mcp_smoke m
   uv run --all-groups python -m "scripts.$smoke"
 done
 echo "== sql-worker"
-# After the last query one process waits for the next.
-kubectl -n "$namespace" exec deploy/sql-worker -- sh -c 'grep -lz -- --spare /proc/[0-9]*/cmdline'
+# After the last query one process waits for the next. The pattern does not match this command itself.
+kubectl -n "$namespace" exec deploy/sql-worker -- sh -c 'grep -lz "^[-]-spare$" /proc/[0-9]*/cmdline'
 echo "All Kubernetes checks passed on kind."
