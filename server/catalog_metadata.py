@@ -272,6 +272,38 @@ def object_details(kind, loaded, extensions=None):
     return result
 
 
+HISTORY_PAGE = 100
+HISTORY_KEYS = {"snapshots": ("id",), "history": ("timestamp", "snapshotId")}
+
+
+def history_cursor(what, entry):
+    return "-".join(str(entry[key]) for key in HISTORY_KEYS[what])
+
+
+def history_page(details, what, before=None, limit=HISTORY_PAGE):
+    """Up to `limit` entries of `snapshots` or `history` from new to old, after the entry `before` names.
+
+    The place is an entry, not an offset, so a commit between two pages neither repeats nor skips one.
+    Returns None when that entry is gone: it expired, or another table took the name.
+    """
+    entries, start = details[what], 0
+    if before is not None:
+        start = next((i for i, e in enumerate(entries, 1) if history_cursor(what, e) == before), None)
+        if start is None:
+            return None
+    items = entries[start:start + limit]
+    more = start + limit < len(entries)
+    return {"items": items, "total": len(entries), "next": history_cursor(what, items[-1]) if more else None}
+
+
+def without_older_history(details):
+    """A table's details with the first page of its snapshots and history, and its current snapshot."""
+    pages = {what: history_page(details, what) for what in HISTORY_KEYS}
+    current = next((s for s in details["snapshots"] if s["id"] == details["currentSnapshotId"]), None)
+    return {**details, "currentSnapshot": current, **{what: page["items"] for what, page in pages.items()},
+            "older": {what: {"total": page["total"], "next": page["next"]} for what, page in pages.items()}}
+
+
 def dicts(value):
     return [v for v in value if isinstance(v, dict)] if isinstance(value, list) else []
 

@@ -249,7 +249,7 @@ function renderObjectDetails(detail, db, ns, name, version) {
     const entries = [['Format version', detail.formatVersion], ['Schema ID', detail.schemaId], ['UUID', detail.uuid], ['Location', detail.location]];
     if (detail.kind === 'table') {
       entries.unshift(['Current snapshot', detail.currentSnapshotId], ['Last updated', timestamp(detail.updatedAt)]);
-      const current = detail.snapshots.find(s => s.id === detail.currentSnapshotId);
+      const current = detail.currentSnapshot;
       p.append(facts(entries));
       p.append(element('h3', 'Current snapshot statistics'));
       p.append(facts([['Rows', detail.rowCount === null ? 'Unknown from metadata' : recordCount(detail.rowCount)], ['Data file records', recordCount(current?.summary['total-records'])], ['Data files', current?.summary['total-data-files']], ['Data file size', byteSize(current?.summary['total-files-size'])], ['Delete files', current?.summary['total-delete-files']]]));
@@ -259,10 +259,26 @@ function renderObjectDetails(detail, db, ns, name, version) {
   tab('Schema', p => p.append(dataGrid(['ID', 'Column', 'Type', 'Required', 'Description'], detail.columns.map(c => [c.id, c.name, c.type, c.required ? 'Yes' : 'No', c.doc]), 'Schema columns')));
   if (detail.kind === 'table') {
     let selectedSnapshot = detail.currentSnapshotId;
+    // The newest entries come with the details; each older page is read, and its access checked, when asked for.
+    const older = (what, noun, add) => {
+      const box = element('div', undefined, 'share-actions'), state = detail.older[what];
+      const draw = () => {
+        box.replaceChildren(); if (state.total <= detail[what].length && !state.next) return;
+        box.append(element('span', `${detail[what].length.toLocaleString('en-US')} of ${state.total.toLocaleString('en-US')} ${noun} shown`, 'hint'));
+        if (state.next) box.append(action(`Show older ${noun}`, async () => {
+          const query = new URLSearchParams({database: db, name, what, before: state.next}); ns.forEach(part => query.append('namespace', part));
+          const page = await api(`/details/history?${query}`);
+          detail[what].push(...page.items); state.total = page.total; state.next = page.next;
+          if (box.isConnected) { add(page.items); draw(); }
+        }, 'button quiet small'));
+      };
+      draw(); return box;
+    };
     const preview = tab('Preview', p => {
       const controls = element('div', undefined, 'preview-controls');
       const label = element('label', 'Snapshot', 'field'), picker = element('select'); picker.setAttribute('aria-label', 'Preview snapshot');
-      detail.snapshots.forEach(s => { const option = element('option', `${s.id === detail.currentSnapshotId ? 'Current · ' : ''}${timestamp(s.timestamp)} · ${s.id}`); option.value = s.id; picker.append(option); });
+      const addOptions = items => items.forEach(s => { if ([...picker.options].some(o => o.value === s.id)) return; const option = element('option', `${s.id === detail.currentSnapshotId ? 'Current · ' : ''}${timestamp(s.timestamp)} · ${s.id}`); option.value = s.id; picker.append(option); });
+      addOptions(detail.snapshots); if (detail.currentSnapshot) addOptions([detail.currentSnapshot]);
       if (!detail.snapshots.length) { const option = element('option', 'Empty table'); option.value = ''; picker.append(option); }
       picker.value = selectedSnapshot || ''; label.append(picker);
       const output = element('div'); output.setAttribute('aria-live', 'polite');
@@ -278,12 +294,15 @@ function renderObjectDetails(detail, db, ns, name, version) {
         } catch (error) { if (version === browseVersion && output.isConnected) output.replaceChildren(element('p', error.message, 'catalog-empty')); }
         finally { picker.disabled = false; }
       }, 'button primary'));
-      p.append(element('p', 'Read up to 100 rows from a snapshot using your data permissions. Row order is unspecified.', 'hint'), controls, output);
+      p.append(element('p', 'Read up to 100 rows from a snapshot using your data permissions. Row order is unspecified.', 'hint'), controls, older('snapshots', 'snapshots', addOptions), output);
     });
     tab('Snapshots', p => {
-      p.append(element('h3', 'Snapshots'), dataGrid(['Snapshot', 'Committed', 'Operation', 'Parent', ''], detail.snapshots.map(s => [s.id + (s.id === detail.currentSnapshotId ? ' · current' : ''), timestamp(s.timestamp), s.summary.operation, s.parentId, action('Preview snapshot', () => { selectedSnapshot = s.id; preview(); }, 'text-button')]), 'Snapshot history'));
+      const snapshotRows = items => dataGrid(['Snapshot', 'Committed', 'Operation', 'Parent', ''], items.map(s => [s.id + (s.id === detail.currentSnapshotId ? ' · current' : ''), timestamp(s.timestamp), s.summary.operation, s.parentId, action('Preview snapshot', () => { selectedSnapshot = s.id; preview(); }, 'text-button')]), 'Snapshot history');
+      const historyRows = items => dataGrid(['Became current', 'Snapshot'], items.map(h => [timestamp(h.timestamp), h.snapshotId]), 'Current snapshot history');
+      const paged = (what, noun, rows) => { const grid = rows(detail[what]); p.append(grid, older(what, noun, items => grid.querySelector('tbody').append(...rows(items).querySelectorAll('tbody tr')))); };
+      p.append(element('h3', 'Snapshots')); paged('snapshots', 'snapshots', snapshotRows);
       p.append(element('h3', 'Branches & tags'), dataGrid(['Name', 'Type', 'Snapshot', 'Keep snapshots', 'Snapshot age (ms)', 'Reference age (ms)'], detail.refs.map(r => [r.name, r.type, r.snapshotId, r.minSnapshotsToKeep, r.maxSnapshotAgeMs, r.maxRefAgeMs]), 'Branches and tags'));
-      p.append(element('h3', 'Current snapshot history'), dataGrid(['Became current', 'Snapshot'], detail.history.map(h => [timestamp(h.timestamp), h.snapshotId]), 'Current snapshot history'));
+      p.append(element('h3', 'Current snapshot history')); paged('history', 'entries', historyRows);
     });
     tab('Partitioning & sort', p => {
       p.append(element('p', 'Partition transforms and sort orders describe table layout. Historical specifications remain visible.', 'hint'));

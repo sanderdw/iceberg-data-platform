@@ -20,6 +20,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from starlette.concurrency import run_in_threadpool
 
 from server import extensions
+from server.catalog_metadata import history_page, without_older_history
 from server.mcp_auth import is_mcp_path, mount_mcp
 from server.models import (
     ENVIRONMENTS,
@@ -491,7 +492,25 @@ def create_app(
             raise ServiceError(422, "Select a namespace.")
         if kind in ("table", "view", "semantic-model"):
             validate_namespace([name or ""])
-        return directory.details(request.state.session, database, parts, kind, name)
+        found = directory.details(request.state.session, database, parts, kind, name)
+        return without_older_history(found) if kind == "table" else found
+
+    @app.get("/api/details/history")
+    def details_history(
+        request: Request,
+        database: Annotated[str, Query(min_length=1, max_length=256)],
+        namespace: Annotated[list[str], Query()],
+        name: Annotated[str, Query(min_length=1, max_length=256)],
+        what: Literal["snapshots", "history"],
+        before: Annotated[str, Query(pattern=r"^[0-9-]{1,40}$")],
+    ):
+        """An older page of a table's snapshots or history, read again with the caller's own permissions."""
+        validate_namespace([*namespace, name])
+        found = directory.details(request.state.session, database, namespace, "table", name)
+        page = history_page(found, what, before)
+        if page is None:
+            raise ServiceError(409, "This table's history changed meanwhile. Open the table again.")
+        return page
 
     @app.post("/api/preview")
     async def preview(data: PreviewInput, request: Request):
