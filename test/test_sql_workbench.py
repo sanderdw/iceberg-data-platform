@@ -774,6 +774,20 @@ def test_concurrent_queries_never_share_the_spare(sql_worker):
     assert len(served) == 5
 
 
+def test_a_spare_is_started_only_when_no_query_is_running(sql_worker):
+    with ThreadPoolExecutor(1) as pool:
+        long = pool.submit(sql_worker.run, "SELECT count(*) FROM range(1000000000000) t(i) WHERE hash(i) % 7 = 3",
+                           queryId="q-long", threads=1)
+        _until(lambda: len(sql_worker.started) == 1)
+        for query in range(3):
+            assert sql_worker.run(f"SELECT {query}")["ok"]
+        assert [args for args, _ in sql_worker.started] == [()] * 4
+        sql_worker.client.post("/cancel/q-long", headers={"X-Worker-Token": sql_worker.token})
+        assert long.result()["errorCode"] == "cancelled"
+    sql_worker.spare_is_started(5)
+    assert sql_worker.started[-1][0] == ("--spare",)
+
+
 def test_an_unused_spare_is_stopped(sql_worker, monkeypatch):
     monkeypatch.setattr(sql_worker.Spare, "IDLE_SECONDS", 0.1)
     sql_worker.run()

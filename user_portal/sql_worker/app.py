@@ -65,7 +65,8 @@ class Runner:
 class Spare:
     """At most one runner started ahead of the next query, to save that query the start-up time.
 
-    It is started when a query ends and knows nothing about any query or user until `take` gives it away, once.
+    It is started when the last running query ends and knows nothing about any query or user until `take` gives it
+    away, once. So it never exists beside a query: it takes no memory or CPU from one, and none can reach it.
     Without a spare, or when it does not answer, the caller starts a runner for the query.
     """
 
@@ -79,11 +80,24 @@ class Spare:
     def __init__(self):
         self._runner: Runner | None = None
         self._task: asyncio.Task | None = None
+        self._queries = 0
         self._closed = False
 
-    def prepare(self):
-        if not self._closed and self._runner is None and (self._task is None or self._task.done()):
+    def take(self) -> Runner | None:
+        """The spare, for this query only: nothing is awaited between reading and clearing it."""
+        self._queries += 1
+        return self._remove()
+
+    def query_ended(self):
+        self._queries -= 1
+        if self._queries == 0 and not self._closed:
             self._task = asyncio.create_task(self._keep())
+
+    def _remove(self) -> Runner | None:
+        runner, self._runner = self._runner, None
+        if self._task:
+            self._task.cancel()
+        return runner
 
     async def _keep(self):
         try:
@@ -91,15 +105,8 @@ class Spare:
         except OSError:
             return
         await asyncio.sleep(self.IDLE_SECONDS)
-        if self.take() is runner:
-            await runner.stop()
-
-    def take(self) -> Runner | None:
-        """The spare, for this caller only: nothing is awaited between reading and clearing it."""
-        runner, self._runner = self._runner, None
-        if runner and self._task is not asyncio.current_task():
-            self._task.cancel()
-        return runner
+        self._runner = None
+        await runner.stop()
 
     async def answers(self, runner: Runner) -> bool:
         """Whether a taken spare is alive and ready. It has not received the job, so it can still be replaced."""
@@ -112,10 +119,8 @@ class Spare:
 
     async def close(self):
         self._closed = True
-        if runner := self.take():
+        if runner := self._remove():
             await runner.stop()
-        elif self._task:
-            self._task.cancel()
         if self._task:
             await asyncio.wait([self._task])
 
@@ -170,7 +175,7 @@ def create_worker_app(worker_token: str | None = None) -> FastAPI:
             active.pop(req.queryId, None)
             if runner:
                 await runner.stop()
-            spare.prepare()
+            spare.query_ended()
 
         if req.queryId in cancelled:
             cancelled.discard(req.queryId)
