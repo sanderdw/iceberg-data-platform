@@ -273,7 +273,7 @@ def test_the_drawer_gets_the_newest_snapshots_and_the_count_of_all():
     db = {"id": "db-1", "name": "grid", "sqlName": "grid"}
 
     class Directory:
-        def details(self, session, database, namespace, kind, name):
+        def details(self, session, database, namespace, kind, name, *args):
             return object_details(kind, {"metadata": metadata})
 
     service = SqlService(Directory(), SqlStore(), FakeSqlExecutor())
