@@ -91,6 +91,7 @@ def main():
                 flush=True,
             )
             check_semantic_models(provider, directory, session, db, ns, writer["credentials"])
+            check_conditional_reads(provider, directory, session, db, ns, reader, teams, users, suffix)
             provider.delete_user(reader["user"]["id"])
             users.remove(reader["user"]["id"])
             try:
@@ -102,6 +103,40 @@ def main():
             print("PASS: deleted user cannot prepare another preview", flush=True)
         finally:
             directory.close()
+
+
+def check_conditional_reads(provider, directory, session, db, ns, reader, teams, users, suffix):
+    """Polaris decides whether the caller may read a table before it compares the caller's ETag.
+
+    `get_table_lineage` relies on that order: a 304 stands for "you may read this, and it did not change".
+    """
+    teams.append(provider.save_team(TeamInput(name=f"outside-{suffix}"))["id"])
+    outsider = provider.create_user(
+        UserInput(name=f"outsider-{suffix}", memberships=[{"team": teams[-1], "role": "admin"}]))
+    users.append(outsider["user"]["id"])
+    url = f"{provider.url}/api/catalog/v1/{db}/namespaces/{'%1F'.join(ns)}/tables/events"
+    bearer = {"reader": session.token, "outsider": token(provider, outsider["credentials"])}
+    etag = httpx.get(url, headers={"Authorization": f"Bearer {session.token}"}, timeout=15).headers["ETag"]
+
+    def ask(user):
+        response = httpx.get(url, headers={"Authorization": f"Bearer {bearer[user]}", "If-None-Match": etag}, timeout=15)
+        return response.status_code
+
+    def lineage(profile):
+        return directory.lineage_table(session, profile, db, ns, "events")
+
+    profile = directory.profile(session)
+    first = lineage(profile)
+    assert first is not None and lineage(profile) == first
+    assert ask("reader") == 304, "The ETag of an unchanged table must match"
+    assert ask("outsider") == 403, "A matching ETag must not replace a grant"
+    # The reader leaves the team, with a token, a profile and lineage from before.
+    provider.update_memberships(reader["user"]["id"], {teams[-1]: "reader"})
+    assert ask("reader") == 403, "A revoked grant must take effect at once, also with a matching ETag"
+    assert lineage(profile) is None
+    provider.update_memberships(reader["user"]["id"], {teams[0]: "reader"})
+    assert ask("reader") == 304 and lineage(profile) == first
+    print("PASS: a matching ETag answers 304 only to a user with a grant, and revoking the grant ends it at once", flush=True)
 
 
 def check_semantic_models(provider, directory, session, db, ns, credentials):

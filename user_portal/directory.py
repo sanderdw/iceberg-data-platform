@@ -64,33 +64,41 @@ class UserSession:
 
 
 class LineageCache:
-    """The parsed lineage of tables by catalog path, each with the ETag of the metadata it was read from.
+    """The parsed lineage each user has read, by user and catalog path, with the ETag of the metadata it came from.
 
     An entry is not permission to read: use one only after Polaris answered 304 to the caller's own request.
-    It holds what `get_table_lineage` shows, never a token or credential, as text so that nobody can change it.
-    Bounded by `ENTRIES` of at most `SIZE` characters; the least recently used go first.
+    A user is only ever given what they read themselves. Entries hold what `get_table_lineage` shows, never a token
+    or credential, as text so that nobody can change them. The least recently used go once all take over `LIMIT`
+    characters.
     """
 
-    ENTRIES, SIZE = 5000, 8000
+    LIMIT = 40_000_000
+    # What Python needs for one entry besides its text, roughly.
+    OVERHEAD = 500
 
     def __init__(self):
-        self._entries, self._lock = OrderedDict(), Lock()
+        self._entries, self._size, self._lock = OrderedDict(), 0, Lock()
 
-    def get(self, path):
+    def get(self, user, path):
         """(ETag, lineage as JSON), or (None, None)."""
         with self._lock:
-            if path not in self._entries:
+            if (user, path) not in self._entries:
                 return None, None
-            self._entries.move_to_end(path)
-            return self._entries[path]
+            self._entries.move_to_end((user, path))
+            return self._entries[user, path]
 
-    def put(self, path, etag, text):
+    def put(self, user, path, etag, text):
         with self._lock:
-            self._entries.pop(path, None)
-            if etag and len(text) <= self.SIZE:
-                self._entries[path] = etag, text
-                if len(self._entries) > self.ENTRIES:
-                    self._entries.popitem(last=False)
+            self._drop((user, path))
+            if etag:
+                self._entries[user, path] = etag, text
+                self._size += len(path) + len(text) + self.OVERHEAD
+            while self._size > self.LIMIT:
+                self._drop(next(iter(self._entries)))
+
+    def _drop(self, key):
+        if key in self._entries:
+            self._size -= len(key[1]) + len(self._entries.pop(key)[1]) + self.OVERHEAD
 
 
 class UserDirectory:
@@ -604,8 +612,8 @@ class UserDirectory:
         `resolve`; Polaris then applies the caller's own grants. The details never leave this method
         for a table the caller cannot read.
 
-        Polaris checks those grants before it compares the ETag, so a 304 says that this caller may read the
-        table and that the lineage parsed from the same metadata still holds. It costs Polaris no storage
+        Polaris checks those grants before it compares the ETag (RFC 9110, 13.2.1), so a 304 says that this
+        caller may read the table and that the lineage they read before still holds. It costs Polaris no storage
         credentials and no read of the metadata file, which make up most of a load.
         """
         info = next((d for d in [*profile["databases"], *profile["sharedDatabases"]] if d["id"] == database), None)
@@ -616,7 +624,7 @@ class UserDirectory:
         try:
             validate_namespace([*namespace, name])
             path = f"/api/catalog/v1/{enc(database)}/namespaces/{enc(chr(31).join(namespace))}/tables/{enc(name)}"
-            etag, known = self.lineages.get(path)
+            etag, known = self.lineages.get(session.user_id, path)
             response = self.respond(session, "GET", path, etag=etag)
         except ServiceError as exc:
             if exc.status in (403, 404, 422):
@@ -630,7 +638,7 @@ class UserDirectory:
                              "runAt": utc_time(found["runAt"])} if found else None,
                 **lineage(values),
             })
-            self.lineages.put(path, response.headers.get("ETag"), known)
+            self.lineages.put(session.user_id, path, response.headers.get("ETag"), known)
         return {"databaseName": info["name"], "environment": info["environment"], **json.loads(known)}
 
     def lineage_namespace(self, session, database, parent):

@@ -405,28 +405,38 @@ def test_table_lineage_reads_an_unchanged_table_only_once_but_asks_polaris_every
 
     # Someone without the database never gets as far as Polaris or the known lineage.
     stack.calls.clear()
-    session = SimpleNamespace(token=stack.token, token_until=float("inf"))
+    session = SimpleNamespace(user_id=stack.account["id"], token=stack.token, token_until=float("inf"))
     nobody = {"databases": [], "sharedDatabases": [
         {"id": own, "shared": True, "sharedObjects": [{"kind": "table", "namespace": ["gold"], "name": "other"}]}]}
     assert stack.directory.lineage_table(session, nobody, own, ["gold"], "daily_gas_weather") is None
     assert not stack.calls
 
+    # Another user of the same database starts from their own first read.
+    colleague = SimpleNamespace(user_id="portal-colleague", token=stack.token, token_until=float("inf"))
+    owners = {"databases": [{"id": own, "name": "data_0", "environment": "development"}], "sharedDatabases": []}
+    for etag in (None, 'W/"daily_gas_weather-1"'):
+        assert stack.directory.lineage_table(colleague, owners, own, ["gold"], "daily_gas_weather")["inputs"]
+        assert stack.calls[-1].headers.get("If-None-Match") == etag
+
     kept = repr(stack.directory.lineages._entries)
     assert "daily_gas_weather" in kept and stack.token not in kept and "hidden-storage-secret" not in kept
 
 
-def test_known_lineage_is_bounded(monkeypatch):
-    monkeypatch.setattr(LineageCache, "ENTRIES", 2)
+def test_known_lineage_is_per_user_and_bounded(monkeypatch):
     cache = LineageCache()
-    cache.put("a", "1", "{}")
-    cache.put("b", "1", "{}")
-    assert cache.get("a") == ("1", "{}")
-    cache.put("c", "1", "{}")
-    assert cache.get("b") == (None, None) and cache.get("a") == cache.get("c") == ("1", "{}")
-    # A version that is too large or has no ETag replaces the older one with nothing.
-    cache.put("a", "2", "x" * (LineageCache.SIZE + 1))
-    cache.put("c", None, "{}")
-    assert cache.get("a") == cache.get("c") == (None, None)
+    cache.put("alice", "a", "1", "{}")
+    assert cache.get("alice", "a") == ("1", "{}") and cache.get("bob", "a") == (None, None)
+    # Room for two of these: the least recently used one goes.
+    monkeypatch.setattr(LineageCache, "LIMIT", 2 * (len("a") + len("{}") + LineageCache.OVERHEAD))
+    cache.put("alice", "b", "1", "{}")
+    cache.get("alice", "a")
+    cache.put("bob", "a", "1", "{}")
+    assert [cache.get(*k)[0] for k in (("alice", "a"), ("alice", "b"), ("bob", "a"))] == ["1", None, "1"]
+    # A version without an ETag, or larger than everything together may be, leaves nothing behind.
+    cache.put("alice", "a", None, "{}")
+    assert cache.get("alice", "a") == (None, None)
+    cache.put("bob", "a", "2", "x" * LineageCache.LIMIT)
+    assert not cache._entries and cache._size == 0
 
 
 def test_table_lineage_refuses_what_the_caller_cannot_read(stack):
