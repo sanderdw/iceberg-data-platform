@@ -223,6 +223,8 @@
    available to screen readers. */
 .tree-ns {
   contain: content;
+  /* Room for the focus ring of the first and last row. */
+  overflow-clip-margin: 4px;
 }
 
 .tree-objects {
