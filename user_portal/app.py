@@ -170,18 +170,10 @@ def create_app(
         session.token = grant.access_token
         session.token_until = grant.access_until
 
-    def leave_lost_team(session, teams):
-        if session.team not in {t["id"] for t in teams}:
-            session.team = teams[0]["id"]
-
-    def check_access(session):
-        """What `workspace_state` checks of the user, without reading the databases and shares it lists."""
-        _, _, teams = directory.membership(session)
-        leave_lost_team(session, teams)
-
     def workspace_state(session):
         profile = directory.profile(session)
-        leave_lost_team(session, profile["teams"])
+        if session.team not in {t["id"] for t in profile["teams"]}:
+            session.team = profile["teams"][0]["id"]
         team_databases = [d for d in profile["databases"] if d["team"] == session.team]
         team_databases += profile.get("sharedDatabases", [])
         available = [d for d in team_databases if d["environment"] == session.environment]
@@ -201,22 +193,7 @@ def create_app(
             "sqlLimits": sql_service.limits(),
         }
 
-    async def check_session(id, session):
-        if sessions.get(id) is not session:  # Signed out or replaced while the lock was free.
-            return
-        try:
-            if session.expires <= time.monotonic():
-                raise ServiceError(401, "Session expired.")
-            await run_in_threadpool(check_access, session)
-        except ServiceError as exc:
-            if exc.status < 500:
-                LOG.info("Closing user session after authorization check: %s", exc.status)
-                sessions.pop(id, None)
-        except Exception:  # One malformed record must not skip every later session.
-            LOG.exception("Authorization check failed unexpectedly")
-
     async def sweep_once():
-        started = time.monotonic()
         async with lock:
             try:
                 # Expiry is a real revocation in Polaris, not a hidden row.
@@ -228,14 +205,28 @@ def create_app(
                 if until < now:
                     attempts.pop(key, None)
             pending = list(sessions.items())
-        while pending:
-            async with lock:
-                while pending:
-                    await check_session(*pending.pop(0))
-                    # The lock is fair: releasing it lets every waiting request go before the next session.
-                    # A late pass keeps it instead, so that steady traffic can't put off a revocation.
-                    if time.monotonic() - started < SWEEP_SECONDS:
-                        break
+        moved = []
+        # Without the lock: a session's user and link never change, so requests and the pass can't affect
+        # each other's checks, and traffic can't put off a revocation.
+        for id, session in pending:
+            team = session.team
+            try:
+                if session.expires <= time.monotonic():
+                    raise ServiceError(401, "Session expired.")
+                _, _, teams = await run_in_threadpool(directory.membership, session)
+                if team not in {t["id"] for t in teams}:
+                    moved.append((session, team, teams[0]["id"]))
+            except ServiceError as exc:
+                if exc.status < 500:
+                    LOG.info("Closing user session after authorization check: %s", exc.status)
+                    sessions.pop(id, None)
+            except Exception:  # One malformed record must not skip every later session.
+                LOG.exception("Authorization check failed unexpectedly")
+        if moved:
+            async with lock:  # Never change the active team halfway through a request.
+                for session, lost, team in moved:
+                    if session.team == lost:
+                        session.team = team
 
     async def sweep():
         while True:
