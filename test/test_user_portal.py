@@ -2,6 +2,7 @@
 
 import asyncio
 import re
+import threading
 import time
 from pathlib import Path
 from types import SimpleNamespace
@@ -449,17 +450,17 @@ def test_sweep_keeps_sessions_through_an_outage(users, monkeypatch):
     def outage(session):
         raise ServiceError(503, "Polaris is unavailable.")
 
-    profile = users.directory.profile
-    monkeypatch.setattr(users.directory, "profile", outage)
+    membership = users.directory.membership
+    monkeypatch.setattr(users.directory, "membership", outage)
     sweep(users)
-    monkeypatch.setattr(users.directory, "profile", profile)
+    monkeypatch.setattr(users.directory, "membership", membership)
     assert c.get("/api/workspace").status_code == 200
 
 
 def test_sweep_closes_a_revoked_session_at_once(users, monkeypatch):
     c = users.client
     login(c)
-    monkeypatch.setattr(users.directory, "profile", Mock(side_effect=ServiceError(403, "No access.")))
+    monkeypatch.setattr(users.directory, "membership", Mock(side_effect=ServiceError(403, "No access.")))
     sweep(users)
     assert c.get("/api/workspace").status_code == 401
 
@@ -469,16 +470,16 @@ def test_one_sessions_unexpected_error_does_not_skip_the_others(users, monkeypat
     login(first)
     login(second)
     broken = first.cookies.get(COOKIE)
-    profile = users.directory.profile
+    membership = users.directory.membership
 
     def check(session):
         if session.id == broken:
-            raise KeyError("portal.team")  # a catalog left without its portal properties
+            raise KeyError("portal.name")  # a principal left without its portal properties
         raise ServiceError(403, "No access.")
 
-    monkeypatch.setattr(users.directory, "profile", check)
+    monkeypatch.setattr(users.directory, "membership", check)
     sweep(users)
-    monkeypatch.setattr(users.directory, "profile", profile)
+    monkeypatch.setattr(users.directory, "membership", membership)
     assert second.get("/api/workspace").status_code == 401
     assert first.get("/api/workspace").status_code == 200
 
@@ -497,6 +498,118 @@ def test_sweep_task_survives_a_pass_that_fails_unexpectedly(users, monkeypatch):
         while len(passes) < 3 and time.monotonic() < deadline:
             time.sleep(0.01)
     assert len(passes) >= 3
+
+
+def test_sweep_checks_the_user_without_reading_shared_data(users, monkeypatch):
+    from server.models import ShareInput
+
+    c, provider = users.client, users.provider
+    body = share_body(users.databases[2], external=False, recipientTeam=users.teams[0])
+    share = provider.create_share(ShareInput.model_validate(body), users.account)["share"]["id"]
+    login(c)
+    read, management = [], provider.management
+
+    def revoked(path, method="GET", body=None):
+        read.append(path)
+        if share in path:  # The other portal process revokes the share during the pass.
+            raise ServiceError(404, "Not found.")
+        return management(path, method, body)
+
+    monkeypatch.setattr(provider, "management", revoked)
+    sweep(users)
+    # Share expiry, then the user and their teams.
+    assert read == ["/catalogs", "/principals", f"/principals/{users.account['id']}", "/principal-roles"]
+    assert c.get("/api/session").json()["authenticated"]
+
+
+def test_sweep_moves_a_session_out_of_a_team_the_user_left(users, monkeypatch):
+    login(users.client)
+    checked, membership = [], users.directory.membership
+    monkeypatch.setattr(users.directory, "membership", lambda session: checked.append(session) or membership(session))
+    users.provider.update_memberships(users.account["id"], {users.teams[1]: "reader"})
+    sweep(users)
+    assert [session.team for session in checked] == [users.teams[1]]
+
+
+def during_sweep(users, monkeypatch, session, foreground):
+    """Sweep while `foreground(client)`, signed in as `session`, starts during the first session's check.
+
+    Returns the order of the reads: a session id for its membership, "expiry" for the share expiry that opens a pass.
+    """
+    reads, tasks = [], []
+    membership = users.directory.membership
+
+    async def run():
+        loop, queued = asyncio.get_running_loop(), threading.Event()
+
+        def check(session):
+            if not tasks:
+                loop.call_soon_threadsafe(start)
+                assert queued.wait(5)
+            reads.append(session.id)
+            return membership(session)
+
+        def start():
+            tasks.append(asyncio.ensure_future(foreground(client)))
+            loop.call_later(0.05, queued.set)  # Enough for the request to reach the lock.
+
+        monkeypatch.setattr(users.directory, "membership", check)
+        monkeypatch.setattr(users.directory.metadata, "expire_shares", lambda: reads.append("expiry"))
+        transport = httpx.ASGITransport(app=users.app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://testserver", headers=HEADERS) as client:
+            client.cookies.set(COOKIE, session)
+            await users.app.state.sweep_once()
+            await tasks[0]
+
+    asyncio.run(run())
+    return reads
+
+
+def signed_in(users, count):
+    clients = [TestClient(users.app) for _ in range(count)]
+    for client in clients:
+        login(client)
+    return [client.cookies.get(COOKIE) for client in clients]
+
+
+async def change(client):
+    assert (await client.post("/api/databases", json={"name": "fresh"})).status_code == 201
+
+
+def test_sweep_lets_a_waiting_change_in_between_two_sessions(users, monkeypatch):
+    first, second, third = signed_in(users, 3)
+    users.provider.update_memberships(users.account["id"], {users.teams[0]: "admin", users.teams[1]: "writer"})
+    # The change reads the third session's membership before the sweep reaches the second one.
+    assert during_sweep(users, monkeypatch, third, change) == ["expiry", first, third, second, third]
+
+
+def test_late_sweep_finishes_before_a_waiting_change(users, monkeypatch):
+    first, second, third = signed_in(users, 3)
+    users.provider.update_memberships(users.account["id"], {users.teams[0]: "admin", users.teams[1]: "writer"})
+    monkeypatch.setattr(user_app, "SWEEP_SECONDS", 0)
+    assert during_sweep(users, monkeypatch, third, change) == ["expiry", first, second, third, third]
+
+
+def test_sweep_skips_a_session_that_signed_out_during_the_pass(users, monkeypatch):
+    first, second, third = signed_in(users, 3)
+
+    async def foreground(client):
+        response = await client.request("DELETE", "/api/session", json={})
+        assert response.status_code == 200
+
+    assert during_sweep(users, monkeypatch, second, foreground) == ["expiry", first, third]
+
+
+def test_sweep_checks_the_team_a_session_switched_to_during_the_pass(users, monkeypatch):
+    _, second = signed_in(users, 2)
+
+    async def foreground(client):
+        response = await client.patch("/api/team", json={"team": users.teams[1]})
+        assert response.status_code == 200
+
+    during_sweep(users, monkeypatch, second, foreground)
+    users.client.cookies.set(COOKIE, second)
+    assert users.client.get("/api/workspace").json()["activeTeam"] == users.teams[1]
 
 
 def test_logout_removes_session_and_cookie(users):

@@ -298,6 +298,71 @@ def test_a_session_that_ends_while_a_request_waits_is_refused(users, monkeypatch
     asyncio.run(run())
 
 
+@pytest.mark.parametrize("late", [False, True])
+def test_reads_run_beside_the_sweep(users, monkeypatch, late):  # noqa: F811 - pytest fixture
+    first, other = sign_in(users, 2)
+    if late:
+        monkeypatch.setattr(user_app, "SWEEP_SECONDS", 0)
+    profile_reads = threading.local()
+    profile = users.directory.profile
+
+    def reading(session):
+        profile_reads.here = True
+        try:
+            return profile(session)
+        finally:
+            profile_reads.here = False
+
+    monkeypatch.setattr(users.directory, "profile", reading)
+    # Only the sweep reads a membership outside a profile.
+    checking = Hold(monkeypatch, users.directory, "membership", lambda *_: not getattr(profile_reads, "here", False))
+
+    async def run():
+        async with client_for(users.app, first) as a, client_for(users.app, other) as b:
+            sweep = asyncio.create_task(users.app.state.sweep_once())
+            await until(lambda: checking.entered)
+            async with asyncio.timeout(3):
+                for client in (a, b):
+                    assert (await client.get("/api/workspace")).status_code == 200
+            assert not sweep.done()
+            checking.release()
+            await sweep
+
+    asyncio.run(run())
+
+
+def test_a_hanging_request_does_not_put_off_revoking_other_sessions(users, monkeypatch):  # noqa: F811
+    signed_in, original = [], users.directory.login
+    monkeypatch.setattr(users.directory, "login", lambda *args: signed_in.append(original(*args)) or signed_in[-1])
+    hanging, revoked = sign_in(users, 2)
+    hold = Hold(monkeypatch, users.directory, "contents", lambda session, *_: session.id == hanging)
+
+    async def run():
+        async with client_for(users.app, hanging) as a, client_for(users.app, revoked) as b:
+            stuck = asyncio.create_task(a.get("/api/contents", params={"database": users.databases[0]}))
+            await until(lambda: hold.entered)
+            membership = users.directory.membership
+
+            def check(session):
+                if session.id == revoked:
+                    raise ServiceError(403, "No access.")
+                return membership(session)
+
+            monkeypatch.setattr(users.directory, "membership", check)
+            # The hanging session lost its team meanwhile; it keeps it until its request is done.
+            users.provider.update_memberships(users.account["id"], {users.teams[1]: "reader"})
+            async with asyncio.timeout(3):
+                await users.app.state.sweep_once()
+                assert (await b.get("/api/session")).json() == {"authenticated": False}
+            assert signed_in[0].team == users.teams[0]
+            hold.release()
+            assert (await stuck).status_code == 403
+            await users.app.state.sweep_once()
+            assert signed_in[0].team == users.teams[1]
+
+    asyncio.run(run())
+
+
 def test_many_parallel_requests_of_one_session_use_one_slot(users, monkeypatch):  # noqa: F811 - pytest fixture
     busy, other = sign_in(users, 2)
     hold = Hold(monkeypatch, users.directory, "contents", lambda session, *_: session.id == busy)
