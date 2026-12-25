@@ -498,6 +498,16 @@ class UserDirectory:
                 # The share role cannot list: show exactly the models the share names.
                 "semanticModels": shared_objects(info, "semantic-model", namespace),
             }
+        result = self.list_namespace(session, database, namespace)
+        result["semanticModels"] = self.semantic_models(session, database, namespace) if namespace else []
+        return result
+
+    def list_namespace(self, session, database, namespace):
+        """The child namespaces, tables and views of one namespace, listed as the user.
+
+        Polaris applies the caller's own grants; the caller has already checked that the database
+        is one of the active team's own (`database`, or its list in `profile`).
+        """
         prefix = f"/api/catalog/v1/{enc(database)}"
         encoded = enc("\x1f".join(namespace))
         children = self.pages(
@@ -509,7 +519,6 @@ class UserDirectory:
             "namespaces": sorted(children),
             "tables": [],
             "views": [],
-            "semanticModels": [],
         }
         if namespace:
             for kind in ("tables", "views"):
@@ -517,7 +526,6 @@ class UserDirectory:
                 result[kind] = sorted(
                     [{"name": t["name"], "namespace": t["namespace"]} for t in items], key=lambda t: t["name"]
                 )
-            result["semanticModels"] = self.semantic_models(session, database, namespace)
         return result
 
     def details(self, session, database, namespace, kind, name=None):

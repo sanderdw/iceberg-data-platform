@@ -164,7 +164,8 @@ class SqlService:
         while queue and len(namespaces) < MAX_NAMESPACES:
             parent = queue.pop(0)
             try:
-                page = self.directory.contents(scoped, db["id"], parent)
+                # `_context` already authorized the database for this request.
+                page = self.directory.list_namespace(scoped, db["id"], parent)
             except ServiceError:
                 continue
             if parent:
