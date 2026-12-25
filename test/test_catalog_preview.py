@@ -2,6 +2,7 @@
 
 import json
 import subprocess
+import sys
 from types import SimpleNamespace
 from unittest.mock import Mock
 
@@ -135,3 +136,54 @@ def test_leading_and_trailing_zeros_are_kept():
     # A code stays text and a decimal keeps its scale: nothing is parsed as a number on the way.
     assert [c["type"] for c in columns] == ["VARCHAR", "DECIMAL(10,2)"]
     assert rows == [["007", "0.50"], ["0010", "-0.05"]]
+
+
+# A catalog and a DuckDB that answer with a few megabytes, so that an answer never fits in a pipe's buffer.
+FAKES = """
+import runpy, sys, types
+
+class Fake:
+    description = [("id", "VARCHAR")]
+    text = ""
+    headers = {}
+    def __init__(self, **kwargs): pass
+    def __enter__(self): return self
+    def __exit__(self, *args): pass
+    def raise_for_status(self): pass
+    def get(self, url, **kwargs): self.text = url; return self
+    def json(self):
+        if self.text.endswith("/config"): return {}
+        keys = ("access-key-id", "secret-access-key", "session-token")
+        return {"config": {"s3." + key: "x" for key in keys},
+                "metadata": {"location": "s3://bucket/t", "snapshots": [{"snapshot-id": 1}]}}
+    def execute(self, sql, *args): self.text = sql; return self
+    def fetchall(self): return [("id", "VARCHAR")] if self.text.startswith("DESCRIBE") else [("x" * 500,)] * 4000
+    def fetchmany(self, count): return [("x" * 500,)] * 4000
+    def close(self): print("closed", file=sys.stderr)
+
+sys.modules["httpx"] = types.SimpleNamespace(Client=Fake)
+sys.modules["duckdb"] = types.SimpleNamespace(connect=lambda config: Fake())
+import atexit
+atexit.register(print, "teardown", file=sys.stderr)
+runpy.run_module(sys.argv[1], run_name="__main__")
+"""
+
+
+@pytest.mark.parametrize(("module", "request_"), [
+    ("user_portal.preview", {"database": "db", "namespace": ["analytics"], "table": "t", "snapshotId": "1"}),
+    ("user_portal.semantic.worker", {"warehouse": "db", "bindings": [], "sql": "SELECT 1", "params": []}),
+])
+def test_a_read_process_ends_as_soon_as_its_whole_answer_is_written(module, request_):
+    request = {"uri": "http://catalog", "token": "user-token", "s3Endpoint": "http://s3", "limit": 5000, **request_}
+    done = subprocess.run([sys.executable, "-c", FAKES, module], input=json.dumps(request), capture_output=True,
+                          text=True, timeout=30, check=False)
+    assert done.returncode == 0, done.stderr
+    assert json.loads(done.stdout)["rows"] == [["x" * 500]] * 4000
+    assert done.stderr == "closed\n"  # DuckDB is closed; Python's own teardown is skipped.
+
+
+@pytest.mark.parametrize("module", ["user_portal.preview", "user_portal.semantic.worker"])
+def test_a_read_process_starts_without_pydantic(module):
+    code = f"import sys, {module}; sys.exit(', '.join({{'pydantic', 'server'}} & set(sys.modules)) or None)"
+    done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=30, check=False)
+    assert done.returncode == 0, done.stderr
