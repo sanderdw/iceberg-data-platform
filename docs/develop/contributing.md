@@ -46,7 +46,7 @@ Browser checks run against fixtures and don't need a running stack:
 
 ```bash
 npx playwright install chromium
-npm run test:ui          # all five: test:team-ui, test:catalog, test:shares-ui, test:forms-ui and test:navigation-ui
+npm run test:ui          # all six: test:team-ui, test:catalog, test:shares-ui, test:forms-ui, test:navigation-ui and test:sql-loading-ui
 ```
 
 With both stacks running (each test creates and cleans up its own resources):

@@ -33,6 +33,7 @@ async function restoreRoute() {
     } else clearBrowser();
     showPage(Object.hasOwn(workspacePages, page) ? page : 'catalog');
   } finally { restoringRoute = false; saveRoute(true); }
+  fetchSqlWorkbench();
 }
 window.addEventListener('hashchange', () => restoreRoute().catch(error => notice(error.message, true)));
 const workspacePages = {
@@ -57,29 +58,68 @@ function sqlProps() {
     visible: workspacePage === 'sql',
   };
 }
+// The SQL workbench is 1 MB of script. No other page waits for it: it is fetched once the first page is idle, and runs
+// when the SQL page first opens.
+let sqlWorkbench = null, sqlAttempt = 0, sqlFailures = 0, sqlQuery = null, sqlFetched = false;
+// A browser may remember that a module failed, so the address changes after each failure.
+const sqlFile = type => `/sql/sql-workbench.${type}${sqlFailures ? `?attempt=${sqlFailures + 1}` : ''}`;
+// Adds a <link> or <script> to the page and waits for its file.
+const loadTag = (tag, attributes) => new Promise((resolve, reject) => {
+  const node = Object.assign(element(tag), attributes);
+  node.addEventListener('load', resolve); node.addEventListener('error', reject);
+  document.head.append(node);
+});
+function fetchSqlWorkbench() {
+  const connection = navigator.connection;
+  if (sqlFetched || sqlAttempt || connection?.saveData || /[23]g/.test(connection?.effectiveType)) return;
+  sqlFetched = true;
+  (window.requestIdleCallback || setTimeout)(() => {
+    if (sqlAttempt) return;
+    Promise.all([loadTag('link', {rel: 'preload', as: 'style', fetchPriority: 'low', href: sqlFile('css')}), loadTag('link', {rel: 'modulepreload', fetchPriority: 'low', href: sqlFile('js')})])
+      .catch(() => { if (!sqlAttempt) sqlFailures++; });
+  });
+}
+function loadSqlWorkbench() {
+  const host = $('#sql-root'), attempt = ++sqlAttempt, loading = element('p', 'Loading the SQL workbench…', 'loading');
+  loading.setAttribute('role', 'status');
+  host.replaceChildren(loading);
+  const failed = () => {
+    if (sqlWorkbench || attempt !== sqlAttempt || host.querySelector('[role=alert]')) return;
+    sqlFailures++;
+    const retry = element('button', 'Try again', 'button quiet alert-action'), alert = element('div', undefined, 'alert error');
+    retry.addEventListener('click', loadSqlWorkbench);
+    alert.setAttribute('role', 'alert');
+    alert.append(element('p', 'The SQL workbench did not load. Check your connection, then try again.'), retry);
+    host.replaceChildren(alert);
+  };
+  // A request that hangs shows the error too, and the workbench still opens if the file arrives later.
+  setTimeout(failed, 30000);
+  Promise.all([loadTag('link', {rel: 'stylesheet', href: sqlFile('css')}), loadTag('script', {type: 'module', src: sqlFile('js')})])
+    .then(() => { if (sqlWorkbench) return; if (!window.IcebergSql) throw new Error(); sqlWorkbench = window.IcebergSql; host.replaceChildren(); syncSqlWorkbench(); })
+    .catch(failed);
+}
+if (location.hash.startsWith('#sql')) loadSqlWorkbench();
 function syncSqlWorkbench() {
-  if (!state || !window.IcebergSql) return;
-  const host = $('#sql-root');
-  if (!host) return;
-  const props = sqlProps();
+  if (!state || (!sqlMounted && workspacePage !== 'sql')) return;
+  if (!sqlWorkbench) { if (!sqlAttempt) loadSqlWorkbench(); return; }
   if (!sqlMounted) {
-    if (workspacePage !== 'sql') return;
-    window.IcebergSql.mount(host, props);
+    sqlWorkbench.mount($('#sql-root'), sqlProps());
     sqlMounted = true;
   } else {
-    window.IcebergSql.update(props);
+    sqlWorkbench.update(sqlProps());
   }
+  // A query opened from the catalog waits here for the workbench, unless the person has since switched team or environment.
+  if (sqlQuery?.context === teamMembersContext()) sqlWorkbench.openQuery(...sqlQuery.query);
+  sqlQuery = null;
 }
-window.addEventListener('iceberg-sql-ready', () => syncSqlWorkbench());
 function openInSql(dbId, ns, name) {
   const db = state?.databases.find(d => d.id === dbId);
   const dbName = db?.name || dbId;
   const quote = id => (/^[a-z_][a-z0-9_]*$/i.test(id) ? id : `"${String(id).replaceAll('"', '""')}"`);
   const ref = [quote(dbName), ...(ns.length ? [quote(ns.join('.'))] : []), quote(name)].join('.');
   const sql = `SELECT *\nFROM ${ref}\nLIMIT 100;\n`;
+  sqlQuery = {context: teamMembersContext(), query: [sql, dbName, name]};
   showPage('sql');
-  syncSqlWorkbench();
-  window.IcebergSql?.openQuery(sql, dbName, name);
 }
 function showPage(page, updateRoute = true) {
   if (page !== workspacePage) clearNotice();
@@ -138,7 +178,7 @@ function renderDatabaseContext(host, db) {
   host.replaceChildren();
   if (db?.shared) host.append(element('span', 'Shared · Read-only', 'chip shared-badge'), element('span', `Owned by ${databaseOwner(db)} · Only shared tables, views and semantic models are available.`));
 }
-function loginScreen() { if (sqlMounted) { window.IcebergSql?.unmount(); sqlMounted = false; } if (loginUrl) { $('#login').innerHTML = '<a class="button primary" href="/auth/login">Sign in with Keycloak</a>'; $('#login a').href = `/auth/login?return_to=${encodeURIComponent('/' + location.hash)}`; $('#login-screen .hint').textContent = 'Sign in with your Keycloak account. Your team roles decide what you can read, write and share.'; } $('#workspace-nav').hidden = true; $('#read-only').hidden = true; IcebergApps.mount($('#apps'), {}); mountedHeader = {}; IcebergAccount.mount($('#account')); sharesContext = null; databaseFormContext = null; $('#database-form').replaceChildren(); $('#team-shares').replaceChildren(); showPage('catalog', false); state = null; database = null; namespace = []; selectedObject = null; browseVersion++; $('#workspace-screen').hidden = true; $('#login-screen').hidden = false; clearNotice(); placeNotice(); }
+function loginScreen() { if (sqlMounted) { sqlWorkbench.unmount(); sqlMounted = false; } if (loginUrl) { $('#login').innerHTML = '<a class="button primary" href="/auth/login">Sign in with Keycloak</a>'; $('#login a').href = `/auth/login?return_to=${encodeURIComponent('/' + location.hash)}`; $('#login-screen .hint').textContent = 'Sign in with your Keycloak account. Your team roles decide what you can read, write and share.'; } $('#workspace-nav').hidden = true; $('#read-only').hidden = true; IcebergApps.mount($('#apps'), {}); mountedHeader = {}; IcebergAccount.mount($('#account')); sharesContext = null; databaseFormContext = null; $('#database-form').replaceChildren(); $('#team-shares').replaceChildren(); showPage('catalog', false); state = null; database = null; namespace = []; selectedObject = null; browseVersion++; $('#workspace-screen').hidden = true; $('#login-screen').hidden = false; clearNotice(); placeNotice(); }
 // A stopped server answers through the proxy with plain text, or not at all.
 const serverDown = 'The workspace server is not responding. Try again in a moment.';
 async function api(path, method = 'GET', body) { let response, result; try { response = await fetch(`/api${path}`, {method, headers: method === 'GET' ? {} : {'Content-Type': 'application/json', 'X-Portal-Request': '1'}, body: method === 'GET' ? undefined : JSON.stringify(body ?? {})}); } catch { throw new Error(serverDown); } try { result = await response.json(); } catch { throw new Error(response.status >= 500 ? serverDown : `The request failed with HTTP ${response.status}.`); } if (!response.ok) { if (response.status === 401) loginScreen(); throw new Error(result.error || 'The action failed.'); } return result; }
