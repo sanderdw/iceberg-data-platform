@@ -2,14 +2,17 @@
 sessions and owner credentials, the marimo proxy, internal token renewal, the launcher client and both launchers."""
 
 import asyncio
+import gzip
 import json
 import threading
 import time
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 from urllib.parse import parse_qs, urlsplit
 
 import httpx
+import marimo
 import pytest
 from docker.errors import NotFound
 from fastapi.testclient import TestClient
@@ -20,7 +23,7 @@ from launcher.app import RUNTIME_LABEL, SESSION_LABEL, DockerLauncher, StartSess
 from launcher.app import create_app as create_launcher_app
 from launcher.kubernetes import KubernetesLauncher
 from notebooks_portal import api
-from notebooks_portal.app import create_app, same_origin, upstream_path
+from notebooks_portal.app import MARIMO_ASSETS, create_app, read_assets, same_origin, upstream_path
 from notebooks_portal.auth import COOKIE, IDLE_SECONDS, BrowserLogin, Caller, Credentials, Session
 from notebooks_portal.config import ROOT, Settings
 from notebooks_portal.errors import NotebooksError
@@ -28,6 +31,7 @@ from notebooks_portal.launcher_client import LauncherClient, Workspace, filespac
 from notebooks_portal.mcp_server import create_mcp
 from notebooks_portal.notebook_files import EXAMPLE_TITLES, NotebookFiles, examples
 from notebooks_portal.services import Services
+from scripts.marimo_assets import render
 
 TEAM = "team-" + "a" * 32
 OTHER_TEAM = "team-" + "b" * 32
@@ -783,7 +787,7 @@ def test_http_proxy_strips_credentials_checks_origin_and_limits_framing():
         seen.append(request)
         return httpx.Response(
             200,
-            text="ok",
+            stream=httpx.ByteStream(b"ok"),
             headers={"set-cookie": "marimo=1", "x-frame-options": "DENY", "content-security-policy": "script-src x"},
         )
 
@@ -824,6 +828,139 @@ def test_http_proxy_strips_credentials_checks_origin_and_limits_framing():
         # Someone else's session, or no sign-in, is not proxied.
         client.cookies.clear()
         assert client.get(f"/workspaces/{NB_ID}/").status_code == 401
+
+
+def proxied(marimo, bridge=None):
+    launcher = FakeLauncher()
+    launcher.workspaces[NB_ID] = workspace()
+    client = TestClient(browser_app(launcher=launcher, bridge=bridge, proxy_transport=httpx.MockTransport(marimo)))
+    client.cookies.set(COOKIE, "sid-1")
+    return client
+
+
+IMMUTABLE = "public, max-age=31536000, immutable"
+KEPT = "private, max-age=31536000, immutable"
+MARIMO_STATIC = Path(marimo.__file__).parent / "_static"
+ASSET = next(name for name in read_assets() if name.startswith("assets/index-") and name.endswith(".js"))
+
+
+def test_the_asset_list_is_the_pinned_marimos():
+    assert MARIMO_ASSETS.read_text() == render(), "Run uv run python -m scripts.marimo_assets"
+    assert len(read_assets()) > 100
+
+
+def test_proxy_passes_marimos_compressed_build_files_through_unchanged():
+    plain = (MARIMO_STATIC / ASSET).read_bytes()
+    packed = gzip.compress(plain)
+    seen = []
+
+    def upstream(request: httpx.Request):
+        seen.append(request.headers["accept-encoding"])
+        headers = {"vary": "Accept-Encoding", "etag": '"1"'}
+        if "gzip" not in seen[-1]:
+            return httpx.Response(200, stream=httpx.ByteStream(plain), headers=headers)
+        headers["content-encoding"] = "gzip"
+        return httpx.Response(200, stream=httpx.ByteStream(packed), headers=headers)
+
+    with proxied(upstream) as client:
+        url = f"/workspaces/{NB_ID}/{ASSET}"
+        with client.stream("GET", url, headers={"accept-encoding": "gzip, br"}) as res:
+            assert b"".join(res.iter_raw()) == packed
+        assert res.headers["content-encoding"] == "gzip" and res.headers["content-length"] == str(len(packed))
+        assert res.headers["vary"] == "Accept-Encoding" and res.headers["etag"] == '"1"'
+        assert res.headers["cache-control"] == KEPT
+        assert "frame-ancestors 'self'" in res.headers["content-security-policy"]
+        # A client that names no encoding is never sent one it did not ask for.
+        del client.headers["accept-encoding"]
+        res = client.get(url)
+        assert res.content == plain and res.headers["cache-control"] == KEPT
+        assert seen == ["gzip, br", "identity"]
+
+
+@pytest.mark.parametrize(
+    ("method", "path", "status", "expected"),
+    [
+        ("GET", ASSET, 200, KEPT),
+        ("GET", ASSET, 304, KEPT),
+        ("GET", ASSET, 206, "no-store"),
+        ("GET", ASSET, 303, "no-store"),
+        ("GET", ASSET, 404, "no-store"),
+        ("HEAD", ASSET, 200, "no-store"),
+        ("POST", ASSET, 200, "no-store"),
+        # The same bytes at any other address: a page, notebook output, a team file, a name that looks hashed.
+        ("GET", "", 200, "no-store"),
+        ("GET", "", 304, "no-store"),
+        ("GET", "@file/12-sales-B7hhvZxj.js", 200, "no-store"),
+        ("GET", "public/" + ASSET, 200, "no-store"),
+        ("GET", "assets/sales-B7hhvZxj.js", 200, "no-store"),
+        ("GET", "assets/sales-B7hhvZxj.js", 304, "no-store"),
+        ("GET", ASSET.replace("assets/", "assets/..%5c"), 404, "no-store"),
+        ("GET", ASSET.replace("assets/", "assets%2f..%2f"), 404, "no-store"),
+    ],
+)
+def test_browser_keeps_only_marimos_build_files(method, path, status, expected):
+    body = b"" if status == 304 or method == "HEAD" else (MARIMO_STATIC / ASSET).read_bytes()
+
+    def upstream(request: httpx.Request):
+        return httpx.Response(status, stream=httpx.ByteStream(body), headers={"cache-control": IMMUTABLE})
+
+    with proxied(upstream) as client:
+        res = client.request(method, f"/workspaces/{NB_ID}/{path}", follow_redirects=False)
+        assert (res.status_code, res.headers["cache-control"]) == (status, expected)
+
+
+@pytest.mark.parametrize("encoding", ["", "gzip"])
+def test_other_content_at_a_build_files_address_is_not_kept(encoding):
+    plain = (MARIMO_STATIC / ASSET).read_bytes()
+    pack = gzip.compress if encoding else bytes
+    for body in (pack(b"customer,revenue"), pack(plain + b" "), pack(plain)[:-2000], b""):
+
+        def upstream(request: httpx.Request, body=body):
+            headers = {"cache-control": IMMUTABLE, **({"content-encoding": encoding} if encoding else {})}
+            return httpx.Response(200, stream=httpx.ByteStream(body), headers=headers)
+
+        with proxied(upstream) as client:
+            with client.stream("GET", f"/workspaces/{NB_ID}/{ASSET}") as res:
+                assert (res.status_code, res.headers["cache-control"]) == (200, "no-store")
+                assert b"".join(res.iter_raw()) == body
+
+
+def test_a_build_file_cut_off_halfway_is_an_error_and_is_not_kept():
+    async def half():
+        yield b"export const"
+        raise httpx.ReadError("marimo is gone")
+
+    with proxied(lambda request: httpx.Response(200, content=half())) as client:
+        res = client.get(f"/workspaces/{NB_ID}/{ASSET}")
+        assert (res.status_code, res.json()["code"]) == (503, "unavailable")
+        assert res.headers["cache-control"] == "no-store"
+
+
+def test_every_build_file_request_is_authorized():
+    seen = []
+
+    def marimo(request: httpx.Request):
+        seen.append(request)
+        return httpx.Response(200, stream=httpx.ByteStream(b"ok"), headers={"cache-control": IMMUTABLE})
+
+    class Bridge(FakeBridge):
+        member = True
+
+        async def me(self, token, *, fresh=False):
+            me = await super().me(token, fresh=fresh)
+            return me if self.member else {**me, "memberships": []}
+
+    bridge = Bridge()
+    with proxied(marimo, bridge) as client:
+        url = f"/workspaces/{NB_ID}/{ASSET}"
+        assert client.get(url).status_code == 200 and len(seen) == 1
+        bridge.member = False  # Removed from the team.
+        res = client.get(url)
+        assert res.status_code in (403, 404) and res.headers["cache-control"] == "no-store"
+        client.cookies.clear()  # Signed out.
+        res = client.get(url)
+        assert res.status_code == 401 and res.headers["cache-control"] == "no-store"
+        assert len(seen) == 1
 
 
 class Upstream:
