@@ -2,6 +2,7 @@
 
 import io
 import json
+import sys
 from unittest.mock import Mock
 
 import httpx
@@ -472,6 +473,76 @@ def test_sql_worker_runner_enforces_local_filesystem_lock_and_proxy_scrubbing():
         assert uri.startswith("http://127.0.0.1:")
     finally:
         proxy.close()
+
+
+@pytest.fixture
+def fake_catalog():
+    """A catalog that answers every request, and the Authorization headers it received."""
+    import threading
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+    seen = []
+
+    class Catalog(BaseHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+
+        def do_GET(self):
+            seen.append(self.headers["Authorization"])
+            self.send_response(200)
+            self.send_header("Content-Length", "2")
+            self.end_headers()
+            self.wfile.write(b"{}")
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Catalog)
+    threading.Thread(target=server.serve_forever, args=(0.01,), daemon=True).start()
+    yield f"http://127.0.0.1:{server.server_port}/api/catalog", seen
+    server.shutdown()
+    server.server_close()
+
+
+def test_catalog_proxy_sends_the_body_without_waiting_for_an_acknowledgement(fake_catalog):
+    import socket
+
+    proxy = CatalogProxy(fake_catalog[0], {"tok": "real"}, set(), "")
+    uri = proxy.start()
+    accept, accepted = proxy._server.get_request, []
+
+    def get_request():
+        accepted.append(accept())
+        return accepted[-1]
+
+    proxy._server.get_request = get_request
+    try:
+        with httpx.Client(trust_env=False, headers={"Authorization": "Bearer tok"}) as client:
+            assert client.get(f"{uri}/v1/config").text == "{}"
+            (connection, _), = accepted
+            assert connection.getsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY)
+    finally:
+        proxy.close()
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="Only Linux wakes a listening socket that is shut down.")
+def test_catalog_proxy_closes_without_waiting_for_its_poll(monkeypatch, fake_catalog):
+    import threading
+    from http.server import ThreadingHTTPServer
+
+    # Without a poll, only close() itself can end the server.
+    serve_forever = ThreadingHTTPServer.serve_forever
+    monkeypatch.setattr(ThreadingHTTPServer, "serve_forever", lambda self: serve_forever(self, None))
+    proxy = CatalogProxy(fake_catalog[0], {"tok": "real"}, set(), "")
+    uri = proxy.start()
+    with httpx.Client(trust_env=False, headers={"Authorization": "Bearer tok"}) as client:
+        assert client.get(f"{uri}/v1/config").status_code == 200
+        closing = threading.Thread(target=proxy.close, daemon=True)
+        closing.start()
+        closing.join(10)
+        assert not closing.is_alive()
+        # The connection that is still open no longer reaches the catalog, and a new one is refused.
+        assert client.get(f"{uri}/v1/config").status_code == 403
+    assert fake_catalog[1] == ["Bearer real"]
+    with pytest.raises(httpx.ConnectError):
+        httpx.get(f"{uri}/v1/config", trust_env=False, headers={"Authorization": "Bearer tok"})
 
 
 def test_personal_catalog_tokens_are_reused_until_the_scope_changes():
