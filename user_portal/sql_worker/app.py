@@ -70,14 +70,14 @@ class Spare:
     Without a spare, or when it does not answer, the caller starts a runner for the query.
     """
 
-    # A spare that no query took ends after this long, so an unused worker holds no memory for it.
-    IDLE_SECONDS = 15 * 60
     # Start-up takes about a second; a spare that takes longer than this is given up.
     START_SECONDS = 10.0
     # A spare that has started answers at once.
     ANSWER_SECONDS = 1.0
 
-    def __init__(self):
+    def __init__(self, idle_seconds: float):
+        # A spare that no query took ends after this long, so an unused worker holds no memory for it. 0: no spare.
+        self._idle_seconds = idle_seconds
         self._runner: Runner | None = None
         self._task: asyncio.Task | None = None
         self._queries = 0
@@ -90,7 +90,7 @@ class Spare:
 
     def query_ended(self):
         self._queries -= 1
-        if self._queries == 0 and not self._closed:
+        if self._queries == 0 and self._idle_seconds > 0 and not self._closed:
             self._task = asyncio.create_task(self._keep())
 
     def _remove(self) -> Runner | None:
@@ -104,7 +104,7 @@ class Spare:
             self._runner = runner = await Runner.start("--spare")
         except OSError:
             return
-        await asyncio.sleep(self.IDLE_SECONDS)
+        await asyncio.sleep(self._idle_seconds)
         self._runner = None
         await runner.stop()
 
@@ -131,7 +131,7 @@ def create_worker_app(worker_token: str | None = None) -> FastAPI:
         raise RuntimeError("SQL_WORKER_TOKEN must be set to a secret of at least 32 characters.")
     active: dict[str, asyncio.subprocess.Process] = {}
     cancelled: set[str] = set()
-    spare = Spare()
+    spare = Spare(float(os.environ.get("SQL_SPARE_SECONDS") or 900))
 
     @asynccontextmanager
     async def lifespan(app):
@@ -173,9 +173,11 @@ def create_worker_app(worker_token: str | None = None) -> FastAPI:
             }
         finally:
             active.pop(req.queryId, None)
-            if runner:
-                await runner.stop()
-            spare.query_ended()
+            try:
+                if runner:
+                    await runner.stop()
+            finally:
+                spare.query_ended()
 
         if req.queryId in cancelled:
             cancelled.discard(req.queryId)

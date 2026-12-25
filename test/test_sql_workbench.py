@@ -669,7 +669,7 @@ def sql_worker(monkeypatch):
 
     with TestClient(app) as client:
         yield SimpleNamespace(run=run, started=started, spare_is_started=spare_is_started, client=client, token=token,
-                              Spare=worker.Spare)
+                              spare=app.state.spare, Spare=worker.Spare)
     assert all(runner.proc.returncode is not None for _, runner in started), "No runner outlives the worker."
     assert not any(Path(runner.home.name).exists() for _, runner in started)
 
@@ -789,10 +789,153 @@ def test_a_spare_is_started_only_when_no_query_is_running(sql_worker):
 
 
 def test_an_unused_spare_is_stopped(sql_worker, monkeypatch):
-    monkeypatch.setattr(sql_worker.Spare, "IDLE_SECONDS", 0.1)
+    monkeypatch.setattr(sql_worker.spare, "_idle_seconds", 0.1)
     sql_worker.run()
     _until(lambda: len(sql_worker.started) == 2 and sql_worker.started[1][1].proc.returncode is not None)
     assert sql_worker.run("SELECT 5")["rows"] == [[5]], "The next query starts its own runner."
+
+
+def test_the_spare_can_be_switched_off(sql_worker, monkeypatch):
+    monkeypatch.setattr(sql_worker.spare, "_idle_seconds", 0)
+    for query in range(3):
+        assert sql_worker.run(f"SELECT {query}")["rows"] == [[query]]
+    assert [args for args, _ in sql_worker.started] == [(), (), ()]
+
+
+STUB_RUNNER = """
+import json, pathlib, sys
+if sys.argv[1:]:
+    if not sys.stdin.readline():
+        sys.exit()
+    print("ready", flush=True)
+job = json.loads(sys.stdin.read() or "{}")
+if job:
+    with open(pathlib.Path(__file__).with_name("ran"), "a") as ran:
+        ran.write(job["queryId"] + chr(10))
+    print(json.dumps({"ok": True}))
+"""
+
+
+@pytest.mark.parametrize("spare_state", ["none", "ready", "dead", "hung"])
+@pytest.mark.parametrize("fault", ["cancel", "cancel twice", "timeout", "no process"])
+def test_a_fault_at_any_await_leaves_no_process_directory_or_count_behind(tmp_path, monkeypatch, spare_state, fault):
+    """Break a query at its first suspension, then at its second, and so on until it finishes unbroken."""
+    import asyncio
+    import tempfile
+    import types
+
+    from user_portal.sql_worker import app as worker
+
+    package = tmp_path / "code" / "user_portal" / "sql_worker"
+    package.mkdir(parents=True)
+    (package / "runner.py").write_text(STUB_RUNNER)
+    (tmp_path / "homes").mkdir()
+    monkeypatch.setattr(worker, "ROOT", tmp_path / "code")
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path / "homes"))
+    monkeypatch.setattr(worker.Spare, "START_SECONDS", 0.0)
+    monkeypatch.setattr(worker.Spare, "ANSWER_SECONDS", 0.3)
+    processes, limits = [], []
+    spawn, limit = asyncio.create_subprocess_exec, asyncio.timeout
+
+    async def recorded_spawn(*args, **kwargs):
+        if recorded_spawn.broken:
+            raise OSError("no process")
+        processes.append(await spawn(*args, **kwargs))
+        return processes[-1]
+
+    def recorded_limit(seconds):
+        limits.append(limit(seconds))
+        return limits[-1]
+
+    monkeypatch.setattr(worker.asyncio, "create_subprocess_exec", recorded_spawn)
+    monkeypatch.setattr(worker.asyncio, "timeout", recorded_limit)
+
+    @types.coroutine
+    def broken_at(coroutine, step, breaks):
+        """Run a coroutine and call `breaks` at its suspension number `step`."""
+        error = None
+        while True:
+            try:
+                waits_for = coroutine.throw(error) if error else coroutine.send(None)
+            except StopIteration as end:
+                return end.value
+            step -= 1
+            if step == 0 or (step == -1 and fault == "cancel twice"):
+                breaks()
+            error = None
+            try:
+                yield waits_for
+            except BaseException as raised:  # noqa: BLE001
+                error = raised
+
+    def job(query_id):
+        return worker.WorkerJob(**{**JOB_LIMITS, "queryId": query_id, "mode": "read", "sql": "SELECT 1",
+                                   "catalogToken": "t", "catalogUri": "u", "internalS3Endpoint": "s"})
+
+    async def attempt(step):
+        """One worker and one broken query; whether the query got as far as the fault."""
+        recorded_spawn.broken = False
+        app = worker.create_worker_app(worker_token="w" * 32)
+        run_query = next(route.endpoint for route in app.routes if route.path == "/run")
+        spare, reached = app.state.spare, []
+
+        async def spare_is_ready():
+            async with asyncio.timeout(10):
+                while not spare._runner:
+                    await asyncio.sleep(0.001)
+            return spare._runner.proc
+
+        if spare_state != "none":
+            assert (await run_query(job("warm-up")))["ok"]
+            idle = await spare_is_ready()
+            if spare_state == "dead":
+                idle.kill()
+                await idle.wait()
+            elif spare_state == "hung":
+                idle.send_signal(signal.SIGSTOP)
+
+        def breaks():
+            reached.append(step)
+            if fault.startswith("cancel"):
+                task.cancel()
+            elif fault == "timeout":
+                limits[-1].reschedule(asyncio.get_running_loop().time())
+            else:
+                recorded_spawn.broken = True
+
+        recorded_spawn.broken = fault == "no process" and step == 0
+
+        async def broken_query():
+            return await broken_at(run_query(job(f"broken-{step}")), step, breaks)
+
+        task = asyncio.create_task(broken_query())
+        (outcome,) = await asyncio.gather(task, return_exceptions=True)
+        if isinstance(outcome, dict):
+            assert outcome.get("ok") or outcome["errorCode"] == "query_timeout", outcome
+        else:
+            assert isinstance(outcome, (asyncio.CancelledError, OSError)), outcome
+
+        # The worker goes on: the next query runs, and only a new spare is left afterwards.
+        recorded_spawn.broken = False
+        assert (await run_query(job(f"next-{step}")))["ok"]
+        left = await spare_is_ready()
+        async with asyncio.timeout(10):
+            while any(proc.returncode is None for proc in processes if proc is not left):
+                await asyncio.sleep(0.001)
+        assert spare._queries == 0 and len(list((tmp_path / "homes").iterdir())) == 1
+        await spare.close()
+        assert left.returncode is not None and not list((tmp_path / "homes").iterdir())
+        return bool(reached) or step == 0
+
+    async def sweep():
+        step = 0
+        while await attempt(step):
+            step += 1
+        return step
+
+    assert asyncio.run(sweep()) > 2, "The query has several suspensions."
+    ran = (package / "ran").read_text().split()
+    assert all(ran.count(query) == 1 for query in set(ran) - {"warm-up"}), "A job runs once at most."
 
 
 def test_a_large_result_arrives_whole(sql_worker):
