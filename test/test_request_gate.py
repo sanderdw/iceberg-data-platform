@@ -1,6 +1,7 @@
 """Requests of different users run together; what must not overlap still does not."""
 
 import asyncio
+import json
 import re
 import threading
 import time
@@ -19,7 +20,7 @@ from mcp.server.auth.middleware.bearer_auth import AuthenticatedUser
 from server.mcp_auth import KeycloakVerifier
 from server.models import ServiceError, ShareInput, UserInput
 from server.polaris import PolarisProvider
-from test.conftest import members
+from test.conftest import SEMANTIC_MODEL, members
 from test.test_mcp import sign, stack  # noqa: F401 - fixture
 from test.test_oidc import ISSUER, issuer  # noqa: F401 - fixture
 from test.test_user_portal import HEADERS, login, users  # noqa: F401 - fixture
@@ -28,6 +29,7 @@ from user_portal import mcp_server
 from user_portal.app import COOKIE, SHARED_ROUTES
 from user_portal.directory import UserDirectory
 from user_portal.gate import Gate
+from user_portal.semantic.compiler import QuerySpec
 
 PAST = (datetime.now(UTC) - timedelta(minutes=1)).isoformat()
 
@@ -576,6 +578,124 @@ def test_a_token_cleared_by_a_parallel_request_is_not_sent():
     provider.token = "platform-token"
     assert provider.access_token() == "platform-token"
     provider.http.close()
+
+
+# --- What runs beside other requests only reads ---
+
+
+def sample_requests(users):  # noqa: F811 - pytest fixture
+    """One request of each kind that a shared route answers."""
+    db = {"database": users.databases[0]}
+    table = {**db, "namespace": "analytics"}
+    return {
+        ("GET", "/api/session"): [{}],
+        ("GET", "/api/workspace"): [{}],
+        ("GET", "/api/team"): [{}],
+        ("GET", "/api/contents"): [{"params": db}, {"params": table}, {"params": {"database": users.databases[2]}}],
+        ("GET", "/api/details"): [
+            {"params": {**db, "kind": "database"}}, {"params": {**table, "kind": "namespace"}},
+            {"params": {**table, "kind": "table", "name": "events"}},
+            {"params": {**table, "kind": "view", "name": "report"}},
+            {"params": {**table, "kind": "semantic-model", "name": "revenue"}},
+        ],
+        ("GET", "/api/share-teams"): [{}],
+        ("GET", "/api/received-shares"): [{}],
+        ("GET", "/api/shares"): [{"params": db}],
+        ("PATCH", "/api/environment"): [{"json": {"environment": "development"}}],
+        ("PATCH", "/api/team"): [{"json": {"team": users.teams[0]}}],
+        ("DELETE", "/api/session"): [{"json": {}}],
+    }
+
+
+def sample_reads(users):  # noqa: F811 - pytest fixture
+    """The arguments of each directory method that MCP tools call beside other requests."""
+    session = users.directory.login("alice", "correct-secret", "sample")
+    session.all_teams = True
+    model = (session, users.databases[0], ["analytics"], "revenue")
+    table = (users.databases[0], ["analytics"], "events")
+    profile = users.directory.profile(session)
+    # The share of the user's own database; the received one belongs to another team.
+    own = users.provider.create_share(ShareInput.model_validate({
+        "database": users.databases[0], "name": "own", "recipientTeam": users.teams[2], "external": False,
+        "objects": [{"kind": "table", "namespace": ["analytics"], "name": "events"}],
+    }), {"id": users.account["id"], "name": "alice"})["share"]["id"]
+    return {
+        "contents": (session, users.databases[0], ["analytics"]),
+        "details": (session, users.databases[0], ["analytics"], "table", "events"),
+        "lineage_namespace": (session, users.databases[0], ["analytics"]),
+        "lineage_table": (session, profile, *table),
+        "list_semantic_models": model[:3],
+        "load_semantic_model": model,
+        "outgoing_shares": (session, users.databases[0]),
+        "preview_request": (session, *table, None, 10),
+        "profile": (session,),
+        "received_shares": (session,),
+        "semantic_query_guide": model,
+        "semantic_query_job": (*model, QuerySpec(metrics=["event_count"])),
+        "semantic_values_job": (*model, "EVENTS.user_id"),
+        "share": (session, own),
+        "share_teams": (session,),
+    }
+
+
+def writes(users):  # noqa: F811 - pytest fixture
+    """Every change sent to Polaris since the lists were cleared, as the platform or as the user."""
+    return [(method, path) for path, method, _ in users.provider.events if method not in ("GET", "HEAD")] + [
+        (call.method, call.url.path) for call in users.calls
+        if call.method not in ("GET", "HEAD") and not call.url.path.endswith("/oauth/tokens")]
+
+
+@pytest.mark.parametrize("expired", [False, True])
+@pytest.mark.parametrize("kind", ["routes", "mcp"])
+def test_shared_requests_write_nothing_but_known_revocations(users, monkeypatch, kind, expired):  # noqa: F811
+    administrator(users)
+    document = SEMANTIC_MODEL["document"]  # Its relationship names a dataset it lacks, which no query accepts.
+    monkeypatch.setitem(document, "semantic_model",
+                        json.dumps({**json.loads(document["semantic_model"]), "relationships": []}))
+    p, known = users.provider, []
+    reads = sample_reads(users)
+    # Whoever adds a route or a method to the shared ones has to add a request here.
+    assert set(reads) == mcp_server.READS and set(sample_requests(users)) == SHARED_ROUTES
+    storage = p.storage
+
+    def check(name):
+        assert users.provider.events or users.calls or name[1] == "/api/session", name
+        # A revocation touches only the item that ended: its principal, its role, and its assignments.
+        assert all(any(id in path for id in known) for _, path in writes(users)), (name, writes(users))
+        assert bool(writes(users)) == bool(known), (name, writes(users))
+        assert storage.method_calls == [], name
+
+    def begin():
+        known.clear()
+        if expired:
+            share, = shares(users)
+            automation = p.create_automation(users.teams[0], "development", "dbt", {"id": "x", "name": "x"})[0]["id"]
+            expire(users, share)
+            p.resources["principals"][automation]["properties"]["portal.deleting"] = "true"
+            known.extend((share, automation))
+        p.events.clear()
+        users.calls.clear()
+        storage.reset_mock()
+
+    if kind == "mcp":
+        for name, arguments in reads.items():
+            begin()
+            getattr(users.directory, name)(*arguments)
+            if name in ("lineage_namespace", "lineage_table"):
+                known.clear()  # They read with the profile of the call before them.
+            check(name)
+        return
+    client = users.client
+    for route, samples in sample_requests(users).items():
+        for sample in samples:
+            login(client)
+            assert client.patch("/api/team", json={"team": users.teams[0]}, headers=HEADERS).status_code == 200
+            begin()
+            answer = client.request(*route, headers=HEADERS, **sample)
+            assert answer.status_code == (403 if users.databases[2] in sample.get("params", {}).values() else 200), route
+            if route[1] == "/api/session":
+                known.clear()  # Signing out and asking who is signed in read no share.
+            check(route)
 
 
 # --- MCP tools ---
