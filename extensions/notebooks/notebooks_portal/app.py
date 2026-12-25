@@ -5,6 +5,7 @@ import logging
 import re
 import secrets
 from contextlib import AsyncExitStack, asynccontextmanager, suppress
+from hashlib import sha256
 from pathlib import Path
 from urllib.parse import quote, urlsplit
 
@@ -48,8 +49,8 @@ CSP = (
 WORKSPACE_CSP = "frame-ancestors 'self'"
 # Characters a proxied path keeps as they are; everything else is percent-encoded.
 PATH_SAFE = "/!$&'()*+,;=:@-._~"
-# marimo's own build files, named after a hash of their content (`assets/index-B7hhvZxj.js`).
-HASHED_ASSET = re.compile(r"assets/[\w.-]*-[\w-]{8}\.[a-z0-9]+", re.ASCII)
+# The SHA-256 of every build file in the pinned marimo package, written by scripts.marimo_assets.
+MARIMO_ASSETS = Path(__file__).parent / "marimo_assets.txt"
 
 
 def validation_text(errors):
@@ -107,20 +108,20 @@ def proxy_headers(headers, workspace) -> dict[str, str]:
     return result
 
 
-def cache_control(method: str, path: str, result) -> str:
-    """Let the browser keep marimo's content-hashed build files; everything else can hold a person's data.
+def read_assets() -> dict[str, str]:
+    lines = MARIMO_ASSETS.read_text().splitlines()
+    return {name: digest for digest, name in (line.split("  ") for line in lines)}
 
-    marimo serves `assets/` from its installed package, never from the team's folder. It must also have marked
-    the file immutable itself, so an error, a redirect or an unknown name under `assets/` is never kept.
-    """
-    if (
-        method == "GET"
-        and result.status_code in (200, 304)
-        and HASHED_ASSET.fullmatch(path)
-        and "immutable" in result.headers.get("cache-control", "")
-    ):
-        return "private, max-age=31536000, immutable"
-    return "no-store"
+
+def is_marimo_asset(expected: str | None, content: bytes, encoding: str) -> bool:
+    """Whether a body is, byte for byte, the marimo build file its address names."""
+    if expected is None:
+        return False
+    try:
+        plain = httpx.Response(200, headers={"content-encoding": encoding}, content=content).content
+    except httpx.DecodingError:
+        return False
+    return sha256(plain).hexdigest() == expected
 
 
 def create_app(
@@ -136,6 +137,7 @@ def create_app(
     credentials = Credentials(login)
     mcp = create_mcp(settings, services, verifier, credentials)
     state = {"bridge": "unknown"}
+    assets = read_assets()
 
     async def check_bridge():
         for attempt in range(60):
@@ -411,7 +413,16 @@ def create_app(
                 "x-frame-options",
             }
         }
-        out_headers["cache-control"] = cache_control(request.method, path, result)
+        # A browser may keep marimo's own public build files; anything else can hold a person's data. A 304 has no
+        # body: it confirms a file the browser was allowed to keep before.
+        keep = request.method == "GET" and (
+            (result.status_code == 304 and path in assets)
+            or (
+                result.status_code == 200
+                and is_marimo_asset(assets.get(path), content, result.headers.get("content-encoding", ""))
+            )
+        )
+        out_headers["cache-control"] = "private, max-age=31536000, immutable" if keep else "no-store"
         return Response(content, status_code=result.status_code, headers=out_headers)
 
     @app.websocket("/workspaces/{session}/{path:path}")
