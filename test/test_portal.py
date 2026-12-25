@@ -95,11 +95,11 @@ def test_admin_portal_uses_the_reference_header_menus():
                 reference = (root / "contracts/bridge/v1" / menu / name).read_bytes()
                 assert (root / "public" / name).read_bytes() == reference, f"public/{name} differs from the reference"
                 assert c.get(f"/{name}").content == reference
-                assert f'"/{name}"' in c.get("/").text
+                assert f'"/{name}?v=' in c.get("/").text
         design_system = (root / "contracts/design-system/v1/design-system.css").read_bytes()
         assert c.get("/design-system.css").content == design_system
         page = c.get("/").text
-        assert page.index('"/design-system.css"') < page.index('"/apps-menu.css"') < page.index('"/style.css"')
+        assert page.index('"/design-system.css?') < page.index('"/apps-menu.css?') < page.index('"/style.css?')
 
 
 def test_login_throttle():

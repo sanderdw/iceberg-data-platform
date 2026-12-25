@@ -30,6 +30,7 @@ from server.models import (
     ShareInput,
     ShareUpdate,
 )
+from server.static_files import cache_control, page_response, static_response
 from server.validation import validation_message
 
 from . import workspace as workspace_files
@@ -328,7 +329,7 @@ def create_app(
             response = JSONResponse({"error": "The action failed. Please try again."}, status_code=502)
         response.headers.update(
             {
-                "Cache-Control": "no-store",
+                "Cache-Control": cache_control(request, response),
                 "X-Content-Type-Options": "nosniff",
                 "Referrer-Policy": "no-referrer",
             }
@@ -732,24 +733,28 @@ def create_app(
         {f"fonts/{font}.ttf": f"fonts/{font}.ttf" for font in ("doto", "space-grotesk", "space-mono")}
     )
 
-    @app.get("/{path:path}", include_in_schema=False)
-    def static(path: str):
+    def static_file(path):
         if path.startswith("sql/"):
             rel = path[len("sql/"):]
             sql_root = (PUBLIC / "sql").resolve()
             candidate = (sql_root / rel).resolve()
             if rel and candidate.is_relative_to(sql_root) and candidate.is_file():
-                return FileResponse(candidate)
+                return candidate
             raise ServiceError(404, "Not found.")
         if path not in files:
             raise ServiceError(404, "Not found.")
-        asset = PUBLIC / files[path]
         # Fonts, the icon, the API docs script, the design system and the header's menus are the administration
         # portal's; the image copies them in.
         if path.startswith("fonts/") or path in SHARED:
             shared = Path(__file__).parent.parent / "public" / files[path]
             if shared.is_file():
-                asset = shared
-        return FileResponse(asset)
+                return shared
+        return PUBLIC / files[path]
+
+    @app.api_route("/{path:path}", methods=["GET", "HEAD"], include_in_schema=False)
+    def static(path: str, request: Request):
+        if not path:
+            return page_response(request, static_file(path), static_file)
+        return static_response(request, static_file(path))
 
     return app
