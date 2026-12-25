@@ -25,7 +25,7 @@ from test.conftest import SEMANTIC_MODEL, MemoryPolaris, members
 from test.test_oidc import ISSUER, issuer  # noqa: F401 - fixture
 from test.test_user_portal import SNAPSHOT, TABLE_METADATA
 from user_portal.app import create_app
-from user_portal.directory import UserDirectory
+from user_portal.directory import LineageCache, UserDirectory
 
 ORIGIN = "http://localhost:13000"
 METADATA = {
@@ -349,6 +349,84 @@ def test_table_lineage_follows_every_producer_with_the_callers_grants(stack):
         lineage = call(stack, stack.token, "get_table_lineage", {**start, "direction": "downstream"}).structured_content
     assert lineage["truncated"] and lineage["searched"]["complete"] is False
     assert "may be missing downstream" in lineage["notes"][0]
+
+
+def test_table_lineage_reads_an_unchanged_table_only_once_but_asks_polaris_every_time(stack):
+    own, _ = lineage_catalog(stack)
+    plain = stack.directory.http
+    revoked, versions = set(), {}
+
+    def wire(request):
+        # Polaris: the caller's grants first, then the ETag of the current metadata file.
+        response = plain.send(request)
+        table = request.url.path.rpartition("/tables/")[2]
+        if table == request.url.path or response.is_error:
+            return response
+        if table in revoked:
+            return httpx.Response(403, json={})
+        etag = f'W/"{table}-{versions.get(table, 1)}"'
+        if request.headers.get("If-None-Match") == etag:
+            return httpx.Response(304, headers={"ETag": etag})
+        body = response.json()
+        if table in versions:
+            body["metadata"]["properties"] = versions[table]
+        return httpx.Response(200, json={**body, "config": {"s3.secret-access-key": "hidden-storage-secret"}},
+                              headers={"ETag": etag})
+
+    stack.directory.http = httpx.Client(transport=httpx.MockTransport(wire))
+    where = {"database": own, "namespace": ["bronze"], "table": "energy_readings", "direction": "both"}
+
+    def read():
+        """The lineage, and the ETag each table was asked with."""
+        stack.calls.clear()
+        result = call(stack, stack.token, "get_table_lineage", where)
+        return result, {r.url.path.rpartition("/")[2]: r.headers.get("If-None-Match")
+                        for r in stack.calls if "/tables/" in r.url.path}
+
+    first, asked = read()
+    assert set(asked.values()) == {None} and len(asked) == 4
+    again, asked = read()
+    assert again.structured_content == first.structured_content and len(first.structured_content["nodes"]) == 5
+    assert asked == {name: f'W/"{name}-1"' for name in asked} and len(asked) == 4
+
+    # A table that was written, or dropped and created again, under the same name.
+    versions["daily_gas_weather"] = {}
+    changed = read()[0].structured_content
+    assert [n["name"] for n in changed["nodes"] if n["kind"] == "table"] == ["energy_readings", "daily_energy_weather"]
+    del versions["daily_gas_weather"]
+    assert read()[0].structured_content == first.structured_content
+
+    # What Polaris no longer lets the caller read is gone at once, although its lineage is known.
+    revoked.add("daily_energy_weather")
+    assert [n["name"] for n in read()[0].structured_content["nodes"] if n["kind"] == "table"] == ["energy_readings"]
+    revoked.add("energy_readings")
+    result, _ = read()
+    assert result.is_error and "not available with your permissions" in text(result)
+
+    # Someone without the database never gets as far as Polaris or the known lineage.
+    stack.calls.clear()
+    session = SimpleNamespace(token=stack.token, token_until=float("inf"))
+    nobody = {"databases": [], "sharedDatabases": [
+        {"id": own, "shared": True, "sharedObjects": [{"kind": "table", "namespace": ["gold"], "name": "other"}]}]}
+    assert stack.directory.lineage_table(session, nobody, own, ["gold"], "daily_gas_weather") is None
+    assert not stack.calls
+
+    kept = repr(stack.directory.lineages._entries)
+    assert "daily_gas_weather" in kept and stack.token not in kept and "hidden-storage-secret" not in kept
+
+
+def test_known_lineage_is_bounded(monkeypatch):
+    monkeypatch.setattr(LineageCache, "ENTRIES", 2)
+    cache = LineageCache()
+    cache.put("a", "1", "{}")
+    cache.put("b", "1", "{}")
+    assert cache.get("a") == ("1", "{}")
+    cache.put("c", "1", "{}")
+    assert cache.get("b") == (None, None) and cache.get("a") == cache.get("c") == ("1", "{}")
+    # A version that is too large or has no ETag replaces the older one with nothing.
+    cache.put("a", "2", "x" * (LineageCache.SIZE + 1))
+    cache.put("c", None, "{}")
+    assert cache.get("a") == cache.get("c") == (None, None)
 
 
 def test_table_lineage_refuses_what_the_caller_cannot_read(stack):
