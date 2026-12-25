@@ -604,9 +604,9 @@ class UserDirectory:
         `resolve`; Polaris then applies the caller's own grants. The details never leave this method
         for a table the caller cannot read.
 
-        Polaris checks those grants before it compares the ETag, so its 304 says that this caller may read
-        the table and that the lineage parsed from the same metadata still holds. That skips the expensive part of a
-        load: storage credentials and the metadata file.
+        Polaris checks those grants before it compares the ETag, so a 304 says that this caller may read the
+        table and that the lineage parsed from the same metadata still holds. It costs Polaris no storage
+        credentials and no read of the metadata file, which make up most of a load.
         """
         info = next((d for d in [*profile["databases"], *profile["sharedDatabases"]] if d["id"] == database), None)
         if info is None or (info.get("shared") and not any(
