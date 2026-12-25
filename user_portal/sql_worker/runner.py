@@ -606,7 +606,9 @@ if __name__ == "__main__":
         cpu = payload.timeout * payload.threads + 30
         resource.setrlimit(resource.RLIMIT_CPU, (cpu, cpu))
         result = run_job(payload, warm)
-        print(json.dumps(result, separators=(",", ":")))
+        print(json.dumps(result, separators=(",", ":")), flush=True)
+        # run_job has closed DuckDB and the proxy. Python's own teardown would add 0.1 to 0.2 s to every query.
+        os._exit(0)
     except Exception as exc:  # noqa: BLE001
         err = {"ok": False, "error": f"Worker startup error ({type(exc).__name__}).", "errorCode": "worker_error"}
         print(json.dumps(err))

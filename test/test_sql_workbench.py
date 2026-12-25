@@ -781,6 +781,14 @@ def test_an_unused_spare_is_stopped(sql_worker, monkeypatch):
     assert sql_worker.run("SELECT 5")["rows"] == [[5]], "The next query starts its own runner."
 
 
+def test_a_large_result_arrives_whole(sql_worker):
+    # The runner ends without Python's teardown, so it must have written everything itself.
+    for _ in ("new runner", "spare"):
+        rows = sql_worker.run("SELECT i, repeat('x', 1000) FROM range(5000) t(i)", limit=5000)["rows"]
+        assert len(rows) == 5000 and rows[-1] == [4999, "x" * 1000]
+        _until(lambda: sql_worker.started[-1][0] == ("--spare",))
+
+
 def test_a_spare_ends_when_its_worker_is_gone():
     ended = subprocess.run([sys.executable, "-m", "user_portal.sql_worker.runner", "--spare"], input=b"",
                            capture_output=True, timeout=30, check=False)
