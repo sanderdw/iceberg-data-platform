@@ -159,9 +159,9 @@ export function ObjectDrawer({
 
             {expert && details.snapshots.length > 0 && (
               <div className="drawer-section">
-                <h4>Snapshots ({details.snapshots.length})</h4>
+                <h4>Snapshots ({details.snapshotCount})</h4>
                 <div className="snapshot-list">
-                  {details.snapshots.slice(0, 12).map((snap) => (
+                  {details.snapshots.map((snap) => (
                     <div className="snapshot-item" key={snap.id}>
                       <div>
                         <div className="mono tiny">

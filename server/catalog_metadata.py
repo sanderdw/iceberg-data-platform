@@ -132,6 +132,14 @@ def row_count(snapshot):
     return max(total - position, 0)
 
 
+def newest_first(snapshots):
+    """Snapshots from new to old. Iceberg doesn't define the order of the list, so not every writer keeps it.
+
+    Format v1 has no sequence numbers and falls back to the commit time, then to the list's own order.
+    """
+    return sorted(snapshots, key=lambda s: (s.get("sequence-number") or 0, s.get("timestamp-ms") or 0))[::-1]
+
+
 def identifier(value):
     return str(value) if value is not None else None
 
@@ -246,7 +254,7 @@ def object_details(kind, loaded, extensions=None):
                         if k == "operation" or k.startswith(("total-", "added-", "deleted-", "removed-"))
                     },
                 }
-                for s in reversed(metadata.get("snapshots", []))
+                for s in newest_first(metadata.get("snapshots", []))
             ],
             "history": [
                 {"snapshotId": str(h["snapshot-id"]), "timestamp": h["timestamp-ms"]}

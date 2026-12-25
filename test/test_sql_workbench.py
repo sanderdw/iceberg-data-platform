@@ -1,19 +1,23 @@
 """Core SQL Workbench tests: parser, RustFS saved-query store, user_portal REST/MCP API, and worker hardening."""
 
+import asyncio
 import io
 import json
+from types import SimpleNamespace
 from unittest.mock import Mock
 
 import httpx
 import pytest
 from fastapi.testclient import TestClient
 
+from server.catalog_metadata import object_details
 from server.models import DatabaseInput, ServiceError, TeamInput, UserInput
 from test.conftest import HEADERS, MemoryPolaris, members
 from test.test_user_portal import TABLE_METADATA
 from user_portal.app import create_app
 from user_portal.directory import UserDirectory
 from user_portal.sql.parser import parse_statements
+from user_portal.sql.service import SqlService
 from user_portal.sql.store import (
     RustFsSavedQueryBackend,
     SqlStore,
@@ -259,6 +263,29 @@ def test_deleting_a_team_deletes_its_saved_queries():
     assert len(store.list_saved_queries(other, "development")) == 1
 
 
+def test_the_drawer_gets_the_newest_snapshots_and_the_count_of_all():
+    # 1,000 snapshots in an order the format allows, with ids beyond 2^53 and one commit time for all.
+    snapshots = [{"snapshot-id": 2**62 + i, "sequence-number": i, "timestamp-ms": 1700000000000,
+                  "summary": {"operation": "append", "total-records": str(i)}} for i in range(1, 1001)]
+    metadata = {**TABLE_METADATA, "snapshots": snapshots[500:] + snapshots[:500], "current-snapshot-id": 2**62 + 1000,
+                "refs": {"main": {"snapshot-id": 2**62 + 1000, "type": "branch"},
+                         "first": {"snapshot-id": 2**62 + 1, "type": "tag"}}}
+    db = {"id": "db-1", "name": "grid", "sqlName": "grid"}
+
+    class Directory:
+        def details(self, session, database, namespace, kind, name):
+            return object_details(kind, {"metadata": metadata})
+
+    service = SqlService(Directory(), SqlStore(), FakeSqlExecutor())
+    service._context = lambda *args: (SimpleNamespace(), None, None, [db], [])
+    found = asyncio.run(service.describe_object(None, database="grid", namespace=["raw"], name="t", kind="table"))
+    assert [s["id"] for s in found["snapshots"]] == [str(2**62 + i) for i in range(1000, 988, -1)]
+    assert [s["current"] for s in found["snapshots"]] == [True] + [False] * 11
+    assert found["snapshotCount"] == 1000 and found["rowCount"] == 1000
+    # A tag on a snapshot outside the 12 stays listed.
+    assert found["refs"][1] == {"name": "first", "type": "tag", "snapshotId": str(2**62 + 1)}
+
+
 def test_user_portal_sql_api_end_to_end():
     p = MemoryPolaris()
     p.http = Mock()
@@ -313,6 +340,7 @@ def test_user_portal_sql_api_end_to_end():
         assert obj.json()["rowCount"] == 3
         assert obj.json()["snapshots"] == [{"id": "9007199254740993", "timestampMs": 1700000000000,
                                             "operation": "append", "rowCount": 3, "current": True}]
+        assert obj.json()["snapshotCount"] == 1
 
         # Reader denied write mode & DML
         assert client.post(

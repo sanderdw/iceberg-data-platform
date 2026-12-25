@@ -21,6 +21,7 @@ WRITERS = {"writer", "admin", "bucket-admin"}
 SAVED_NAME = re.compile(r"^[A-Za-z0-9 ._/\-]{1,80}$")
 MAX_NAMESPACES = 200
 TREE_TTL = 30.0
+DRAWER_SNAPSHOTS = 12  # A table loaded every 15 minutes has 1,000 snapshots in 10 days.
 # A cached catalog token is used until this many seconds before it expires.
 TOKEN_MARGIN = 120
 # DuckDB's own catalogs: a database with one of these names gets a suffix in SQL.
@@ -269,7 +270,7 @@ class SqlService:
                     ("fileBytes", "total-files-size"),
                 ) if key in (s.get("summary") or {})},
             }
-            for s in (raw.get("snapshots") or [])
+            for s in (raw.get("snapshots") or [])[:DRAWER_SNAPSHOTS]
         ]
         refs = [
             {
@@ -297,6 +298,7 @@ class SqlService:
             "columns": columns,
             "rowCount": raw.get("rowCount"),
             "snapshots": snapshots,
+            "snapshotCount": len(raw.get("snapshots") or []),
             "refs": refs,
             "producer": raw.get("producer"),
             "viewSql": chosen_sql.get("sql") if chosen_sql else None,

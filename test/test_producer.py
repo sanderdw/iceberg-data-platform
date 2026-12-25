@@ -88,3 +88,17 @@ def test_table_details_count_the_live_rows_of_the_current_snapshot():
     assert object_details("table", loaded)["rowCount"] == 10
     loaded["metadata"].update({"current-snapshot-id": -1, "snapshots": []})
     assert object_details("table", loaded)["rowCount"] == 0
+
+
+def test_snapshots_are_listed_newest_first_whatever_the_order_of_the_metadata():
+    def ids(*snapshots):
+        loaded = {"metadata": {"current-snapshot-id": -1, "snapshots": [
+            {"snapshot-id": i, "sequence-number": sequence, "timestamp-ms": at} for i, sequence, at in snapshots]}}
+        return [s["id"] for s in object_details("table", loaded)["snapshots"]]
+
+    # The sequence number decides, also when a writer's clock ran behind.
+    assert ids((1, 3, 100), (2, 1, 300), (3, 2, 200)) == ["1", "3", "2"]
+    # Format v1 has none: the commit time decides, then the list's own order.
+    assert ids((1, None, 200), (2, None, 100), (3, None, 200)) == ["3", "1", "2"]
+    # A table upgraded from v1 keeps its old snapshots last.
+    assert ids((1, 1, 100), (2, None, 200)) == ["1", "2"]
