@@ -240,13 +240,13 @@ class SqlService:
     ) -> dict:
         if kind not in ("table", "view"):
             raise ServiceError(422, "Object kind must be 'table' or 'view'.")
-        scoped, _, _, owned, shared = await run_in_threadpool(self._context, session, team, environment)
+        scoped, profile, _, owned, shared = await run_in_threadpool(self._context, session, team, environment)
         all_dbs = [*owned, *shared]
         target = next((d for d in all_dbs if database in (d["id"], d["sqlName"], d["name"])), None)
         if not target:
             raise ServiceError(404, f"Database '{database}' is not available in this team and environment.")
         is_shared = target in shared
-        raw = await run_in_threadpool(self.directory.details, scoped, target["id"], namespace, kind, name)
+        raw = await run_in_threadpool(self.directory.details, scoped, target["id"], namespace, kind, name, profile)
         columns = [
             {
                 "name": c.get("name", ""),

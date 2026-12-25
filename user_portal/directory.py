@@ -259,8 +259,16 @@ class UserDirectory:
             if id in extensions.TEAM_ENVIRONMENTS or id in enabled
         ]
 
-    def database(self, session, database, profile=None):
-        profile = profile or self.profile(session)
+    def database(self, session, database, fresh_profile=None):
+        """The database, when it is available in the session's team and environment.
+
+        `fresh_profile` is `profile(session)`, read a moment ago for this same check. Pass it on only within
+        one phase of one request, and never keep it: after a worker has run, or in the next request, leave it
+        out so that access is read from Polaris again.
+        """
+        profile = fresh_profile or self.profile(session)
+        if profile["user"]["id"] != session.user_id:
+            raise ValueError("This profile belongs to another user.")
         result = next(
             (
                 d
@@ -328,9 +336,9 @@ class UserDirectory:
             "limits": {"shares": MAX_SHARES, "objects": 50},
         }
 
-    def semantic_model_tables(self, session, database, namespace, name):
+    def semantic_model_tables(self, session, fresh_profile, database, namespace, name):
         """The Iceberg tables that a semantic model's datasets read, each once."""
-        detail = self.details(session, database, namespace, "semantic-model", name)
+        detail = self.details(session, database, namespace, "semantic-model", name, fresh_profile)
         tables = {}
         for dataset in (detail["model"] or {}).get("datasets", []):
             if dataset["table"]:
@@ -349,9 +357,11 @@ class UserDirectory:
         objects = [o.model_dump() for o in data.objects]
         selected = {(o["kind"], tuple(o["namespace"]), o["name"]) for o in objects}
         added, warnings = [], []
-        for model in [o for o in objects if o["kind"] == "semantic-model"]:
+        models = [o for o in objects if o["kind"] == "semantic-model"]
+        profile = self.profile(session) if models else None
+        for model in models:
             try:
-                tables = self.semantic_model_tables(session, database, model["namespace"], model["name"])
+                tables = self.semantic_model_tables(session, profile, database, model["namespace"], model["name"])
             except ServiceError as exc:
                 if exc.status not in (403, 404, 406):
                     raise
@@ -485,15 +495,15 @@ class UserDirectory:
             [{"name": m["name"], "namespace": m["namespace"]} for m in items], key=lambda m: m["name"]
         )
 
-    def list_semantic_models(self, session, database, namespace):
+    def list_semantic_models(self, session, database, namespace, fresh_profile=None):
         """The semantic models of one namespace, after the same access check as `contents`."""
-        info = self.database(session, database)
+        info = self.database(session, database, fresh_profile)
         if info.get("shared"):
             return shared_objects(info, "semantic-model", namespace)
         return self.semantic_models(session, database, namespace)
 
-    def contents(self, session, database, namespace):
-        info = self.database(session, database)
+    def contents(self, session, database, namespace, fresh_profile=None):
+        info = self.database(session, database, fresh_profile)
         if info.get("shared"):
             objects = info["sharedObjects"]
             children = sorted({tuple(o["namespace"][:len(namespace) + 1]) for o in objects
@@ -529,8 +539,8 @@ class UserDirectory:
             result["semanticModels"] = self.semantic_models(session, database, namespace)
         return result
 
-    def details(self, session, database, namespace, kind, name=None):
-        database_info = self.database(session, database)
+    def details(self, session, database, namespace, kind, name=None, fresh_profile=None):
+        database_info = self.database(session, database, fresh_profile)
         if kind == "database":
             return {
                 "kind": kind,
@@ -609,9 +619,9 @@ class UserDirectory:
         path = f"/api/catalog/polaris/v1/{enc(database)}/namespaces/{enc(chr(31).join(namespace))}/semantic-models"
         return path + (f"/{enc(name)}" if name else "")
 
-    def load_semantic_model(self, session, database, namespace, name):
+    def load_semantic_model(self, session, database, namespace, name, fresh_profile=None):
         """The model as Polaris stores it, after the same access check as `details`."""
-        info = self.database(session, database)
+        info = self.database(session, database, fresh_profile)
         if info.get("shared") and not any(
             o["kind"] == "semantic-model" and o["namespace"] == namespace and o["name"] == name
             for o in info["sharedObjects"]
@@ -625,7 +635,7 @@ class UserDirectory:
         targets = [(d.get("name"), *target) for d in rules.dicts(model.get("datasets"))
                    if (target := ossie.dataset_target(d.get("source")))]
         docs, missing = {}, []
-        schemas, unreadable = self.semantic_tables(session, database, targets, docs, missing)
+        schemas, unreadable = self.semantic_tables(session, self.profile(session), database, targets, docs, missing)
         # Descriptions a model leaves out come from the table comment and column docs (dbt writes both).
         model = rules.inherit_descriptions(model, docs)
         model, warnings = rules.validate(model, {name: set(columns) for name, columns in schemas.items()})
@@ -668,10 +678,10 @@ class UserDirectory:
         self.send(session, "DELETE", self.semantic_model_path(database, namespace, name))
         return {"deleted": True, "model": name, "namespace": namespace}
 
-    def semantic_query_guide(self, session, database, namespace, name):
+    def semantic_query_guide(self, session, fresh_profile, database, namespace, name):
         """What query_semantic_model can answer: each metric's dataset and the dimensions reachable from it."""
         try:
-            model = ossie.parse(self.load_semantic_model(session, database, namespace, name))
+            model = ossie.parse(self.load_semantic_model(session, database, namespace, name, fresh_profile))
         except SemanticError as exc:
             return {"metrics": {}, "dimensions": {}, "problems": [str(exc)]}
         homes, problems = {}, []
@@ -684,7 +694,7 @@ class UserDirectory:
                 "dimensions": {home: compiler.reachable(model, home) for home in sorted({h for h in homes.values() if h})},
                 "problems": problems}
 
-    def semantic_tables(self, session, database, targets, docs=None, missing=None):
+    def semantic_tables(self, session, fresh_profile, database, targets, docs=None, missing=None):
         """{dataset: {column: Iceberg type}} for `(dataset, namespace, table)` targets, and the tables not readable.
 
         With a `docs` dict, also collects each dataset's table comment and column docs into it; with a
@@ -693,7 +703,7 @@ class UserDirectory:
         schemas, unreadable = {}, []
         for dataset, namespace, table in targets:
             try:
-                found = self.details(session, database, list(namespace), "table", table)
+                found = self.details(session, database, list(namespace), "table", table, fresh_profile)
             except ServiceError as exc:
                 if exc.status not in (403, 404):
                     raise
@@ -716,26 +726,38 @@ class UserDirectory:
                 "s3Endpoint": self.s3_endpoint, "bindings": compiled.bindings, "sql": compiled.sql,
                 "params": compiled.params, "limit": compiled.limit}
 
-    def semantic_query_job(self, session, database, namespace, name, spec, max_rows=200):
+    def semantic_plan(self, session, fresh_profile, database, model, fields, compile):
+        """The compiled query and its job, after reading every table it binds as the user, and no other table.
+
+        Only the types of the `fields` it selects or filters shape the SQL, so those tables are read first.
+        The rest, the metric's own and those a join passes through, are known once the SQL is compiled.
+        """
+        def tables(names):
+            return self.semantic_tables(session, fresh_profile, database, [
+                (d.name, d.namespace, d.table) for d in model.datasets if d.name in names])
+
+        named = {d.name for f in fields if (d := model.dataset(f.partition(".")[0]))}
+        schemas, unreadable = tables(named)
+        compiled = compile(schemas)
+        _, others = tables({b["view"] for b in compiled.bindings} - named)
+        return compiled, self.semantic_job(session, database, compiled, [*unreadable, *others])
+
+    def semantic_query_job(self, session, fresh_profile, database, namespace, name, spec, max_rows=200):
         """Compile a governed query from the stored model, to run as the user in a worker process."""
-        loaded = self.load_semantic_model(session, database, namespace, name)
-        model = ossie.parse(loaded)
-        schemas, unreadable = self.semantic_tables(
-            session, database, [(d.name, d.namespace, d.table) for d in model.datasets])
-        compiled = compiler.compile_query(model, schemas, spec, max_rows)
-        return model, compiled, self.semantic_job(session, database, compiled, unreadable)
+        model = ossie.parse(self.load_semantic_model(session, database, namespace, name, fresh_profile))
+        fields = [f.field for f in [*spec.dimensions, *spec.filters] if f.field]
+        compiled, job = self.semantic_plan(session, fresh_profile, database, model, fields,
+                                           lambda schemas: compiler.compile_query(model, schemas, spec, max_rows))
+        return model, compiled, job
 
-    def semantic_values_job(self, session, database, namespace, name, field, search=None, limit=50):
+    def semantic_values_job(self, session, fresh_profile, database, namespace, name, field, search=None, limit=50):
         """Compile a lookup of one dimension's distinct values, to run as the user in a worker process."""
-        model = ossie.parse(self.load_semantic_model(session, database, namespace, name))
-        wanted = field.partition(".")[0]
-        schemas, unreadable = self.semantic_tables(
-            session, database, [(d.name, d.namespace, d.table) for d in model.datasets if d.name == wanted])
-        compiled = compiler.compile_values(model, schemas, field, search, limit)
-        return compiled, self.semantic_job(session, database, compiled, unreadable)
+        model = ossie.parse(self.load_semantic_model(session, database, namespace, name, fresh_profile))
+        return self.semantic_plan(session, fresh_profile, database, model, [field],
+                                  lambda schemas: compiler.compile_values(model, schemas, field, search, limit))
 
-    def preview_request(self, session, database, namespace, name, snapshot_id, limit):
-        details = self.details(session, database, namespace, "table", name)
+    def preview_request(self, session, database, namespace, name, snapshot_id, limit, fresh_profile=None):
+        details = self.details(session, database, namespace, "table", name, fresh_profile)
         selected = snapshot_id or details["currentSnapshotId"]
         if selected is not None and selected not in {s["id"] for s in details["snapshots"]}:
             raise ServiceError(404, "This snapshot is no longer available. Refresh the table.")

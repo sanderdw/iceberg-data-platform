@@ -305,10 +305,12 @@ def test_user_portal_sql_api_end_to_end():
         assert tree.status_code == 200
         assert tree.json()["databases"][0]["namespaces"][0]["tables"] == ["substations"]
 
+        directory.profile = Mock(side_effect=directory.profile)
         obj = client.get(
             "/api/sql/catalog/objects?database=grid_assets&namespace=raw&name=substations&kind=table"
         )
         assert obj.status_code == 200 and obj.json()["columns"][0]["name"] == "id"
+        assert directory.profile.call_count == 1
         # The drawer's snapshots carry their operation, time and live row count.
         assert obj.json()["rowCount"] == 3
         assert obj.json()["snapshots"] == [{"id": "9007199254740993", "timestampMs": 1700000000000,
