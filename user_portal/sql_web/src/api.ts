@@ -81,6 +81,7 @@ export type ObjectDetails = {
   formatVersion: number | null;
   description: string | null;
   columns: { name: string; type: string; nullable: boolean; doc: string | null }[];
+  /** The newest 12, newest first; `snapshotCount` counts them all. */
   snapshots: {
     id: string;
     timestampMs: number | null;
@@ -92,6 +93,7 @@ export type ObjectDetails = {
     deleteFiles?: string;
     fileBytes?: string;
   }[];
+  snapshotCount: number;
   /** The table's live row count; null for a view, or when it can't be told from metadata. */
   rowCount?: number | null;
   refs: { name: string; type: string | null; snapshotId: string | null }[];
