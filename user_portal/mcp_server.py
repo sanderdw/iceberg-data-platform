@@ -255,6 +255,16 @@ def create_mcp(directory, oidc, *, lock, previews, query_wait=15.0, sql_service=
             session.team, session.environment = record["team"], record["environment"]
         return session, profile
 
+    async def still_readable(session, database, namespace, model, bindings):
+        """Revocation while a governed query ran discards the result, as for previews.
+
+        Reads access again, for the model and every table the query read, so it takes no profile.
+        """
+        profile = await query(directory.profile, session)
+        await query(directory.load_semantic_model, session, database, namespace, model, profile)
+        for b in bindings:
+            await query(directory.details, session, database, b["namespace"], "table", b["table"], profile)
+
     def namespace_parts(namespace, *names):
         try:
             validate_namespace(namespace)
@@ -470,8 +480,7 @@ def create_mcp(directory, oidc, *, lock, previews, query_wait=15.0, sql_service=
             _, compiled, job = await query(directory.semantic_query_job, session, profile, database, parts, model,
                                            spec, QUERY_ROWS)
             out = await call(run_preview, job, "user_portal.semantic.worker", "Query")
-            # Revocation while reading discards the result, as for previews.
-            await query(directory.load_semantic_model, session, database, parts, model)
+            await still_readable(session, database, parts, model, compiled.bindings)
         return {
             "model": {"database": database, "namespace": parts, "name": model},
             "columns": compiled.columns, "rows": out["rows"], "rowCount": len(out["rows"]),
@@ -496,8 +505,7 @@ def create_mcp(directory, oidc, *, lock, previews, query_wait=15.0, sql_service=
             compiled, job = await query(directory.semantic_values_job, session, profile, database, parts, model,
                                         field, search, limit)
             out = await call(run_preview, job, "user_portal.semantic.worker", "Query")
-            # Revocation while reading discards the result, as for previews.
-            await query(directory.load_semantic_model, session, database, parts, model)
+            await still_readable(session, database, parts, model, compiled.bindings)
         return {
             "model": {"database": database, "namespace": parts, "name": model}, "field": field,
             "values": [{"value": value, "rows": rows} for value, rows in out["rows"]],

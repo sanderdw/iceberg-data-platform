@@ -21,7 +21,7 @@ from mcp.server.auth.middleware.auth_context import auth_context_var
 from mcp.server.auth.middleware.bearer_auth import AuthenticatedUser
 
 from server.mcp_auth import MCP_MAX_BODY, KeycloakVerifier, protected_resource
-from server.models import DatabaseInput, ServiceError, TeamInput, UserInput
+from server.models import DatabaseInput, ServiceError, ShareUpdate, TeamInput, UserInput
 from test.conftest import SEMANTIC_MODEL, MemoryPolaris, members
 from test.test_oidc import ISSUER, issuer  # noqa: F401 - fixture
 from test.test_user_portal import SNAPSHOT, TABLE_METADATA
@@ -701,6 +701,20 @@ def test_an_outage_of_a_table_fails_only_the_queries_that_bind_it(stack, star):
     result = call(stack, stack.token, "query_semantic_model", {
         **where, "dimensions": [{"field": "DIM4.event", "grain": "day"}]})
     assert result.is_error and "no day grain" in text(result)
+
+
+@pytest.mark.parametrize("table", ["dim4", "events", "dim3"])
+@pytest.mark.parametrize("change", ["no longer shared", "no longer granted"])
+def test_a_table_lost_while_a_query_runs_discards_its_result(stack, star, table, change):
+    database, share = share_star(stack)
+    rest = ShareUpdate.model_validate({"objects": [
+        {"kind": "semantic-model", "namespace": ["analytics"], "name": "star"},
+        *({"kind": "table", "namespace": ["analytics"], "name": t} for t in STAR_TABLES if t != table)]})
+    star.during.append({"no longer shared": lambda: stack.provider.update_share(share, rest),
+                        "no longer granted": lambda: star.broken.update({table: 403})}[change])
+    result = call(stack, stack.token, "query_semantic_model", {
+        "database": database, "namespace": ["analytics"], **STAR_QUERY, "dimensions": [{"field": "DIM4.event"}]})
+    assert "worker" in star.log and result.is_error and "door" not in text(result)
 
 
 def test_owned_and_received_databases_combine_over_all_teams_of_the_caller(stack, star):
