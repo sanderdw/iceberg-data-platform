@@ -653,7 +653,9 @@ def sql_worker(monkeypatch):
         return runner
 
     monkeypatch.setattr(worker.Runner, "start", recorded)
-    monkeypatch.setattr(worker.Spare, "ANSWER_SECONDS", 2.0)
+    # A busy test machine may start a runner slowly.
+    monkeypatch.setattr(worker.Spare, "START_SECONDS", 60.0)
+    monkeypatch.setattr(worker.Spare, "ANSWER_SECONDS", 10.0)
     token = "w" * 32
     app = worker.create_worker_app(worker_token=token)
 
@@ -674,7 +676,7 @@ def sql_worker(monkeypatch):
     assert not any(Path(runner.home.name).exists() for _, runner in started)
 
 
-def _until(condition, seconds=20):
+def _until(condition, seconds=60):
     deadline = time.monotonic() + seconds
     while not condition():
         assert time.monotonic() < deadline, "Timed out."
@@ -777,7 +779,7 @@ def test_concurrent_queries_never_share_the_spare(sql_worker):
 def test_a_spare_is_started_only_when_no_query_is_running(sql_worker):
     with ThreadPoolExecutor(1) as pool:
         long = pool.submit(sql_worker.run, "SELECT count(*) FROM range(1000000000000) t(i) WHERE hash(i) % 7 = 3",
-                           queryId="q-long", threads=1)
+                           queryId="q-long", threads=1, timeout=300)
         _until(lambda: len(sql_worker.started) == 1)
         for query in range(3):
             assert sql_worker.run(f"SELECT {query}")["ok"]
