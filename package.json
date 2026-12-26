@@ -29,7 +29,7 @@
     "promo:render": "node scripts/promo-render.mjs"
   },
   "devDependencies": {
-    "@playwright/test": "1.66.0"
+    "@playwright/test": "1.66.1"
   },
   "license": "Apache-2.0"
 }
