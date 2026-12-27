@@ -4,7 +4,7 @@ How the [Ingestion (dlt)](../ingestion.md) extension is built. Its source is in 
 
 | | |
 | --- | --- |
-| Engine | dlt 1.31 (Apache-2.0) with its Iceberg destination, PyIceberg, Polaris REST catalog |
+| Engine | dlt (Apache-2.0) with its Iceberg destination, PyIceberg, Polaris REST catalog |
 | API | [OpenAPI contract](https://github.com/sanderdw/iceberg-data-platform/blob/main/extensions/ingestion/contracts/ingestion-api/v1/openapi.yaml) |
 | Agent skill | [`skills/ingestion/SKILL.md`](https://github.com/sanderdw/iceberg-data-platform/blob/main/extensions/ingestion/skills/ingestion/SKILL.md) |
 

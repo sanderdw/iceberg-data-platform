@@ -156,14 +156,32 @@ class BridgeClient:
             self._automation = (now + 15, items)
         return self._automation[1]
 
-    async def principal_for(self, team, environment):
-        for item in await self.automation():
-            if item["team"] == team and item["environment"] == environment and item["status"] == "active":
-                return item
+    async def principals_for(self, environments):
+        """The active principal per (team, environment), for one request that needs those `environments`. One read
+        serves them all, and never another request: it starts after this one did."""
+        found = self.active(await self.automation())
+        if environments <= found.keys():
+            return found
         # A team administrator may have enabled it seconds ago.
-        for item in await self.automation(fresh=True):
-            if item["team"] == team and item["environment"] == environment and item["status"] == "active":
-                return item
+        try:
+            return self.active(await self.automation(fresh=True))
+        except MaintenanceError:
+            if environments.isdisjoint(found):
+                raise
+            return found
+
+    @staticmethod
+    def active(items):
+        found = {}
+        for item in items:
+            if item["status"] == "active":
+                found.setdefault((item["team"], item["environment"]), item)
+        return found
+
+    async def principal_for(self, team, environment):
+        principal = (await self.principals_for({(team, environment)})).get((team, environment))
+        if principal:
+            return principal
         raise MaintenanceError(409, f"Maintenance is not enabled for {environment} in this team. A team "
                             "administrator enables it with enable_environment.", "environment_not_enabled")
 

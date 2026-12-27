@@ -45,6 +45,10 @@ CREATE TABLE IF NOT EXISTS tables (
 );
 """
 
+# A run as lists read it: without each table's results, which can be megabytes per run and which SQLite drops much
+# faster than Python parses them.
+LISTED_RUN = ("id, database, team, environment, kind, dry_run, tables, status, triggered_by, agent, schedule, "
+              "created_at, started_at, finished_at, exit_code, json_remove(summary, '$.tables') AS summary, error")
 JSON_FIELDS = ("types", "tables", "summary", "health", "policies", "last_actions")
 
 
@@ -173,17 +177,19 @@ class Store:
         return decode(self.one("SELECT * FROM runs WHERE id = ?", id))
 
     def runs(self, database, limit=50):
-        rows = self.query("SELECT * FROM runs WHERE database = ? ORDER BY created_at DESC LIMIT ?", database, limit)
+        """The newest runs, without each table's results."""
+        rows = self.query(f"SELECT {LISTED_RUN} FROM runs WHERE database = ? ORDER BY created_at DESC LIMIT ?",
+                          database, limit)
         return [decode(row) for row in rows]
 
     def last_runs(self, databases):
+        """Per database, its newest run, without each table's results."""
         if not databases:
             return {}
         marks = ",".join("?" * len(databases))
         rows = self.query(
-            "SELECT r.* FROM runs r JOIN (SELECT database, MAX(created_at) AS at FROM runs "
-            f"WHERE database IN ({marks}) GROUP BY database) last "
-            "ON last.database = r.database AND last.at = r.created_at", *databases)
+            f"SELECT {LISTED_RUN} FROM runs WHERE (database, created_at) IN "
+            f"(SELECT database, MAX(created_at) FROM runs WHERE database IN ({marks}) GROUP BY database)", *databases)
         return {row["database"]: decode(row) for row in rows}
 
     def last_scheduled_runs(self, databases):

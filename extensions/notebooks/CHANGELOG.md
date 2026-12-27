@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.2 - 2026-12-27
+
+- **Faster catalog requests in sessions.** The session's catalog proxy no longer waits about 40 ms on most requests.
+- Updated dlt to 1.34.0. It uses `meteorjson`, a fork of `orjson` with the fixes for PYSEC-2026-4403 through
+  PYSEC-2026-4406, instead of the `simplejson` fallback.
+- Updated FastAPI to 0.168.5, the MCP SDK to 2.4.1 and PyArrow to 27.0.0.
+
 ## 0.1.1 - 2026-12-16
 
 - Updated marimo to 0.26.1 and dlt to 1.33.0. Sessions use dlt’s `simplejson` fallback while the

@@ -45,7 +45,7 @@ images:
   polaris: apache/polaris:1.9.1
   polarisAdminTool: apache/polaris-admin-tool:1.9.1
   rustfs: rustfs/rustfs:1.0.7
-  keycloak: quay.io/keycloak/keycloak:26.8.3
+  keycloak: quay.io/keycloak/keycloak:26.8.4
 
 # A Secret with the platform credentials, for GitOps tools that cannot use Helm's lookup.
 # Keys: POSTGRES_PASSWORD, KEYCLOAK_DB_PASSWORD, POLARIS_CLIENT_SECRET, RUSTFS_SECRET_KEY,

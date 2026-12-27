@@ -2,7 +2,7 @@
 # proposes OLake updates. Built with context extensions/replication. Each run reaches only the
 # platform's catalog and storage on an internal network, and its source through an egress network.
 # The start-up program (runner/) uses Python's standard library only.
-FROM ghcr.io/astral-sh/uv:0.13.15@sha256:9e1afff0fa28872489c48436636abdb8b81f1a7cb4ad2052e73cb28b834f0027 AS uv
+FROM ghcr.io/astral-sh/uv:0.14.0@sha256:63f073253f2826c7776cfd6072c08003422c4ada0ed87c7edc734ad2358f2c7f AS uv
 FROM olakego/source-postgres:v1.2.7@sha256:0286b02673a370118764a570014d12c74487d313f238f6d46844c799d8473500
 # uv is mounted only to install Python, so it leaves no layer behind.
 RUN --mount=from=uv,source=/uv,target=/usr/local/bin/uv --mount=type=cache,target=/root/.cache/uv <<SH

@@ -1,13 +1,13 @@
 [project]
 name = "iceberg-dbt"
-version = "0.2.1"
+version = "0.2.2"
 description = "dbt v2 pipelines for the Iceberg Data Platform: an API and MCP server for agents, and pipeline visualization"
 readme = "README.md"
 license = "Apache-2.0"
 license-files = ["LICENSE", "NOTICE"]
 requires-python = ">=3.14"
 dependencies = [
-  "fastapi==0.168.1",
+  "fastapi==0.168.5",
   "uvicorn[standard]>=0.55.0",
   "httpx>=0.29.0",
   "joserfc>=1.8.0",

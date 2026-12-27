@@ -1,13 +1,13 @@
 [project]
 name = "iceberg-replication"
-version = "0.0.3"
+version = "0.0.4"
 description = "Replication (OLake) for the Iceberg Data Platform (beta): keeps operational databases in step with Iceberg through change data capture, with a UI, API and MCP server"
 readme = "README.md"
 license = "Apache-2.0"
 license-files = ["LICENSE", "NOTICE"]
 requires-python = ">=3.14"
 dependencies = [
-  "fastapi==0.168.1",
+  "fastapi==0.168.5",
   "uvicorn[standard]>=0.55.0",
   "httpx>=0.29.0",
   "joserfc>=1.8.0",

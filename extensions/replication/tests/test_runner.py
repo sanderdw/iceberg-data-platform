@@ -1,13 +1,15 @@
 """The run image's start-up program, with a fake OLake command line in place of the real one."""
 
+import http.client
 import json
+import socket
 import sys
 import textwrap
 import urllib.error
 
 import pytest
 
-from runner import entrypoint, olake, publish
+from runner import catalog_proxy, entrypoint, olake, publish
 from runner.scrub import Scrubber
 
 PASSWORD = "pg-very-secret-password"
@@ -283,3 +285,26 @@ def test_property_commits_retry_only_conflicts_and_only_a_few_times():
     with pytest.raises(urllib.error.HTTPError):
         catalog.set_properties("raw", "orders", {}, sleep=lambda wait: pytest.fail("no retry"))
     assert len(catalog.sent) == 1
+
+
+def test_catalog_proxy_sends_the_body_without_waiting_for_an_acknowledgement():
+    # An unreachable catalog: the proxy's own 502 travels over the same connection.
+    proxy = catalog_proxy.start(0, "http://127.0.0.1:9", "https://share.example.com", "http://rustfs:9000")
+    accept, accepted = proxy.get_request, []
+
+    def get_request():
+        connection, address = accept()
+        accepted.append(connection.dup())  # Still readable after the proxy closes its own.
+        return connection, address
+
+    proxy.get_request = get_request
+    client = http.client.HTTPConnection("127.0.0.1", proxy.server_port, timeout=10)
+    try:
+        client.request("GET", "/api/catalog/v1/config")
+        assert client.getresponse().status == 502
+        with accepted[0] as connection:
+            assert connection.getsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY)
+    finally:
+        client.close()
+        proxy.shutdown()
+        proxy.server_close()

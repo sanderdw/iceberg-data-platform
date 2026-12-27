@@ -159,13 +159,13 @@ function renderPage() {
   const isDb = state.page === 'databases';
   const teams = state.data.teams;
   $('#page-content').innerHTML = `<section class="panel"><div class="panel-heading"><div><h2>${isDb ? 'All databases' : 'All users'} <span class="count">${isDb ? databases.length : users.length}</span></h2><p>${isDb ? 'Catalog and storage, organized by team.' : 'Service accounts with access to team databases.'}</p></div><button class="icon-button" id="refresh" aria-label="Refresh">${icon('refresh')}</button></div><div class="filters"><label class="search-field">${icon('search')}<input id="search" placeholder="${isDb ? 'Search databases…' : 'Search users…'}" aria-label="Search"></label>${isDb ? `<select id="team-filter" aria-label="Filter by team"><option value="">All teams</option>${teams.map(t => `<option value="${esc(t.id)}" ${t.id === state.team ? 'selected' : ''}>${esc(t.name)}</option>`).join('')}</select><select id="env-filter" aria-label="Filter by environment"><option value="">All environments</option>${Object.entries(envNames).map(([v, t]) => `<option value="${v}" ${v === state.environment ? 'selected' : ''}>${t}</option>`).join('')}</select>` : '<span class="filter-note">Credentials are shown only once.</span>'}</div><div id="table"></div></section><div class="bottom-callout card"><span class="tile-icon">${icon('layers')}</span><div><h3>Explore and share your data</h3><p>Connect through Iceberg REST or S3, or follow the guide for API and AI agent setup.</p></div><button class="button quiet" id="guide-link">Open the guide ${icon('arrow')}</button></div>`;
-  $('#search').value = state.query; $('#search').oninput = event => { state.query = event.target.value; saveAdminRoute(true); renderTable(); };
+  $('#search').value = state.query; $('#search').oninput = event => { state.query = event.target.value; saveAdminRoute(true); filterTable(); };
   if (keycloakUsers) {
     if (!isDb) $('.panel-heading p').textContent = 'Keycloak accounts with access to team databases.';
     if (!isDb) $('.filter-note').textContent = 'Sign-in with Keycloak · permissions managed here';
     $('.bottom-callout p').textContent = 'Sign in to Workspaces to browse catalogs, run SQL and manage team data shares.';
   }
-  if (isDb) { $('#team-filter').onchange = e => { state.team = e.target.value; saveAdminRoute(true); renderTable(); }; $('#env-filter').onchange = e => { state.environment = e.target.value; saveAdminRoute(true); renderTable(); }; }
+  if (isDb) { $('#team-filter').onchange = e => { state.team = e.target.value; saveAdminRoute(true); filterTable(); }; $('#env-filter').onchange = e => { state.environment = e.target.value; saveAdminRoute(true); filterTable(); }; }
   $('#refresh').onclick = load;
   $('#guide-link').onclick = () => { state.page = 'guide'; render(); };
   renderTable();
@@ -290,17 +290,40 @@ async function renderExplorer() {
     tree.setAttribute('aria-busy', 'false');
   }
 }
-function renderTable() {
+// Drawing hundreds of rows on every key is slow, so typing hides rows of the drawn table and brings them back.
+let tableRows = new Map();
+const tableItems = () => state.page === 'databases' ? state.data.databases : state.data.users;
+function matchesFilters(item) {
   const isDb = state.page === 'databases';
-  const { databases, users, teams } = state.data;
-  const items = (isDb ? databases : users).filter(item => `${item.name} ${isDb ? teamName(item.team) : item.memberships.map(m => `${teamName(m.team)} ${roleNames[m.role] || m.role}`).join(' ')}`.toLowerCase().includes(state.query.toLowerCase()) && (!isDb || ((!state.team || item.team === state.team) && (!state.environment || item.environment === state.environment))));
+  return `${item.name} ${isDb ? teamName(item.team) : item.memberships.map(m => `${teamName(m.team)} ${roleNames[m.role] || m.role}`).join(' ')}`.toLowerCase().includes(state.query.toLowerCase())
+    && (!isDb || ((!state.team || item.team === state.team) && (!state.environment || item.environment === state.environment)));
+}
+function emptyTable() {
+  const isDb = state.page === 'databases', { teams } = state.data, empty = !tableItems().length;
+  return `<div class="empty"><span class="empty-icon">${icon(isDb ? 'database' : 'users')}</span><h3>${empty ? isDb ? 'No databases yet' : 'No users yet' : isDb ? 'No databases match' : 'No users match'}</h3><p>${!teams.length ? 'Create a team on the Teams page first.' : empty ? isDb ? 'Create a database; its dedicated bucket is provisioned immediately.' : 'Create a user and select one or more teams.' : 'Try another search or clear the filters.'}</p>${empty && teams.length && state.data.health.status === 'online' ? `<button class="button" id="empty-create">${icon('plus')}${isDb ? 'Create your first database' : 'Create user'}</button>` : ''}</div>`;
+}
+function filterTable() {
+  const shown = new Set(tableItems().filter(matchesFilters));
+  // A table drawn with a filter lacks the other rows. Draw them all once.
+  if ([...shown].some(item => !tableRows.has(item))) renderTable(tableItems());
+  if (!tableRows.size) return;
+  for (const [item, row] of tableRows) if (row.hidden === shown.has(item)) row.hidden = !row.hidden;
+  $('#table .table-footer .count').textContent = shown.size;
+  for (const part of document.querySelectorAll('#table .table-scroll, #table .table-footer')) part.hidden = !shown.size;
+  $('#table .empty')?.remove();
+  if (!shown.size) $('#table').insertAdjacentHTML('beforeend', emptyTable());
+}
+function renderTable(items = tableItems().filter(matchesFilters)) {
+  const isDb = state.page === 'databases';
+  const { users } = state.data;
   if (!items.length) {
-    const empty = !(isDb ? databases : users).length;
-    $('#table').innerHTML = `<div class="empty"><span class="empty-icon">${icon(isDb ? 'database' : 'users')}</span><h3>${empty ? isDb ? 'No databases yet' : 'No users yet' : isDb ? 'No databases match' : 'No users match'}</h3><p>${!teams.length ? 'Create a team on the Teams page first.' : empty ? isDb ? 'Create a database; its dedicated bucket is provisioned immediately.' : 'Create a user and select one or more teams.' : 'Try another search or clear the filters.'}</p>${empty && teams.length && state.data.health.status === 'online' ? `<button class="button" id="empty-create">${icon('plus')}${isDb ? 'Create your first database' : 'Create user'}</button>` : ''}</div>`;
+    tableRows = new Map(); $('#table').innerHTML = emptyTable();
     if ($('#empty-create')) $('#empty-create').onclick = () => isDb ? databaseModal() : userModal(); return;
   }
   const ro = viewer.access === 'viewer';
   $('#table').innerHTML = `<div class="table-scroll"><table><thead><tr>${(isDb ? ['Database', 'Team', 'Environment', 'Users', 'Status', 'Actions'] : ['User', 'Team access', 'Created', ...(ro ? [] : ['Actions'])]).map(t => `<th>${t}</th>`).join('')}</tr></thead><tbody>${items.map(item => isDb ? `<tr><td><button class="database-name" data-connect="${esc(item.id)}" ${item.status === 'deleting' ? 'disabled' : ''}><span class="db-icon">${icon('database')}</span><span><strong>${esc(item.name)}</strong><small>${esc(item.bucket)}</small></span></button></td><td>${esc(teamName(item.team))}</td><td><span class="chip env-${esc(item.environment)}">${esc(envNames[item.environment] || item.environment)}</span></td><td>${item.status === 'deleting' ? '—' : users.filter(u => u.teams.includes(item.team)).length}</td><td><span class="ready"><span class="status-dot ${item.status === 'deleting' ? 'warning' : 'success'}"></span>${item.status === 'deleting' ? 'Deletion incomplete' : 'Available'}</span></td><td><div class="row-actions"><button class="icon-button" data-connect="${esc(item.id)}" aria-label="Connect to ${esc(item.name)}" ${item.status === 'deleting' ? 'disabled' : ''}>${icon('arrow')}</button><button class="text-button" data-rename-db="${esc(item.id)}" ${item.status === 'deleting' ? 'disabled' : ''}>Rename</button><button class="text-button" data-move="${esc(item.id)}" ${item.status === 'deleting' ? 'disabled' : ''}>Move</button><button class="text-button danger" data-delete-db="${esc(item.id)}">Delete</button></div></td></tr>` : `<tr><td><div class="database-name"><span class="db-icon">${icon('key')}</span><span><strong>${esc(item.name)}</strong><small>${esc(identityLabel(item))}</small></span></div></td><td><div class="team-tags">${item.memberships.map(m => `<span class="chip">${esc(teamName(m.team))} · ${esc(roleNames[m.role] || m.role)}</span>`).join('')}</div></td><td>${date(item.createdAt)}</td>${ro ? '' : `<td><div class="row-actions">${identityActions(item)}<button class="text-button" data-memberships="${esc(item.id)}" ${['pending', 'revoking'].includes(item.identity?.status) ? 'disabled' : ''}>Edit access</button><button class="text-button danger" data-delete="${esc(item.id)}">Revoke</button></div></td>`}</tr>`).join('')}</tbody></table></div><div class="table-footer"><span>${isDb ? 'Databases' : 'Users'} <span class="count">${items.length}</span></span><span>${esc(state.data.health.provider)} catalog</span></div>`;
+  const { rows } = $('#table tbody');
+  tableRows = new Map(items.map((item, i) => [item, rows[i]]));
   bindIdentityActions();
   for (const b of document.querySelectorAll('[data-connect]')) b.onclick = () => connectionModal(b.dataset.connect);
   for (const b of document.querySelectorAll('[data-delete]')) b.onclick = () => deleteModal(b.dataset.delete);

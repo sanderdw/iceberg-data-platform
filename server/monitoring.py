@@ -208,6 +208,10 @@ class Monitor:
         response.raise_for_status()
         return response.json()
 
+    def container_stats(self, container_id):
+        """One sample, returned at once instead of after Docker's own second sample."""
+        return self.docker_get(f"/containers/{container_id}/stats", stream="false", **{"one-shot": "true"})
+
     def containers(self):
         if self.kube:
             pods, metrics = [], []
@@ -224,7 +228,7 @@ class Monitor:
         # Extensions label their containers (contracts/bridge/v1/network.md) and need no configuration here.
         filters = [{"label": [f"com.docker.compose.project={project.strip()}"]} for project in projects]
         filters.append({"label": ["io.iceberg-platform.extension"]})
-        rows, seen = [], set()
+        rows, seen, first = [], set(), []
         for query in filters:
             containers = self.docker_get("/containers/json", all="true", filters=json.dumps(query))
             for container in containers:
@@ -241,15 +245,19 @@ class Monitor:
                     details = self.docker_get(f"/containers/{container['Id']}/json")
                     row.update(restarts=details["RestartCount"], startedAt=details["State"]["StartedAt"])
                     if container["State"] == "running":
-                        row.update(
-                            container_usage(
-                                self.docker_get(f"/containers/{container['Id']}/stats", stream="false")
-                            )
-                        )
+                        first.append((row, container["Id"], self.container_stats(container["Id"])["cpu_stats"]))
                     row["status"] = "online"
                 except httpx.HTTPError, KeyError, ValueError:
                     row["status"] = "unavailable"
                 rows.append(row)
+        # CPU usage needs two samples a second apart. Docker waits that long for each container; wait once for all.
+        if first:
+            time.sleep(1)
+        for row, container_id, cpu_stats in first:
+            try:
+                row.update(container_usage({**self.container_stats(container_id), "precpu_stats": cpu_stats}))
+            except httpx.HTTPError, KeyError, ValueError:
+                row["status"] = "unavailable"
         return sorted(rows, key=lambda row: row["name"])
 
     def postgres(self):

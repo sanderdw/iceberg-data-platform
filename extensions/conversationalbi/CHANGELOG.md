@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.2 - 2026-12-27
+
+- Updated FastAPI to 0.168.5, the MCP SDK to 2.4.1, Pydantic AI to 2.84.0 and the AG-UI client to 1.0.8.
+
 ## 0.2.1 - 2026-12-16
 
 - **Images without pip, npm or uv.** The gateway and runtime images install their packages at build time only.

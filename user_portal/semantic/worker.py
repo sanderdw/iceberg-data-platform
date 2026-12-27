@@ -163,8 +163,10 @@ if __name__ == "__main__":
     except OSError:
         pass
     try:
-        print(json.dumps(run(json.load(sys.stdin)), separators=(",", ":")))
+        print(json.dumps(run(json.load(sys.stdin)), separators=(",", ":")), flush=True)
     except Exception as exc:  # noqa: BLE001 - Provider errors can contain credentials and data.
         status = getattr(getattr(exc, "response", None), "status_code", None)
         print(json.dumps({"error": "catalog", "status": status} if status else {"error": type(exc).__name__}))
         sys.exit(1)
+    # The answer is written and DuckDB is closed: end now, without taking the interpreter apart first.
+    os._exit(0)

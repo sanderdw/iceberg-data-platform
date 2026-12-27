@@ -34,7 +34,7 @@ jobs:
           persist-credentials: false
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
-          version: '0.13.15'
+          version: '0.14.0'
           enable-cache: true
           cache-dependency-glob: extensions/notebooks/uv.lock
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -49,7 +49,9 @@ jobs:
       - name: Audit Python dependencies
         run: |
           uv export --locked --all-groups --no-hashes --no-emit-project --format requirements-txt -o "$RUNNER_TEMP/requirements.txt" > /dev/null
-          uvx pip-audit==2.10.1 -r "$RUNNER_TEMP/requirements.txt" --no-deps --disable-pip
+          # Pillow comes with matplotlib. CVE-2026-137940 has no fixed release: ImageMath can crash on a crafted
+          # image, and only in the user's own isolated session. Remove this once Pillow is above 13.0.0.
+          uvx pip-audit==2.10.1 -r "$RUNNER_TEMP/requirements.txt" --no-deps --disable-pip --ignore-vuln CVE-2026-137940
 
   runner-image:
     runs-on: ubuntu-24.04

@@ -156,3 +156,51 @@ def test_containers_include_labelled_extension_stacks_once():
     rows = monitor.containers()
     assert [(r["name"], r["service"]) for r in rows] == [
         ("iceberg-dbt-dbt-portal-1", "dbt-portal"), ("iceberg-platform-bridge-1", "bridge")]
+
+
+def stats(cpu, system, usage=1024):
+    return {"cpu_stats": {"cpu_usage": {"total_usage": cpu}, "system_cpu_usage": system, "online_cpus": 4},
+            "precpu_stats": {"cpu_usage": {"total_usage": 0}}, "memory_stats": {"usage": usage, "limit": 4096}}
+
+
+def test_containers_wait_once_for_cpu_and_isolate_failures(monkeypatch):
+    names = ["busy", "vanished", "slow", "restarted", "stopped", "unreadable", "paused"]
+    listing = [{"Id": name, "Names": [f"/{name}"], "State": "paused" if name == "paused" else "running"}
+               for name in names]
+    missing, stopped = httpx.Response(404), {"cpu_stats": {"cpu_usage": {"total_usage": 0}}, "memory_stats": {}}
+    samples = {
+        "busy": [stats(200, 1000), stats(300, 2000, 2048)],
+        "vanished": [stats(200, 1000), missing],
+        "slow": [httpx.ReadTimeout("secret")],
+        "restarted": [stats(200, 1000), stats(10, 2000)],
+        "stopped": [stats(200, 1000), stopped],
+        "unreadable": [stats(200, 1000), httpx.Response(200, text="secret")],
+    }
+    calls, sleeps = [], []
+
+    def docker(request):
+        path = request.url.path
+        if path == "/containers/json":
+            return httpx.Response(200, json=listing)
+        name, action = path.split("/")[2:]
+        if action == "json":
+            return httpx.Response(200, json={"RestartCount": 0, "State": {"StartedAt": "2026-09-29T00:00:00Z"}})
+        assert dict(request.url.params) == {"stream": "false", "one-shot": "true"}
+        calls.append((name, len(sleeps)))
+        reply = samples[name].pop(0)
+        if isinstance(reply, Exception):
+            raise reply
+        return reply if isinstance(reply, httpx.Response) else httpx.Response(200, json=reply)
+
+    monkeypatch.setattr(monitoring.time, "sleep", sleeps.append)
+    monitor = Monitor({"MONITOR_PROJECTS": "iceberg-platform"})
+    monitor.docker = httpx.Client(transport=httpx.MockTransport(docker), base_url="http://docker")
+    rows = {row["name"]: row for row in monitor.containers()}
+    assert sleeps == [1]
+    assert calls == [(name, 0) for name in names[:-1]] + [(name, 1) for name in names[:-1] if name != "slow"]
+    assert (rows["busy"]["cpuPercent"], rows["busy"]["memoryBytes"]) == (40.0, 2048)
+    assert {name for name, row in rows.items() if row["status"] == "unavailable"} == {"vanished", "slow", "unreadable"}
+    assert rows["restarted"]["cpuPercent"] is None and rows["restarted"]["memoryBytes"] == 1024
+    assert rows["stopped"]["cpuPercent"] is None and rows["stopped"]["memoryBytes"] is None
+    assert "cpuPercent" not in rows["paused"]
+    assert "secret" not in str(rows)
