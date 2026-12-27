@@ -41,6 +41,7 @@ uv sync
 uv run pytest && uv run ruff check .
 uv run marimo check runner/notebook/template.py runner/notebook/examples/*.py
 uv run python -m scripts.api_contract    # after an API change; review contracts/notebooks-api/v1/openapi.yaml
+uv run python -m scripts.marimo_assets   # after a marimo update; the marimo files a browser may cache
 ```
 
 For new examples, see [contributing](contributing.md#pull-requests). `.github/workflows/notebooks-ci.yml` also builds the runner image and starts it offline.

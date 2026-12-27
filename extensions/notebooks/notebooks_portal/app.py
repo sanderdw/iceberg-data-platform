@@ -5,6 +5,7 @@ import logging
 import re
 import secrets
 from contextlib import AsyncExitStack, asynccontextmanager, suppress
+from hashlib import sha256
 from pathlib import Path
 from urllib.parse import quote, urlsplit
 
@@ -48,6 +49,8 @@ CSP = (
 WORKSPACE_CSP = "frame-ancestors 'self'"
 # Characters a proxied path keeps as they are; everything else is percent-encoded.
 PATH_SAFE = "/!$&'()*+,;=:@-._~"
+# The SHA-256 of every build file in the pinned marimo package, written by scripts.marimo_assets.
+MARIMO_ASSETS = Path(__file__).parent / "marimo_assets.txt"
 
 
 def validation_text(errors):
@@ -105,6 +108,22 @@ def proxy_headers(headers, workspace) -> dict[str, str]:
     return result
 
 
+def read_assets() -> dict[str, str]:
+    lines = MARIMO_ASSETS.read_text().splitlines()
+    return {name: digest for digest, name in (line.split("  ") for line in lines)}
+
+
+def is_marimo_asset(expected: str | None, content: bytes, encoding: str) -> bool:
+    """Whether a body is, byte for byte, the marimo build file its address names."""
+    if expected is None:
+        return False
+    try:
+        plain = httpx.Response(200, headers={"content-encoding": encoding}, content=content).content
+    except httpx.DecodingError:
+        return False
+    return sha256(plain).hexdigest() == expected
+
+
 def create_app(
     settings=None, *, bridge=None, verifier=None, launcher=None, files=None, login=None, proxy_transport=None
 ):
@@ -118,6 +137,7 @@ def create_app(
     credentials = Credentials(login)
     mcp = create_mcp(settings, services, verifier, credentials)
     state = {"bridge": "unknown"}
+    assets = read_assets()
 
     async def check_bridge():
         for attempt in range(60):
@@ -221,7 +241,7 @@ def create_app(
             response.headers.append("Content-Security-Policy", WORKSPACE_CSP)
             response.headers["X-Content-Type-Options"] = "nosniff"
             response.headers["Referrer-Policy"] = "no-referrer"
-            response.headers["Cache-Control"] = "no-store"
+            response.headers.setdefault("Cache-Control", "no-store")  # The proxy sets its own.
             return response
         response.headers.setdefault("Content-Security-Policy", CSP)
         response.headers["X-Content-Type-Options"] = "nosniff"
@@ -368,10 +388,15 @@ def create_app(
         url = workspace.upstream + target
         if request.url.query:
             url += "?" + request.url.query
+        sent = proxy_headers(request.headers, workspace)
+        # The body goes back as marimo encoded it, so ask only for what this browser can decode.
+        sent["accept-encoding"] = request.headers.get("accept-encoding", "identity")
         try:
-            result = await app.state.proxy_client.request(
-                request.method, url, content=bytes(body), headers=proxy_headers(request.headers, workspace)
-            )
+            # Read it whole before answering: a response cut off halfway must become a 503, not a cached file.
+            async with app.state.proxy_client.stream(
+                request.method, url, content=bytes(body), headers=sent
+            ) as result:
+                content = b"".join([chunk async for chunk in result.aiter_raw()])
         except httpx.HTTPError as exc:
             raise NotebooksError(
                 503, "This session has stopped or is unavailable. Start it again.", "unavailable"
@@ -383,13 +408,22 @@ def create_app(
             not in {
                 "set-cookie",
                 "content-length",
-                "content-encoding",
                 "transfer-encoding",
                 "connection",
                 "x-frame-options",
             }
         }
-        return Response(result.content, status_code=result.status_code, headers=out_headers)
+        # A browser may keep marimo's own public build files; anything else can hold a person's data. A 304 has no
+        # body: it confirms a file the browser was allowed to keep before.
+        keep = request.method == "GET" and (
+            (result.status_code == 304 and path in assets)
+            or (
+                result.status_code == 200
+                and is_marimo_asset(assets.get(path), content, result.headers.get("content-encoding", ""))
+            )
+        )
+        out_headers["cache-control"] = "private, max-age=31536000, immutable" if keep else "no-store"
+        return Response(content, status_code=result.status_code, headers=out_headers)
 
     @app.websocket("/workspaces/{session}/{path:path}")
     async def session_socket(websocket: WebSocket, session: str, path: str):
