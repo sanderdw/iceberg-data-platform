@@ -153,8 +153,12 @@ def main():
         p.update_share(id, ShareUpdate.model_validate({"objects": objects[:1] + [{**objects[0], "name": "internal"}]}))
         assert external.load_table("sales.internal").scan().to_arrow().num_rows == 3
         forbidden(lambda: external.view_exists("sales.report"), "A view removed from the share is still visible")
+        internal = f"{p.url}/api/catalog/v1/{db}/namespaces/sales/tables/internal"
+        known = {**bearer, "If-None-Match": httpx.get(internal, headers=bearer).headers["ETag"]}
+        assert httpx.get(internal, headers=known).status_code == 304
         p.update_share(id, ShareUpdate.model_validate({"objects": objects[:1]}))
         forbidden(lambda: external.load_table("sales.internal"), "A table removed from the share is still readable")
+        assert httpx.get(internal, headers=known).status_code == 403, "A matching ETag replaced a grant"
         writer.rename_table("sales.orders", "sales.orders_v2")
         drifted = p.list_shares(db, drift=True)[0]
         assert [o["granted"] for o in drifted["objects"]] == [False]
