@@ -8,7 +8,7 @@ from pathlib import Path
 from .validate import networks
 
 ROOT = Path(__file__).resolve().parent.parent
-VERSION = "0.0.3"
+VERSION = "0.0.4"
 ENVIRONMENTS = ("development", "acceptance", "production")
 
 

@@ -221,6 +221,59 @@ try {
   await expect(bar).toBeVisible();
   expect(await overflow(readOnly)).toBeLessThanOrEqual(0);
   expect((await headerRow(readOnly)).height).toBeLessThanOrEqual(64);
+  // Searching hides rows of the drawn table and brings back the same ones, whatever the order of typing and filtering.
+  overview.teams.push({id: 'team-b', name: 'Billing', description: ''});
+  overview.databases = ['alpha', 'beta', 'betamax', 'gamma'].map((name, i) => ({id: `db-${name}`, name, bucket: `bucket-${name}`, team: i % 2 ? 'team-b' : 'team-a', environment: i < 2 ? 'development' : 'production', status: 'ready'}));
+  const list = await browser.newPage({viewport: {width: 1440, height: 1000}});
+  list.on('pageerror', error => errors.push(error.message));
+  await list.route('http://navigation.test/**', async route => {
+    const path = new URL(route.request().url()).pathname;
+    if (path === '/api/session') return route.fulfill({json: {authenticated: true, access: 'admin', userManagement: 'keycloak', ...workspaces}});
+    if (path === '/api/overview') return route.fulfill({json: overview});
+    const contentType = path.endsWith('.js') ? 'text/javascript' : path.endsWith('.css') ? 'text/css' : path.endsWith('.svg') ? 'image/svg+xml' : 'text/html';
+    return route.fulfill({body: await readFile(path === '/' ? 'public/index.html' : `public${path}`), contentType});
+  });
+  const search = list.locator('#search'), empty = list.getByRole('heading', {name: 'No databases match'}), footer = list.locator('.table-footer');
+  const listed = async names => {
+    await expect(list.locator('#table tbody tr:visible strong')).toHaveText(names);
+    if (names.length) { await expect(footer).toContainText(`Databases ${names.length}`); await expect(empty).toHaveCount(0); }
+    else { await expect(empty).toHaveCount(1); await expect(empty).toBeVisible(); await expect(footer).toBeHidden(); await expect(list.locator('#table table')).toBeHidden(); }
+  };
+  await list.goto('http://navigation.test/#databases');
+  await listed(['alpha', 'beta', 'betamax', 'gamma']);
+  await list.evaluate(() => { for (const row of document.querySelectorAll('#table tbody tr')) row.drawnFirst = true; });
+  await search.pressSequentially('beta');
+  await listed(['beta', 'betamax']);
+  await search.pressSequentially('x');
+  await listed([]);
+  await search.press('Backspace');
+  await listed(['beta', 'betamax']);
+  await list.locator('#team-filter').selectOption('team-b');
+  await listed(['beta']);
+  await search.fill('');
+  await listed(['beta', 'gamma']);
+  await list.locator('#env-filter').selectOption('production');
+  await listed(['gamma']);
+  await list.locator('#team-filter').selectOption('');
+  await list.locator('#env-filter').selectOption('');
+  await listed(['alpha', 'beta', 'betamax', 'gamma']);
+  expect(await list.evaluate(() => [...document.querySelectorAll('#table tbody tr')].every(row => row.drawnFirst))).toBe(true);
+  // An update while a search is active draws the new rows that match; focus on a row that no longer matches goes to the heading.
+  await search.fill('beta');
+  await list.getByRole('button', {name: 'Connect to betamax'}).focus();
+  overview.databases[2].name = 'delta'; overview.databases[3].name = 'beta-new';
+  await list.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await listed(['beta', 'beta-new']);
+  await expect(list.getByRole('heading', {name: 'Databases', exact: true})).toBeFocused();
+  // A page opened with a search starts with only its matches; clearing it draws the rest, with working buttons.
+  for (const [query, names] of [['beta', ['beta', 'beta-new']], ['nothing', []]]) {
+    await list.goto('about:blank'); await list.goto(`http://navigation.test/#databases?search=${query}`);
+    await listed(names);
+    await search.fill('');
+    await listed(['alpha', 'beta', 'delta', 'beta-new']);
+  }
+  await list.locator('tbody tr', {hasText: 'delta'}).getByRole('button', {name: 'Rename'}).click();
+  await expect(list.locator('#modal-form [name=name]')).toHaveValue('delta');
   expect(errors).toEqual([]);
   console.log('PASS: admin reload and Back/Forward, persistent search, timed/focus list updates, unsaved form preservation, user-creation spacing, page-scoped status, the Apps and account menus, getting started guide, one header row without sideways scrolling at 1280 and 390, read-only team administrators');
 } finally { await browser.close(); }

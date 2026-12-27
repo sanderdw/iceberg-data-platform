@@ -1,5 +1,5 @@
 # Conversational BI gateway and agent (one process, ports 3007 and 3017). Context: extensions/conversationalbi.
-FROM node:26.15.0-slim@sha256:d1bc497dd8ceb2b022365a924f667bca16d1cfe64079911ede70f426a8346818 AS web
+FROM node:26.15.1-slim@sha256:a74d637856659a6f5bb7e8e815a0c9c0be1901711ae0d0279c1e8a53e8d0c27e AS web
 WORKDIR /web
 COPY web/package.json web/package-lock.json ./
 # No install scripts: nothing phones home at build time.
@@ -7,7 +7,7 @@ RUN --mount=type=cache,target=/root/.npm SCARF_ANALYTICS=false npm ci --ignore-s
 COPY web/ ./
 RUN npx vite build --outDir /conversationalbi/public
 
-FROM ghcr.io/astral-sh/uv:0.13.15@sha256:9e1afff0fa28872489c48436636abdb8b81f1a7cb4ad2052e73cb28b834f0027 AS uv
+FROM ghcr.io/astral-sh/uv:0.14.0@sha256:63f073253f2826c7776cfd6072c08003422c4ada0ed87c7edc734ad2358f2c7f AS uv
 FROM python:3.14.11-slim@sha256:03d49e06b761277805c529646a538515c22d7b1e2240fc62b704b0e027a2ae2e
 ENV UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy PYTHONDONTWRITEBYTECODE=1 DUCKDB_EXTENSION_DIRECTORY=/opt/duckdb/extensions
 # No pip at run time: uv installs the dependencies at build time (also drop the copy ensurepip would reinstall).

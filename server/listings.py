@@ -25,10 +25,10 @@ def listed(provider, id=None):
     databases = {d["id"]: d for d in provider.list_databases() if d["status"] == "ready"}
     teams = {t["id"]: t["name"] for t in provider.list_teams()}
     result = []
-    for share in provider.list_shares(id=id, drift=True):
-        database = databases.get(share["database"])
-        if not share["listed"] or not database:
-            continue
+    for share in provider.list_shares(
+        id=id, where=lambda s: s["listed"] and s["database"] in databases, drift=True,
+    ):
+        database = databases[share["database"]]
         header = {
             "id": share["id"],
             "name": share["name"],

@@ -1,12 +1,12 @@
 # The CopilotKit runtime: internal network only, no credentials, no telemetry. Context: extensions/conversationalbi/runtime.
-FROM node:26.15.0-slim@sha256:d1bc497dd8ceb2b022365a924f667bca16d1cfe64079911ede70f426a8346818 AS deps
+FROM node:26.15.1-slim@sha256:a74d637856659a6f5bb7e8e815a0c9c0be1901711ae0d0279c1e8a53e8d0c27e AS deps
 WORKDIR /runtime
 COPY package.json package-lock.json ./
 # The npm cache stays outside the image.
 RUN --mount=type=cache,target=/root/.npm \
     SCARF_ANALYTICS=false npm ci --ignore-scripts --omit=dev --no-audit --no-fund
 
-FROM node:26.15.0-slim@sha256:d1bc497dd8ceb2b022365a924f667bca16d1cfe64079911ede70f426a8346818
+FROM node:26.15.1-slim@sha256:a74d637856659a6f5bb7e8e815a0c9c0be1901711ae0d0279c1e8a53e8d0c27e
 # The runtime only runs node: npm and npx are needed for the install above, not here.
 RUN rm -r /usr/local/lib/node_modules/npm /usr/local/bin/npm /usr/local/bin/npx
 WORKDIR /runtime

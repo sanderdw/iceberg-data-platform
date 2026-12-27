@@ -177,6 +177,8 @@ class _Server(ThreadingHTTPServer):
 
 class _Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
+    # Headers and body are two writes: with Nagle the body waits for the client's delayed ACK, about 40 ms.
+    disable_nagle_algorithm = True
     timeout = CLIENT_TIMEOUT_SECONDS
 
     def log_message(self, *args):

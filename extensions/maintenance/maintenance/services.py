@@ -301,11 +301,22 @@ class Services:
         return [d for d in me["databases"] if d["team"] in roles and team in (None, d["team"])
                 and environment in (None, d["environment"])], roles
 
-    async def has_policy(self, database):
-        """Whether the database's catalog has maintenance policies; None when Maintenance cannot read it."""
+    async def have_policies(self, databases):
+        """Per database, whether its catalog has maintenance policies; None when Maintenance cannot read it."""
+        if not databases:
+            return []
         try:
-            catalog = await self.catalog_for(database)
-            return bool(await catalog.catalog_policies())
+            principals = await self.bridge.principals_for({(d["team"], d["environment"]) for d in databases})
+        except MaintenanceError:
+            principals = {}
+        return await asyncio.gather(*(self.has_policy(d, principals.get((d["team"], d["environment"])))
+                                      for d in databases))
+
+    async def has_policy(self, database, principal):
+        if principal is None:
+            return None
+        try:
+            return bool(await self.polaris.catalog(database["id"], principal=principal["id"]).catalog_policies())
         except MaintenanceError:
             return None
 
@@ -316,7 +327,7 @@ class Services:
         ids = [d["id"] for d in databases]
         last, scheduled = self.store.last_runs(ids), self.store.last_scheduled_runs(ids)
         schedules = self.store.schedules(ids)
-        found = await asyncio.gather(*(self.has_policy(d) for d in databases))
+        found = await self.have_policies(databases)
         tables = {}
         for row in self.store.tables(ids):
             tables.setdefault(row["database"], []).append(row)

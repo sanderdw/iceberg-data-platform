@@ -2,6 +2,7 @@
 
 import io
 import json
+import sys
 from unittest.mock import Mock
 
 import httpx
@@ -155,6 +156,39 @@ def test_query_export_layout():
     assert experiment["groups"][0]["chunks"][0]["max"] == "2048"
     assert rows[0][0] == 4096
     assert parquet_layout(cols, [])["groups"] == []
+
+
+def test_parquet_export_inserts_in_batches_and_keeps_values_and_order(monkeypatch, tmp_path):
+    import duckdb
+
+    connect, calls = duckdb.connect, []
+
+    class Recorded:
+        def __init__(self, *args, **kwargs):
+            self.conn = connect(*args, **kwargs)
+
+        def __getattr__(self, name):
+            if name.startswith("execute"):
+                calls.append(name)
+            return getattr(self.conn, name)
+
+    monkeypatch.setattr(duckdb, "connect", Recorded)
+    cols = [{"name": "n", "type": "BIGINT"}, {"name": "", "type": "VARCHAR"}, {"name": "N", "type": "DOUBLE"}]
+    texts = ["", None, "NULL", "it's \"quoted\"", "a\r\nb", "日本語 🙂", "[x, y]", "x" * 5000]
+    rows = [[n * 7919 % 5003, texts[n % len(texts)], None if n % 3 else n / 7] for n in range(5003)]
+    counts = []
+    for size in (1, len(rows)):
+        calls.clear()
+        data = serialize_parquet(cols, rows[:size])
+        counts.append(len(calls))
+        assert "executemany" not in calls
+        path = tmp_path / f"{size}.parquet"
+        path.write_bytes(data)
+        result = connect().execute("SELECT * FROM read_parquet(?)", [str(path)])
+        assert [d[0] for d in result.description] == ["n", "column_2", "N_1"]
+        assert [list(r) for r in result.fetchall()] == rows[:size]
+    # One insert for each 1,000 rows, never one for each row.
+    assert counts[1] - counts[0] == 5
 
 
 def test_rustfs_saved_query_store_and_exports():
@@ -413,6 +447,69 @@ def test_user_portal_sql_api_end_to_end():
         ).status_code == 200
 
 
+def test_the_catalog_tree_authorizes_once_and_lists_with_the_users_token(monkeypatch):
+    p = MemoryPolaris()
+    p.http = Mock()
+    p.storage = FakeS3Storage()
+    team, other = (p.save_team(TeamInput(name=name))["id"] for name in ("energy", "other"))
+    p.create_database(DatabaseInput(name="grid_assets", team=team, environment="development"))
+    reader = p.create_user(UserInput(name="bob", memberships=members([team, other], "reader")))
+    p.resources["principals"][reader["user"]["id"]]["clientId"] = reader["user"]["id"]
+    directory = UserDirectory({})
+    directory.metadata.http.close()
+    directory.metadata = p
+    children = {"": [["raw"], ["gone"], ["busy"], ["mart"]], "mart": [["mart", "daily"]]}
+    listed, broken = [], {"gone": 404, "busy": 503}
+
+    def wire(request):
+        if request.url.path.endswith("/oauth/tokens"):
+            return httpx.Response(200, json={"access_token": "user-polaris-token", "expires_in": 3600})
+        assert request.headers["authorization"] == "Bearer user-polaris-token"
+        listed.append(request.url.path)
+        if request.url.path.endswith("/namespaces"):
+            parent = request.url.params.get("parent", "")
+            return httpx.Response(200, json={"namespaces": children.get(parent, [])})
+        namespace, kind = request.url.path.split("/")[-2:]
+        if namespace in broken:
+            return httpx.Response(broken[namespace])
+        names = [f"{kind}_of_{namespace.split(chr(31))[-1]}"]
+        return httpx.Response(200, json={"identifiers": [{"namespace": [namespace], "name": n} for n in names]})
+
+    directory.http.close()
+    directory.http = httpx.Client(transport=httpx.MockTransport(wire))
+    profile = Mock(side_effect=directory.profile)
+    monkeypatch.setattr(directory, "profile", profile)
+
+    with TestClient(create_app(directory, sql_executor=FakeSqlExecutor())) as client:
+        assert client.post(
+            "/api/session",
+            json={"username": "bob", "secret": reader["credentials"]["clientSecret"]},
+            headers=HEADERS,
+        ).status_code == 200
+        assert client.patch("/api/team", json={"team": team}, headers=HEADERS).status_code == 200
+        profile.reset_mock()
+        tree = client.get("/api/sql/catalog/tree")
+        # A namespace that disappears or fails midway is left out; the rest of the tree stays.
+        assert [(n["label"], n["tables"], n["views"]) for n in tree.json()["databases"][0]["namespaces"]] == [
+            ("mart", ["tables_of_mart"], ["views_of_mart"]),
+            ("mart.daily", ["tables_of_daily"], ["views_of_daily"]),
+            ("raw", ["tables_of_raw"], ["views_of_raw"]),
+        ]
+        # One authorization check for the whole tree, however many namespaces, and only the listings it shows.
+        assert profile.call_count == 1
+        assert len(listed) == len(set(listed)) + 5  # /namespaces: the root and one per namespace
+        assert not any("semantic-models" in path for path in listed)
+
+        # A cached tree is authorized again on every request.
+        assert client.get("/api/sql/catalog/tree").status_code == 200
+        assert profile.call_count == 2
+        p.update_memberships(reader["user"]["id"], {other: "reader"})
+        listed.clear()
+        for refresh in ("false", "true"):
+            assert client.get("/api/sql/catalog/tree", params={"refresh": refresh}).status_code == 403
+        assert listed == []
+
+
 def test_sql_worker_preserves_decimal_row_identity_in_json():
     import duckdb
 
@@ -472,6 +569,76 @@ def test_sql_worker_runner_enforces_local_filesystem_lock_and_proxy_scrubbing():
         assert uri.startswith("http://127.0.0.1:")
     finally:
         proxy.close()
+
+
+@pytest.fixture
+def fake_catalog():
+    """A catalog that answers every request, and the Authorization headers it received."""
+    import threading
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+    seen = []
+
+    class Catalog(BaseHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+
+        def do_GET(self):
+            seen.append(self.headers["Authorization"])
+            self.send_response(200)
+            self.send_header("Content-Length", "2")
+            self.end_headers()
+            self.wfile.write(b"{}")
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Catalog)
+    threading.Thread(target=server.serve_forever, args=(0.01,), daemon=True).start()
+    yield f"http://127.0.0.1:{server.server_port}/api/catalog", seen
+    server.shutdown()
+    server.server_close()
+
+
+def test_catalog_proxy_sends_the_body_without_waiting_for_an_acknowledgement(fake_catalog):
+    import socket
+
+    proxy = CatalogProxy(fake_catalog[0], {"tok": "real"}, set(), "")
+    uri = proxy.start()
+    accept, accepted = proxy._server.get_request, []
+
+    def get_request():
+        accepted.append(accept())
+        return accepted[-1]
+
+    proxy._server.get_request = get_request
+    try:
+        with httpx.Client(trust_env=False, headers={"Authorization": "Bearer tok"}) as client:
+            assert client.get(f"{uri}/v1/config").text == "{}"
+            (connection, _), = accepted
+            assert connection.getsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY)
+    finally:
+        proxy.close()
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="Only Linux wakes a listening socket that is shut down.")
+def test_catalog_proxy_closes_without_waiting_for_its_poll(monkeypatch, fake_catalog):
+    import threading
+    from http.server import ThreadingHTTPServer
+
+    # Without a poll, only close() itself can end the server.
+    serve_forever = ThreadingHTTPServer.serve_forever
+    monkeypatch.setattr(ThreadingHTTPServer, "serve_forever", lambda self: serve_forever(self, None))
+    proxy = CatalogProxy(fake_catalog[0], {"tok": "real"}, set(), "")
+    uri = proxy.start()
+    with httpx.Client(trust_env=False, headers={"Authorization": "Bearer tok"}) as client:
+        assert client.get(f"{uri}/v1/config").status_code == 200
+        closing = threading.Thread(target=proxy.close, daemon=True)
+        closing.start()
+        closing.join(10)
+        assert not closing.is_alive()
+        # The connection that is still open no longer reaches the catalog, and a new one is refused.
+        assert client.get(f"{uri}/v1/config").status_code == 403
+    assert fake_catalog[1] == ["Bearer real"]
+    with pytest.raises(httpx.ConnectError):
+        httpx.get(f"{uri}/v1/config", trust_env=False, headers={"Authorization": "Bearer tok"})
 
 
 def test_personal_catalog_tokens_are_reused_until_the_scope_changes():

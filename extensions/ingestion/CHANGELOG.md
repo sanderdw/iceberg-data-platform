@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.2 - 2026-12-27
+
+- Updated dlt to 1.34.0. It uses `meteorjson`, a fork of `orjson` with the fixes for PYSEC-2026-4403 through
+  PYSEC-2026-4406, instead of the `simplejson` fallback. A decimal that does not fit its type now fails the run instead of
+  loading another number, and a new table's `binary` column with a precision has a variable length.
+- Updated FastAPI to 0.168.5, the MCP SDK to 2.4.1 and PyArrow to 27.0.0.
+
 ## 0.2.1 - 2026-12-16
 
 - Updated dlt to 1.33.0. The runner uses dlt’s `simplejson` fallback while the published versions of

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.0.4 - 2026-12-27
+
+- **Faster catalog requests in runs.** The run's catalog proxy no longer waits about 40 ms on most requests.
+- Updated FastAPI to 0.168.5 and the MCP SDK to 2.4.1.
+
 ## 0.0.3 - 2026-12-16
 
 - **`set_secrets`** replaces `set_replication_secrets`, in the form of `set_schedule(replication, …)`. The REST

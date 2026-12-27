@@ -42,7 +42,7 @@ jobs:
           persist-credentials: false
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
-          version: '0.13.15'
+          version: '0.14.0'
           enable-cache: true
           cache-dependency-glob: extensions/openmetadata/uv.lock
       - run: uv sync --locked
@@ -67,7 +67,7 @@ jobs:
           persist-credentials: false
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
-          version: '0.13.15'
+          version: '0.14.0'
           enable-cache: true
       - run: uv sync --locked --all-groups
       - run: uv run python -m scripts.setup --demo --extension openmetadata --origin http://localhost:3011 --handshake extensions/openmetadata/.env.bridge --listing
@@ -147,7 +147,7 @@ jobs:
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         if: steps.core.outputs.tag
         with:
-          version: '0.13.15'
+          version: '0.14.0'
       - name: The extension accepts its Bridge contract version
         if: steps.core.outputs.tag
         env:

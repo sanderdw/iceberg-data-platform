@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.4 - 2026-12-27
+
+- Updated FastAPI to 0.168.5, the MCP SDK to 2.4.1, Pydantic AI and Pydantic Evals to 2.84.0 and PyArrow to 27.0.0.
+
 ## 0.1.3 - 2026-12-16
 
 Tools, REST and the page use the platform's glossary, without aliases: update scripts and agent instructions.

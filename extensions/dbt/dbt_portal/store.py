@@ -140,15 +140,29 @@ class Store:
             )
 
     def latest_nodes(self, project, environment, ref=None):
-        """The most recent result of each node in an environment, across runs, or across the runs of one ref."""
-        scope, args = "n.project = ? AND n.environment = ?", [project, environment]
+        """The most recent result of each node in an environment, across runs, or across the runs of one ref.
+
+        Every run adds to the history of each node it built, so this steps from node to node in the index and looks
+        up only the newest result of each. CROSS JOIN keeps SQLite to that order.
+        """
+        args, newest, join, until = [project, environment], "", "", ""
         if ref:
-            scope, args = scope + " AND r.ref = ?", [*args, ref]
+            # The results of one run share one time, so any of them tells when it was. Starting at the ref's newest
+            # result skips what other refs built since.
+            args.append(ref)
+            newest = (", newest(at) AS MATERIALIZED (SELECT MAX((SELECT finished_at FROM node_results "
+                      "WHERE run = runs.id LIMIT 1)) FROM runs WHERE project = ?1 AND environment = ?2 AND ref = ?3)")
+            join = "CROSS JOIN runs r ON r.id = n.run AND r.ref = ?3"
+            until = "AND n.finished_at <= (SELECT at FROM newest)"
         return self.query(
-            "SELECT n.* FROM node_results n JOIN runs r ON r.id = n.run JOIN (SELECT n.node, MAX(n.finished_at) AS at "
-            f"FROM node_results n JOIN runs r ON r.id = n.run WHERE {scope} GROUP BY n.node) latest "
-            f"ON latest.node = n.node AND latest.at = n.finished_at WHERE {scope}",
-            *args, *args)
+            "WITH RECURSIVE nodes(node) AS (SELECT MIN(node) FROM node_results WHERE project = ?1 AND environment = ?2 "
+            "UNION ALL SELECT (SELECT MIN(node) FROM node_results WHERE project = ?1 AND environment = ?2 "
+            f"AND node > nodes.node) FROM nodes WHERE nodes.node IS NOT NULL){newest} "
+            f"SELECT n.* FROM nodes CROSS JOIN node_results n {join} "
+            "WHERE n.project = ?1 AND n.environment = ?2 AND n.node = nodes.node AND n.finished_at = ("
+            f"SELECT n.finished_at FROM node_results n {join} "
+            f"WHERE n.project = ?1 AND n.environment = ?2 AND n.node = nodes.node {until} "
+            "ORDER BY n.finished_at DESC LIMIT 1)", *args)
 
     # Schedules
 

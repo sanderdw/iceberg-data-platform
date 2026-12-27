@@ -1,5 +1,24 @@
 # Changelog
 
+## 1.0.3 - 2026-12-27
+
+The portals, the SQL workbench and four extensions answer faster, most of all on installations with many data shares, databases or runs. Keycloak and the other dependencies are up to date.
+
+- **Faster user portal with many data shares.** Every signed-in request read the grants of every share on the platform. It now reads only the shares your teams can receive. With 154 shares, opening a workspace went from about 420 to 50 ms. A share between other teams that can't be read no longer fails your request.
+- **No more wrong sign-outs.** The check that every signed-in user still has access could sign you out when another process revoked a data share at the same moment. It no longer reads shares, and requests no longer wait while it runs.
+- **SQL workbench.**
+    - The catalog tree checks your access once per refresh instead of once per namespace.
+    - Parquet exports and [Expert mode](user-portal.md#expert-mode)'s storage view of 10,000 rows take about 0.1 seconds instead of 2. The files are the same.
+    - Each query loses up to half a second of waiting on its catalog connection.
+- **Previews and governed queries** start and end about 0.1 seconds sooner.
+- **Administration portal.** Searching and filtering users and databases stays smooth with hundreds of rows. The Infrastructure page samples all containers at once, so its data refreshes every 15 seconds as intended.
+- **Containers start sooner.** The platform images include compiled Python code. Health checks use about a third of the CPU they did. Each image is about 12 MB larger.
+- **dbt.** The pipeline page no longer gets slower with every run.
+- **Maintenance.** The policy list reads the service accounts once, and run lists leave out each table's results. A single run still has them.
+- **dbt, Replication and Notebooks** no longer wait about 40 ms on most catalog requests in a run or session.
+- **Updated dependencies.** The platform ships Keycloak 26.8.4, which fixes vulnerabilities in sign-in and authorization. The portals and extensions use FastAPI 0.168.5, MCP SDK 2.4.1 and Authlib 1.10.0. Extension updates include dlt 1.34.0 and Pydantic AI 2.84.0. Machine Learning is unchanged.
+- **JSON processing in Ingestion and Notebooks.** dlt now uses `meteorjson`, a fork of `orjson` with the fixes for PYSEC-2026-4403 through PYSEC-2026-4406, instead of the `simplejson` fallback.
+
 ## 1.0.2 - 2026-12-16
 
 The [SQL workbench](user-portal.md#sql-workbench) now lets you build a query visually, inspect the records behind a summary and check the quality of your results.

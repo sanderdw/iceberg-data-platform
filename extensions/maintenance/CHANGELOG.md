@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.2 - 2026-12-27
+
+- **Faster policy list.** One request reads the service accounts once, or twice when an environment was just enabled,
+  instead of once or twice per database.
+- **Lighter run lists.** Lists of runs leave out each table's results before they are read. `get_run` still returns them.
+- Updated FastAPI to 0.168.5 and the MCP SDK to 2.4.1.
+
 ## 0.2.1 - 2026-12-16
 
 - Maintenance waits for active table health writes before closing SQLite during shutdown.

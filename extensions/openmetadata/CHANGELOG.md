@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.7 - 2026-12-27
+
+- Updated FastAPI to 0.168.5 and the OpenTelemetry packages to 1.46.2.
+
 ## 0.1.6 - 2026-12-16
 
 - **Images without pip or uv.** The image installs its packages at build time only. Base images are pinned by

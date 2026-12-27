@@ -8,11 +8,12 @@ import tempfile
 from pathlib import Path
 from urllib.parse import quote, urlsplit
 
-from server.models import ServiceError
-
 
 def run_preview(request, module="user_portal.preview", what="Preview"):
     """Run one read in a disposable process; `module` is this preview or the semantic query worker."""
+    # Imported here, because the process this module starts has no use for it and the Pydantic it loads.
+    from server.models import ServiceError
+
     with tempfile.TemporaryDirectory(prefix="iceberg-preview-") as home:
         try:
             completed = subprocess.run(
@@ -182,7 +183,9 @@ if __name__ == "__main__":
     except OSError:
         pass  # Not Linux; the limits above still apply.
     try:
-        print(json.dumps(read_preview(json.load(sys.stdin))))
+        print(json.dumps(read_preview(json.load(sys.stdin))), flush=True)
     except Exception:  # noqa: BLE001 - Provider errors can contain credentials and data.
         # Never emit provider exceptions, SQL, tokens, storage keys or row values on failure.
         sys.exit(1)
+    # The answer is written and DuckDB is closed: end now, without taking the interpreter apart first.
+    os._exit(0)

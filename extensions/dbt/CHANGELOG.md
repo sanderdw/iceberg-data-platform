@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.2 - 2026-12-27
+
+- **The pipeline page stays fast.** It looks up the newest result of each node instead of reading every result ever
+  recorded, so it no longer gets slower with every run.
+- **Faster catalog requests in runs.** The run's catalog proxy no longer waits about 40 ms on most requests.
+- Updated FastAPI to 0.168.5 and the MCP SDK to 2.4.1.
+
 ## 0.2.1 - 2026-12-16
 
 - **`get_node_lineage` replaces `get_lineage`.** On the platform, lineage means the tables a table was made from

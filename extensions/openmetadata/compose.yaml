@@ -20,7 +20,7 @@ x-otel-env: &otel-env
 services:
   om-sync:
     build: .
-    image: iceberg-openmetadata:0.1.6
+    image: iceberg-openmetadata:0.1.7
     <<: *hardened
     labels:
       io.iceberg-platform.extension: openmetadata

@@ -113,7 +113,8 @@ class UserDirectory:
             teams[0]["id"],
         )
 
-    def profile(self, session):
+    def membership(self, session):
+        """The session's user, every team, and the user's own teams with their role, read from Polaris now."""
         # Re-read metadata so deletion, team removal and moves affect active sessions.
         try:
             principal = self.metadata.require_user(f"/principals/{enc(session.user_id)}")
@@ -130,10 +131,15 @@ class UserDirectory:
         user = self.metadata.user(principal)
         roles = {m["team"]: m["role"] for m in user["memberships"]}
         all_teams = self.metadata.list_teams()
-        team_names = {t["id"]: t["name"] for t in all_teams}
         teams = [{**t, "role": roles[t["id"]]} for t in all_teams if t["id"] in roles]
         if not teams:
             raise ServiceError(403, "You no longer have any available teams.")
+        return user, all_teams, teams
+
+    def profile(self, session):
+        user, all_teams, teams = self.membership(session)
+        roles = {t["id"] for t in teams}
+        team_names = {t["id"]: t["name"] for t in all_teams}
         all_databases = self.metadata.list_databases()
         databases = [
             d
@@ -141,11 +147,14 @@ class UserDirectory:
             if d["team"] in {t["id"] for t in teams}
         ]
         recipients = [t["id"] for t in teams] if session.all_teams else [session.team] if session.team in roles else []
+        owners = set(recipients) if session.all_teams else {session.team}
+        foreign = {d["id"]: d for d in all_databases if d["team"] not in owners and d["status"] == "ready"}
         received, recipient = {}, {}
         if recipients:
-            for share in self.metadata.list_shares(drift=True):
-                if share.get("recipientTeam") not in recipients:
-                    continue
+            for share in self.metadata.list_shares(
+                where=lambda s: s["recipientTeam"] in recipients and s["database"] in foreign,
+                teams=all_teams, drift=True,
+            ):
                 # Team-share grants sit on each member's own role, so shares received by
                 # several of the user's teams combine.
                 received.setdefault(share["database"], []).extend(
@@ -155,14 +164,13 @@ class UserDirectory:
                     recipient.get(share["database"], share["recipientTeam"]), share["recipientTeam"],
                     key=recipients.index,
                 )
-        owners = set(recipients) if session.all_teams else {session.team}
         shared_databases = [
             {**d, "shared": True, "sharedWithTeam": recipient[d["id"]],
              "ownerTeamName": team_names.get(d["team"], d["team"]),
              "sharedObjects": list({(o["kind"], tuple(o["namespace"]), o["name"]): o
                                     for o in received[d["id"]]}.values())}
-            for d in all_databases
-            if d["id"] in received and d["team"] not in owners and d["status"] == "ready"
+            for d in foreign.values()
+            if d["id"] in received
         ]
         return {
             "sharedDatabases": shared_databases,
@@ -294,22 +302,23 @@ class UserDirectory:
 
     def received_shares(self, session):
         """Shares received by the active team, or by every team of an MCP session, in every environment."""
-        profile = self.profile(session)
-        teams = {t["id"] for t in profile["teams"]}
+        _, all_teams, own_teams = self.membership(session)
+        teams = {t["id"] for t in own_teams}
         if not session.all_teams and session.team not in teams:
             raise ServiceError(403, "You are not a member of this team.")
         recipients = teams if session.all_teams else {session.team}
         databases = {d["id"]: d for d in self.metadata.list_databases()
                      if d["status"] == "ready" and (session.all_teams or d["environment"] == session.environment)}
-        team_names = {t["id"]: t["name"] for t in self.metadata.list_teams()}
+        team_names = {t["id"]: t["name"] for t in all_teams}
         return [{"id": s["id"], "name": s["name"], "description": s["description"],
                  "database": s["database"], "databaseName": databases[s["database"]]["name"],
                  "environment": databases[s["database"]]["environment"], "recipientTeam": s["recipientTeam"],
                  "ownerTeam": databases[s["database"]]["team"],
                  "ownerTeamName": team_names.get(databases[s["database"]]["team"], databases[s["database"]]["team"]),
                  "objects": s["objects"], "expiresAt": s["expiresAt"]}
-                for s in self.metadata.list_shares(drift=True)
-                if s.get("recipientTeam") in recipients and s["database"] in databases]
+                for s in self.metadata.list_shares(
+                    where=lambda s: s["recipientTeam"] in recipients and s["database"] in databases,
+                    teams=all_teams, drift=True)]
 
     def outgoing_shares(self, session, database):
         if self.database(session, database).get("shared"):
@@ -498,6 +507,16 @@ class UserDirectory:
                 # The share role cannot list: show exactly the models the share names.
                 "semanticModels": shared_objects(info, "semantic-model", namespace),
             }
+        result = self.list_namespace(session, database, namespace)
+        result["semanticModels"] = self.semantic_models(session, database, namespace) if namespace else []
+        return result
+
+    def list_namespace(self, session, database, namespace):
+        """The child namespaces, tables and views of one namespace, listed as the user.
+
+        Polaris applies the caller's own grants; the caller has already checked that the database
+        is one of the active team's own (`database`, or its list in `profile`).
+        """
         prefix = f"/api/catalog/v1/{enc(database)}"
         encoded = enc("\x1f".join(namespace))
         children = self.pages(
@@ -509,7 +528,6 @@ class UserDirectory:
             "namespaces": sorted(children),
             "tables": [],
             "views": [],
-            "semanticModels": [],
         }
         if namespace:
             for kind in ("tables", "views"):
@@ -517,7 +535,6 @@ class UserDirectory:
                 result[kind] = sorted(
                     [{"name": t["name"], "namespace": t["namespace"]} for t in items], key=lambda t: t["name"]
                 )
-            result["semanticModels"] = self.semantic_models(session, database, namespace)
         return result
 
     def details(self, session, database, namespace, kind, name=None):

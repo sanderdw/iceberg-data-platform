@@ -1,13 +1,13 @@
 [project]
 name = "iceberg-platform-portal"
-version = "1.0.2"
+version = "1.0.3"
 description = "Team-based Apache Iceberg administration, catalog, SQL workbench and data sharing"
 readme = "README.md"
 license = "Apache-2.0"
 license-files = ["LICENSE", "NOTICE"]
 requires-python = ">=3.14"
 dependencies = [
-  "fastapi==0.168.1",
+  "fastapi==0.168.5",
   "uvicorn[standard]>=0.55.0",
   "httpx>=0.29.0",
   "boto3>=1.44.18",
@@ -16,7 +16,7 @@ dependencies = [
 ]
 
 [dependency-groups]
-oidc = ["Authlib==1.9.11", "httpx2>=2.17.0"]
+oidc = ["Authlib==1.10.0", "httpx2>=2.17.0"]
 mcp = [
     "mcp>=2.3.0,<3",
     "sqlglot>=30.37.0",
@@ -41,7 +41,7 @@ dev = [
 ]
 data = ["pyiceberg[pyarrow,duckdb]>=0.12.0", "numpy>=2.5.5"]
 # The documentation site; see docs/develop/contributing.md.
-docs = ["zensical==0.1.6"]
+docs = ["zensical==0.1.8"]
 users = [
     "duckdb==2.0.1",
     "pytz>=2026.6",
