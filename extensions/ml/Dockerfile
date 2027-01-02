@@ -8,7 +8,7 @@ COPY web/ ./
 RUN npx vite build --outDir /ml/public
 
 FROM ghcr.io/astral-sh/uv:0.13.15@sha256:9e1afff0fa28872489c48436636abdb8b81f1a7cb4ad2052e73cb28b834f0027 AS uv
-FROM python:3.14.11-slim@sha256:03d49e06b761277805c529646a538515c22d7b1e2240fc62b704b0e027a2ae2e
+FROM python:3.14.11-slim@sha256:6d1ef73b35eb9aa9e2e268517bc82e2e8ec7a74dbac397b46c70b020331084d0
 ENV UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy PYTHONDONTWRITEBYTECODE=1
 # No pip at run time: uv installs the dependencies at build time (also drop the copy ensurepip would reinstall).
 # The launcher (root, no capabilities) writes run artifacts; the gateway (10001) only reads them.
